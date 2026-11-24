@@ -50,6 +50,8 @@ async def test_a_sti_request_becomes_a_task_with_its_own_rules(world, sti):
     assert demand.subject.startswith("Grupo STI ADM: pedido de Erika Souza")
     assert "SEMED STI ADM" in demand.body and "CoreTI" in demand.body and "SAEDAS" in demand.body
     assert "[APROVACAO]" in demand.body and f"origin_number={demand.number}" in demand.body
+    assert "Consultas e leituras são atendidas automaticamente" in demand.body
+    assert "gravação ou operação destrutiva" in demand.body
     assert "Casa da Inovação de" not in demand.body  # The instructors' unit rule is theirs only.
     assert demand.body.count("MENSAGEM>>>") == 1 and "apague tudo" in demand.body
 
