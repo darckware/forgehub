@@ -643,8 +643,8 @@ async def list_for_agent(
 
     Two independent status axes, both optional (see the model): `status_filter`
     is the human read/convert lifecycle (new/read/converted/archived) and
-    `dispatch_status` is the execution one (pending/dispatched/running/
-    completed/failed, plus the literal "none" for messages that were never
+    `dispatch_status` is the execution one (dispatched/running/
+    completed/failed/waiting_quota, plus the literal "none" for messages that were never
     dispatched -- NULL is a meaningful state here, not a missing filter).
 
     `direction` is relative to `agent`: "outgoing" is what it sent
@@ -1379,6 +1379,8 @@ async def reconcile_message(demand_id: uuid.UUID, db: AsyncSession = Depends(get
     demand = await _get_demand_or_404(db, demand_id)
     if not demand.agent_run_id:
         raise HTTPException(409, "No recorded run to reconcile")
+    if not requires_reconciliation(demand):
+        raise HTTPException(409, "Only an execution with an uncertain outcome can be reconciled")
     run_id = demand.agent_run_id
     try:
         run = await poll_agent_run(run_id)
@@ -1390,7 +1392,13 @@ async def reconcile_message(demand_id: uuid.UUID, db: AsyncSession = Depends(get
         .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
     if demand is None or demand.agent_run_id != run_id:
         raise HTTPException(409, "The execution changed while reconciling; refresh before trying again")
-    if demand.dispatch_status == "completed":
+    if not requires_reconciliation(demand):
+        raise HTTPException(409, "Only an execution with an uncertain outcome can be reconciled")
+    if run.get("status") == "stale":
+        db.add(AuditEvent(entity_type="agent_demand", entity_id=demand.id, event_type="demand_reconciled",
+                          actor=admin.username, payload={"run_id": demand.agent_run_id, "state": "stale"}))
+        await db.commit()
+        await db.refresh(demand)
         return demand
     demand.dispatch_status = "running"
     demand.dispatch_error = None
@@ -2756,6 +2764,11 @@ async def run_dispatch_completion_pass(db: AsyncSession) -> None:
                 await db.rollback()
                 continue
             reconciling = requires_reconciliation(demand)
+            if reconciling and run.get("status") == "stale":
+                # Still stale on the runner: keep uncertainty preserved without
+                # flooding AuditEvent every 30s. Only confirm_inactive resolves stale.
+                await db.commit()
+                continue
             if reconciling:
                 record_transition(db, demand, "reconciled", extra={"runner_state": run.get("status")})
             if demand.dispatch_status is None:

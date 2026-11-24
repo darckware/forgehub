@@ -602,3 +602,59 @@ async def test_stale_runtime_requires_reconciliation_before_another_attempt(reco
     assert demand.agent_run_id == original_run
     assert requires_reconciliation(demand)
     assert demand.scheduled_at is None
+
+
+async def test_completion_pass_does_not_flood_audit_events_when_uncertain_run_stays_stale(recovery_db, monkeypatch):
+    from app.api.routes import demand as routes
+
+    db, failed, _ = recovery_db
+    run_id = failed.agent_run_id
+
+    async def poll(requested):
+        assert requested == run_id
+        return {"run_id": run_id, "status": "stale", "output": "", "error": "Process no longer alive"}
+
+    monkeypatch.setattr(routes, "poll_agent_run", poll)
+    before = len((await db.scalars(select(AuditEvent).where(AuditEvent.entity_id == failed.id))).all())
+    await routes.run_dispatch_completion_pass(db)
+    await routes.run_dispatch_completion_pass(db)
+    after = len((await db.scalars(select(AuditEvent).where(AuditEvent.entity_id == failed.id))).all())
+    await db.refresh(failed)
+    assert failed.dispatch_status == "failed"
+    assert "uncertain" in (failed.dispatch_error or "").lower()
+    assert after == before
+
+
+async def test_reconcile_endpoint_refuses_known_failure_after_confirm_inactive(recovery_db, monkeypatch):
+    from types import SimpleNamespace
+    from app.api.routes import demand as routes
+    from app.api.schemas.demand import DemandDecisionIn
+    from app.core.demand_workflow import INACTIVE_CONFIRMED_ERROR, decide_demand, requires_reconciliation
+
+    db, failed, _ = recovery_db
+    run_id = failed.agent_run_id
+    await decide_demand(
+        db,
+        failed,
+        DemandDecisionIn(
+            action="confirm_inactive",
+            confirmation=run_id,
+            reason="Process verified dead on host",
+            evidence_ref="file:/tmp/run.json",
+        ),
+        actor="operator",
+    )
+    assert not requires_reconciliation(failed)
+    assert failed.dispatch_error == INACTIVE_CONFIRMED_ERROR
+
+    async def poll(_):
+        return {"run_id": run_id, "status": "stale", "output": "", "error": "Runner restarted"}
+
+    monkeypatch.setattr(routes, "poll_agent_run", poll)
+    with pytest.raises(HTTPException) as exc:
+        await routes.reconcile_message(failed.id, db=db, admin=SimpleNamespace(username="operator"))
+    assert exc.value.status_code == 409
+    await db.refresh(failed)
+    assert not requires_reconciliation(failed)
+    assert failed.dispatch_error == INACTIVE_CONFIRMED_ERROR
+    assert failed.target_agent_id not in await routes._agents_already_running(db)

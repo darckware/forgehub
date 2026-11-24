@@ -112,9 +112,9 @@ O runner não confirmou o fim: prazo estourado, run sem resposta, ou erro com "u
 - **Segura a vaga do agente**: a fila daquele agente para até alguém decidir. As tarefas paradas
   atrás dela aparecem com a etiqueta `executor_busy` citando o número que segura o agente.
 - Bloqueia **arquivar, excluir e reprocessar**.
-- Saídas: **Reconciliar** (pergunta de novo ao runner) ou **Confirmar inativa** (exige motivo,
+- Saídas: **Reconciliar** (pergunta de novo ao runner; só disponível enquanto a execução está incerta, e se o runner responder `stale` mantém o estado sem repetir eventos em loop) ou **Confirmar inativa** (exige motivo,
   evidência e o identificador da execução digitado de novo). Confirmar inativa transforma em falha
-  conhecida, sem executar nada.
+  conhecida, libera a vaga do agente sem executar nada e bloqueia novo clique em Reconciliar para não reintroduzir incerteza. Uma checagem de falha ligada à origem que tenha sido aprovada explicitamente pelo operador pode executar mesmo enquanto a origem aguarda nova autorização após `confirm_inactive`.
 
 ## 6. Limite de cota do agente
 

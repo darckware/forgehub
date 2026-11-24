@@ -114,7 +114,13 @@ def archive_with_reason(db, demand, *, actor, reason, source, extra=None):
 async def ensure_workflow_allowed(db, demand):
     assert_execution_allowed(demand)
     await _ensure_context_authorizations(db, demand)
-    # A continuation/diagnosis does not inherit missing source authorization.
+    self_approved = bool(
+        demand.requires_approval
+        and demand.approval_status == "approved"
+        and demand.approved_content_hash == approval_fingerprint(demand)
+    )
+    # A continuation/diagnosis does not inherit missing source authorization
+    # unless the operator explicitly approved the child task itself.
     # Refresh persisted source facts even if selection already loaded them.
     sources = {i for i in (demand.failure_check_source_id, demand.reply_to_id) if i is not None}
     pending = [(i, frozenset({demand.id})) for i in sorted(sources, key=str)]
@@ -130,7 +136,7 @@ async def ensure_workflow_allowed(db, demand):
         source = await db.get(AgentDemand, source_id, populate_existing=True)
         if source is None:
             raise WorkflowBlocked("The original task context is unavailable")
-        if source.requires_approval and (
+        if not self_approved and source.requires_approval and (
             source.approval_status != "approved" or source.approved_content_hash != approval_fingerprint(source)
         ):
             raise WorkflowBlocked("The original task authorization is no longer valid")

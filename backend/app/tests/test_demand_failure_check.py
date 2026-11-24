@@ -360,3 +360,34 @@ async def test_failure_check_eligibility_excludes_mission_tasks(world, monkeypat
     async with AsyncSessionLocal() as db:
         source = await db.get(AgentDemand, world)
         assert not await failure_check_eligible(db, source)
+
+
+async def test_approved_check_can_run_after_source_confirmed_inactive(world):
+    from app.api.schemas.demand import DemandDecisionIn
+    from app.core.demand_failure_check import ensure_failure_check
+    from app.core.demand_workflow import WorkflowBlocked, decide_demand, ensure_workflow_allowed
+
+    async with AsyncSessionLocal() as db:
+        source = await db.get(AgentDemand, world)
+        source.dispatch_error = "Dispatch outcome is uncertain; reconcile the known run before retrying."
+        await db.flush()
+        await decide_demand(
+            db,
+            source,
+            DemandDecisionIn(
+                action="confirm_inactive",
+                confirmation=source.agent_run_id,
+                reason="Verified dead process on host",
+                evidence_ref="file:/tmp/run.json",
+            ),
+            actor="operator",
+        )
+        assert source.requires_approval is True and source.approval_status == "pending"
+        check = await ensure_failure_check(db, world)
+        assert check is not None
+        assert check.requires_approval is True and check.approval_status == "pending"
+        with pytest.raises(WorkflowBlocked):
+            await ensure_workflow_allowed(db, check)
+        await decide_demand(db, check, DemandDecisionIn(action="approve", reason="Run check"), actor="operator")
+        await ensure_workflow_allowed(db, check)
+        await db.rollback()

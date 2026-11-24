@@ -272,8 +272,8 @@ async def work_item(db, demand, state, wait_summary=None):
             elif demand.consolidated_into_id:
                 reason = "open_summary"
         elif action == "reconcile":
-            if not demand.agent_run_id or demand.dispatch_status != "failed":
-                reason = "no_recorded_failure"
+            if not uncertain(demand):
+                reason = "no_uncertain_outcome"
         elif action == "delete":
             if active or uncertain(demand):
                 reason = "reconciliation_required" if uncertain(demand) else "execution_active"
