@@ -38,8 +38,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.instructor_group import (
-    GROUP_CHANNEL, REPLY_BLOCK, STI, clean_reply, file_sti_approvals, group_reply, needs_operator, record_reply,
-    send_to_group, served_group,
+    CI_UE, GROUP_CHANNEL, REPLY_BLOCK, STI, clean_reply, file_sti_approvals, group_reply, needs_operator,
+    record_reply, send_to_group, served_group,
 )
 from app.db.models.agent import Agent
 from app.db.models.demand import (
@@ -146,7 +146,8 @@ async def _deliver_notification(db: AsyncSession, demand: AgentDemand, *, title:
 def _group_failure_text(demand: AgentDemand) -> str:
     """What Marcelo reads on Telegram. No run report: it can carry usernames that encode a birth
     date, and Telegram keeps the history. The details stay in Tarefas dos agentes."""
-    group = "STI ADM" if served_group(demand.channel_ref) == STI else "CI Instrutor"
+    group_kind = served_group(demand.channel_ref)
+    group = "STI ADM" if group_kind == STI else "CI UE" if group_kind == CI_UE else "CI Instrutor"
     lines = [f"⚠️ Pedido aprovado do grupo {group} teve problema: #{demand.number}",
              f"Assunto: {demand.subject}",
              f"Motivo: {(demand.dispatch_error or 'a execução terminou com erro.')[:400]}"]

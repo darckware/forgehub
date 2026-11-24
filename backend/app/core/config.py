@@ -258,6 +258,8 @@ class Settings(BaseSettings):
     MAIA_INSTRUCTOR_GROUP_ID: str = ""
     # WhatsApp id of SEMED STI ADM (CoreTI, SAEDAS and Moodle, 2026-11-10). Empty closes it.
     MAIA_STI_GROUP_ID: str = ""
+    # WhatsApp id of SEMED CI UE (institutional supervision of Casas da Inovação). Empty closes it.
+    MAIA_CI_UE_GROUP_ID: str = ""
     MOODLE_APPROVAL_FORM_URL: str = ""
 
     # HMAC secret the agent runtimes sign their activity webhooks with

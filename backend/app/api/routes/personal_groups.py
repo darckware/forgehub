@@ -14,8 +14,8 @@ from app.core import personal_captures as capture
 from app.core.config import settings
 from app.core.dispatch_signal import wake_scheduled_dispatch
 from app.core.instructor_group import (
-    AUTHOR_HOURLY_LIMIT, GROUP_CHANNEL, HOURLY_LIMIT, OPEN_MINUTES, STI, add_turn, capture_body, clean_author,
-    conversation_key, conversation_phone, served_group, sti_capture_body,
+    AUTHOR_HOURLY_LIMIT, CI_UE, GROUP_CHANNEL, HOURLY_LIMIT, OPEN_MINUTES, STI, add_turn, capture_body,
+    ci_ue_capture_body, clean_author, conversation_key, conversation_phone, served_group, sti_capture_body,
 )
 from app.db.base import get_db
 from app.db.models.agent import Agent
@@ -32,8 +32,8 @@ class InstructorRequestIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
     answering: str | None = Field(default=None, max_length=2000)
     author_phone: str | None = Field(default=None, max_length=20)
-    # Said her name or quoted her. Anything else only continues an open conversation.
-    called: bool = True
+    # Explicit call or reply-to-Maia. Legacy groups also allow a short open follow-up window.
+    called: bool | None = None
     # WhatsApp's id of this message, so her answer quotes it.
     message_id: str | None = Field(default=None, max_length=100)
 
@@ -71,17 +71,21 @@ async def capture_from_group(payload: GroupCaptureCreate, actor: str = Depends(p
 @router.post('/groups/instructor-requests', status_code=status.HTTP_201_CREATED)
 async def capture_instructor_request(payload: InstructorRequestIn, actor: str = Depends(personal_actor),
                                      db: AsyncSession = Depends(get_db)):
-    """A message of a served group (SEMED CI Instrutor, SEMED STI ADM) that called the Maia: it
-    becomes a task, never a conversation."""
-    if not settings.MAIA_INSTRUCTOR_GROUP_ID and not settings.MAIA_STI_GROUP_ID:
+    """A message of a served group that called the Maia becomes a scoped task, never a free chat."""
+    if not settings.MAIA_INSTRUCTOR_GROUP_ID and not settings.MAIA_STI_GROUP_ID and not settings.MAIA_CI_UE_GROUP_ID:
         raise HTTPException(503, 'Instructor group is not configured')
     kind = served_group(payload.group_id)
     if kind is None:
         raise HTTPException(403, 'This group is not served')
     group = payload.group_id
+    called = payload.called if payload.called is not None else True
+    # CI UE has no unmentioned follow-up window: every run must come from the plugin's explicit
+    # call-by-name or reply-to-Maia signal. Existing groups keep their legacy default behavior.
+    if kind == CI_UE and payload.called is not True:
+        return {'ignored': 'not_called'}
     now = datetime.now(timezone.utc)
     phone = conversation_phone(group, payload.author_phone)
-    if phone and payload.called:
+    if phone and called:
         # Two first messages at once must not fail on the unique phone.
         await db.execute(pg_insert(InstructorConversation).values(id=uuid.uuid4(), phone=phone, turns=[])
                          .on_conflict_do_nothing(index_elements=['phone']))
@@ -93,14 +97,17 @@ async def capture_instructor_request(payload: InstructorRequestIn, actor: str = 
         return {'ignored': 'closed'}
     open_now = bool(conversation and conversation.last_reply_at
                     and conversation.last_reply_at > now - timedelta(minutes=OPEN_MINUTES))
-    if not payload.called and not open_now:
+    if not called and not open_now:
         return {'ignored': 'not_called'}
     if conversation is not None and not open_now:
         conversation.turns = []  # An old conversation never mixes into a new request.
     since = now - timedelta(hours=1)
-    recent = await db.scalar(select(func.count()).select_from(AgentDemand).where(
-        AgentDemand.channel == GROUP_CHANNEL, AgentDemand.requires_approval.is_(False), AgentDemand.created_at >= since))
-    label = 'CI Instrutor' if kind != STI else 'STI ADM'
+    recent_query = select(func.count()).select_from(AgentDemand).where(
+        AgentDemand.channel == GROUP_CHANNEL, AgentDemand.requires_approval.is_(False), AgentDemand.created_at >= since)
+    if kind == CI_UE:
+        recent_query = recent_query.where(AgentDemand.channel_ref == group)
+    recent = await db.scalar(recent_query)
+    label = {STI: 'STI ADM', CI_UE: 'CI UE'}.get(kind, 'CI Instrutor')
     subject = f'Grupo {label}: pedido de {clean_author(payload.author)}'[:255]
     sender = AgentDemand.context_area.like(f'instructor:{conversation.id}:%') if conversation is not None else AgentDemand.subject == subject
     own = await db.scalar(select(func.count()).select_from(AgentDemand).where(
@@ -111,7 +118,7 @@ async def capture_instructor_request(payload: InstructorRequestIn, actor: str = 
     if maia is None or not settings.MOODLE_APPROVAL_WORKING_PATH:
         raise HTTPException(503, 'Maia is not available')
     demand = AgentDemand(from_agent='maia', from_agent_id=maia.id, target_agent_id=maia.id,
-                         subject=subject, body='Captura do grupo.', context_area=conversation_key(conversation.id if conversation is not None else None, payload.called),
+                         subject=subject, body='Captura do grupo.', context_area=conversation_key(conversation.id if conversation is not None else None, called),
                          origin_type='task', status='new', fixed_agent=True, channel=GROUP_CHANNEL, channel_ref=group, channel_message_id=payload.message_id,
                          requires_response=False, working_path=settings.MOODLE_APPROVAL_WORKING_PATH,
                          scheduled_at=datetime.now(timezone.utc))
@@ -121,6 +128,8 @@ async def capture_instructor_request(payload: InstructorRequestIn, actor: str = 
     history = conversation.turns if conversation is not None else []
     if kind == STI:
         demand.body = sti_capture_body(demand.number, payload.author, payload.text, payload.answering, history)
+    elif kind == CI_UE:
+        demand.body = ci_ue_capture_body(demand.number, payload.author, payload.text, payload.answering, history)
     else:
         author_phone = payload.author_phone
         contact = await db.scalar(select(PersonalContact).where(PersonalContact.phone == author_phone)) if author_phone else None
@@ -128,7 +137,8 @@ async def capture_instructor_request(payload: InstructorRequestIn, actor: str = 
         demand.body = capture_body(demand.number, payload.author, payload.text, payload.answering,
                                    unit if isinstance(unit, str) else None, history)
     if conversation is not None:
-        conversation.turns = add_turn(conversation.turns, 'Participante' if kind == STI else 'Instrutor', payload.text)
+        role = {STI: 'Participante', CI_UE: 'Participante'}.get(kind, 'Instrutor')
+        conversation.turns = add_turn(conversation.turns, role, payload.text)
         # The person answered: an earlier turn of this conversation that ended
         # "aguardando resposta" is no longer waiting (ECO-054 5b, 2026-11-16).
         await db.execute(update(AgentDemand).where(
