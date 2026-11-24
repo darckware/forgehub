@@ -81,6 +81,10 @@
     "showPending": "Ver pendientes",
     "empty": "No hay tareas pendientes.",
     "emptyDone": "No hay tareas completadas.",
+    "generateTask": "Generar tarea",
+    "instructionLabel": "Prompt de instrucción",
+    "instructionPlaceholder": "Informe la instrucción para ejecutar la tarea…",
+    "sendTask": "Enviar",
     "group": {
       "overdue": "Atrasadas",
       "today": "Hoy",

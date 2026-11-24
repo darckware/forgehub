@@ -13,6 +13,9 @@ from app.core.config import settings
 from app.core.security import create_access_token, hash_password
 from app.db.base import AsyncSessionLocal
 from app.db.models.agent import Agent, AgentServiceCredential
+from app.db.models.demand import AgentDemand
+from app.db.models.governance import AuditEvent
+from app.db.models.notification import Notification
 from app.db.models.personal import PersonalEvent, PersonalNote, PersonalTask
 from app.db.models.user import User
 from app.main import app
@@ -158,3 +161,63 @@ async def test_validation(client, admin_headers):
     assert r.status_code == 422
     r = await client.post(f"{BASE}/tasks", headers=admin_headers, json={"title": "x", "recurrence": "hourly"})
     assert r.status_code == 422
+
+
+async def test_generate_agent_task_from_personal_task(client, admin_headers, created):
+    _, agent_id = await _agent_headers(f"exec-{uuid.uuid4().hex[:6]}")
+    demand_id = None
+    try:
+        r = await client.post(
+            f"{BASE}/tasks",
+            headers=admin_headers,
+            json={
+                "title": "Investigar por que search_students não retorna vacinação da Lunna Gabrielly (SAEDAS)",
+                "notes": "O PDF do Prontuário 360º confirma vacinas, mas search_students retorna vaccines: [].",
+                "list_name": "Darckware",
+            },
+        )
+        assert r.status_code == 201, r.text
+        task = r.json()
+        created["task"].append(task["id"])
+
+        blank = await client.post(
+            f"{BASE}/tasks/{task['id']}:generate-task",
+            headers=admin_headers,
+            json={"instruction": "   "},
+        )
+        assert blank.status_code == 422
+
+        res = await client.post(
+            f"{BASE}/tasks/{task['id']}:generate-task",
+            headers=admin_headers,
+            json={
+                "instruction": "Verifique a procedure usp_DashboardNutricaoAluno e corrija o retorno de vaccines.",
+                "agent_id": str(agent_id),
+            },
+        )
+        assert res.status_code == 201, res.text
+        data = res.json()
+        demand_id = uuid.UUID(data["demand_id"])
+        assert data["demand_number"] >= 1
+        assert data["agent_id"] == str(agent_id)
+        assert data["task"]["status"] == "done"
+        assert data["task"]["completed_at"] is not None
+
+        async with AsyncSessionLocal() as db:
+            demand = await db.get(AgentDemand, demand_id)
+            assert demand is not None
+            assert demand.origin_type == "task"
+            assert demand.target_agent_id == agent_id
+            assert demand.from_agent_id == agent_id
+            assert "Investigar por que search_students" in demand.subject
+            assert "O PDF do Prontuário 360º confirma vacinas" in demand.body
+            assert "Verifique a procedure usp_DashboardNutricaoAluno" in demand.body
+    finally:
+        if demand_id is not None:
+            async with AsyncSessionLocal() as db:
+                await db.execute(delete(Notification).where(Notification.event_key == f"demand:{demand_id}"))
+                await db.execute(delete(AuditEvent).where(AuditEvent.entity_id.in_([demand_id, uuid.UUID(task["id"])])))
+                await db.execute(delete(AgentDemand).where(AgentDemand.id == demand_id))
+                await db.commit()
+        await _drop_agent(agent_id)
+

@@ -81,6 +81,10 @@
     "showPending": "Show pending",
     "empty": "No pending tasks.",
     "emptyDone": "No completed tasks.",
+    "generateTask": "Generate task",
+    "instructionLabel": "Instruction prompt",
+    "instructionPlaceholder": "Enter the instruction to execute this task…",
+    "sendTask": "Send",
     "group": {
       "overdue": "Overdue",
       "today": "Today",

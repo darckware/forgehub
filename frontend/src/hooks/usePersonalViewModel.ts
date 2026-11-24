@@ -8,6 +8,7 @@ import {
   todayLocal,
   useCompletePersonalEvent,
   useCompletePersonalTask,
+  useGeneratePersonalTask,
   useCreatePersonalDemand,
   useCreatePersonalDemandType,
   useDeletePersonalDemands,
@@ -83,10 +84,15 @@ export function usePersonalTasksViewModel() {
   const create = useCreatePersonalTask();
   const update = useUpdatePersonalTask();
   const complete = useCompletePersonalTask();
+  const generateTask = useGeneratePersonalTask();
   const [draft, setDraft] = useState<TaskDraft>(EMPTY_TASK);
   const [status, setStatus] = useState<FormStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const [listFilter, setListFilter] = useState<string>("");
+  const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const [instruction, setInstruction] = useState<string>("");
+  const [generateError, setGenerateError] = useState<string | null>(null);
+  const [generatingBusyId, setGeneratingBusyId] = useState<string | null>(null);
 
   const tasks = query.data ?? [];
   const lists = useMemo(() => Array.from(new Set(tasks.map((t) => t.list_name))).sort(), [tasks]);
@@ -113,6 +119,28 @@ export function usePersonalTasksViewModel() {
     }
   }
 
+  function toggleGenerate(id: string) {
+    setGenerateError(null);
+    setInstruction("");
+    setGeneratingId((curr) => (curr === id ? null : id));
+  }
+
+  async function submitGenerate(id: string) {
+    const trimmed = instruction.trim();
+    if (!trimmed) return;
+    setGeneratingBusyId(id);
+    setGenerateError(null);
+    try {
+      await generateTask.mutateAsync({ id, instruction: trimmed });
+      setGeneratingId(null);
+      setInstruction("");
+    } catch (e) {
+      setGenerateError(errorText(e));
+    } finally {
+      setGeneratingBusyId(null);
+    }
+  }
+
   return {
     query,
     groups,
@@ -129,6 +157,13 @@ export function usePersonalTasksViewModel() {
     complete: (id: string) => complete.mutate(id),
     reopen: (id: string) => update.mutate({ id, body: { status: "pending" } }),
     busyId: complete.isPending ? complete.variables : update.isPending ? update.variables?.id : undefined,
+    generatingId,
+    instruction,
+    setInstruction,
+    generateError,
+    generatingBusyId,
+    toggleGenerate,
+    submitGenerate,
   };
 }
 

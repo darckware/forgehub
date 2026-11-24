@@ -20,6 +20,7 @@ import {
   Plus,
   Repeat,
   ScrollText,
+  Send,
   Tag,
   Trash2,
   UsersRound,
@@ -244,35 +245,88 @@ function TasksTab({ onDelete }: { onDelete: (t: DeleteTarget) => void }) {
             <Card>
               <ul className="divide-y">
                 {vm.groups[key].map((task) => (
-                  <li key={task.id} className="flex items-start gap-3 p-3">
-                    <button
-                      type="button"
-                      className="mt-0.5 text-muted-foreground hover:text-primary"
-                      aria-label={task.status === "done" ? t("actions.reopen") : t("actions.complete")}
-                      disabled={vm.busyId === task.id}
-                      onClick={() => (task.status === "done" ? vm.reopen(task.id) : vm.complete(task.id))}
-                    >
-                      {vm.busyId === task.id ? <Loader2 className="h-5 w-5 animate-spin" />
-                        : task.status === "done" ? <CheckCircle2 className="h-5 w-5 text-primary" /> : <Circle className="h-5 w-5" />}
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <p className={cn("break-words text-sm font-medium", task.status === "done" && "text-muted-foreground line-through")}>
-                        {task.title}
-                      </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                        {whenLabel(task, i18n.language) && <span>{whenLabel(task, i18n.language)}</span>}
-                        <Badge variant="outline">{task.list_name}</Badge>
-                        {task.priority === "high" && <Badge variant="destructive">{t("priority.high")}</Badge>}
-                        {task.recurrence && <span className="inline-flex items-center gap-0.5"><Repeat className="h-3 w-3" />{t(`recurrence.${task.recurrence}`)}</span>}
-                        {task.created_by !== "marcelo" && <span>· {t("byAgent", { agent: task.created_by })}</span>}
+                  <li key={task.id} className="flex flex-col gap-2 p-3">
+                    <div className="flex items-start gap-3">
+                      <button
+                        type="button"
+                        className="mt-0.5 text-muted-foreground hover:text-primary"
+                        aria-label={task.status === "done" ? t("actions.reopen") : t("actions.complete")}
+                        disabled={vm.busyId === task.id}
+                        onClick={() => (task.status === "done" ? vm.reopen(task.id) : vm.complete(task.id))}
+                      >
+                        {vm.busyId === task.id ? <Loader2 className="h-5 w-5 animate-spin" />
+                          : task.status === "done" ? <CheckCircle2 className="h-5 w-5 text-primary" /> : <Circle className="h-5 w-5" />}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <p className={cn("break-words text-sm font-medium", task.status === "done" && "text-muted-foreground line-through")}>
+                          {task.title}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          {whenLabel(task, i18n.language) && <span>{whenLabel(task, i18n.language)}</span>}
+                          <Badge variant="outline">{task.list_name}</Badge>
+                          {task.priority === "high" && <Badge variant="destructive">{t("priority.high")}</Badge>}
+                          {task.recurrence && <span className="inline-flex items-center gap-0.5"><Repeat className="h-3 w-3" />{t(`recurrence.${task.recurrence}`)}</span>}
+                          {task.created_by !== "marcelo" && <span>· {t("byAgent", { agent: task.created_by })}</span>}
+                        </div>
+                        {task.notes && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">{task.notes}</p>}
                       </div>
-                      {task.notes && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">{task.notes}</p>}
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={vm.generatingId === task.id ? "secondary" : "outline"}
+                          aria-expanded={vm.generatingId === task.id}
+                          onClick={() => vm.toggleGenerate(task.id)}
+                        >
+                          <Bot className="h-3.5 w-3.5" />
+                          <span className="ml-1">{t("tasks.generateTask")}</span>
+                        </Button>
+                        <Button size="icon" variant="ghost" aria-label={t("actions.delete")}
+                          className="opacity-60 hover:opacity-100"
+                          onClick={() => onDelete({ kind: "tasks", id: task.id, title: task.title })}>
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
-                    <Button size="icon" variant="ghost" aria-label={t("actions.delete")}
-                      className="opacity-60 hover:opacity-100"
-                      onClick={() => onDelete({ kind: "tasks", id: task.id, title: task.title })}>
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    {vm.generatingId === task.id && (
+                      <div className="ml-8 flex flex-col gap-2 rounded-md border bg-muted/30 p-3">
+                        <Textarea
+                          aria-label={t("tasks.instructionLabel")}
+                          placeholder={t("tasks.instructionPlaceholder")}
+                          value={vm.instruction}
+                          onChange={(e) => vm.setInstruction(e.target.value)}
+                          className="min-h-[80px] bg-background text-sm max-md:text-base"
+                          autoFocus
+                        />
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {vm.generateError && (
+                            <span className="mr-auto text-xs text-destructive">{vm.generateError}</span>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={vm.generatingBusyId === task.id}
+                            onClick={() => vm.toggleGenerate(task.id)}
+                          >
+                            {t("actions.cancel")}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={vm.generatingBusyId === task.id || !vm.instruction.trim()}
+                            onClick={() => void vm.submitGenerate(task.id)}
+                          >
+                            {vm.generatingBusyId === task.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Send className="h-3.5 w-3.5" />
+                            )}
+                            <span className="ml-1">{t("tasks.sendTask")}</span>
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -183,11 +183,31 @@ export function useUpdatePersonalTask() {
   });
 }
 
+export interface PersonalTaskGenerateOut {
+  task: PersonalTask;
+  demand_id: string;
+  demand_number: number;
+  agent_id: string;
+  agent_name: string;
+}
+
 export function useCompletePersonalTask() {
   const invalidate = useInvalidatePersonal();
   return useMutation<PersonalTask, Error, string>({
     mutationFn: (id) => apiClient.post(`${BASE}/tasks/${id}:complete`),
     onSettled: invalidate,
+  });
+}
+
+export function useGeneratePersonalTask() {
+  const qc = useQueryClient();
+  return useMutation<PersonalTaskGenerateOut, Error, { id: string; instruction: string; agent_id?: string }>({
+    mutationFn: ({ id, instruction, agent_id }) =>
+      apiClient.post(`${BASE}/tasks/${id}:generate-task`, { instruction, ...(agent_id ? { agent_id } : {}) }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.all });
+      void qc.invalidateQueries({ queryKey: ["demands"] });
+    },
   });
 }
 

@@ -84,6 +84,27 @@ class PersonalTaskOut(BaseModel):
     updated_at: datetime
 
 
+class PersonalTaskGenerateIn(BaseModel):
+    instruction: str = Field(min_length=1, max_length=10000)
+    agent_id: uuid.UUID | None = None
+
+    @field_validator("instruction")
+    @classmethod
+    def _nonblank_instruction(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Instruction must not be blank")
+        return value
+
+
+class PersonalTaskGenerateOut(BaseModel):
+    task: PersonalTaskOut
+    demand_id: uuid.UUID
+    demand_number: int
+    agent_id: uuid.UUID
+    agent_name: str
+
+
 class _EventFields(BaseModel):
     ends_at: datetime | None = None
     all_day: bool | None = None

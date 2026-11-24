@@ -33,6 +33,8 @@ from app.api.schemas.personal import (
     PersonalNoteOut,
     PersonalNoteUpdate,
     PersonalTaskCreate,
+    PersonalTaskGenerateIn,
+    PersonalTaskGenerateOut,
     PersonalTaskOut,
     PersonalTaskUpdate,
     PersonalCleanupResultOut,
@@ -184,6 +186,95 @@ async def complete_task(task_id: uuid.UUID, actor: str = Depends(personal_actor)
     await db.commit()
     await db.refresh(task)
     return task
+
+
+@router.post("/tasks/{task_id}:generate-task", response_model=PersonalTaskGenerateOut, status_code=status.HTTP_201_CREATED)
+async def generate_task_from_personal_task(
+    task_id: uuid.UUID,
+    payload: PersonalTaskGenerateIn,
+    actor: str = Depends(personal_actor),
+    db: AsyncSession = Depends(get_db),
+) -> PersonalTaskGenerateOut:
+    """Turn a personal to-do item into an executable agent Task in Messages, with an explicit instruction prompt."""
+    _owner_only(actor)
+    task = await _get(db, PersonalTask, task_id)
+    from app.api.routes.demand import create_demand_and_notify
+    from app.api.schemas.demand import DemandSubmitIn
+    from app.core.personal_captures import audit
+    from app.db.models.agent import Agent
+
+    if payload.agent_id is not None:
+        agent = await db.get(Agent, payload.agent_id)
+        if agent is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Agent not found")
+    else:
+        agent = (
+            await db.execute(select(Agent).where(func.lower(Agent.profile_slug) == "athos", Agent.is_active.is_(True)))
+        ).scalar_one_or_none()
+        if agent is None and task.created_by and task.created_by != OWNER:
+            agent = (
+                await db.execute(
+                    select(Agent).where(
+                        func.lower(Agent.profile_slug) == task.created_by.lower(),
+                        Agent.is_active.is_(True),
+                    )
+                )
+            ).scalar_one_or_none()
+        if agent is None:
+            agent = (
+                await db.execute(select(Agent).where(Agent.is_active.is_(True)).order_by(Agent.created_at).limit(1))
+            ).scalar_one_or_none()
+        if agent is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "No active agent available to execute this task")
+
+    body_parts = [
+        f"Tarefa gerada a partir de Rotina & Atendimento ({task.list_name}):",
+        f"Título: {task.title}",
+    ]
+    if task.notes and task.notes.strip():
+        body_parts.extend(["", "Contexto original:", task.notes.strip()])
+    body_parts.extend(["", "Instrução:", payload.instruction])
+
+    demand = await create_demand_and_notify(
+        db,
+        DemandSubmitIn(
+            from_agent=OWNER,
+            from_agent_id=agent.id,
+            target_agent_id=agent.id,
+            subject=task.title[:255],
+            body="\n".join(body_parts),
+            origin_type="task",
+        ),
+        commit=False,
+    )
+    await db.flush()
+    await db.refresh(demand, ["number"])
+    _complete(task)
+    audit(
+        db,
+        "personal_task",
+        task.id,
+        "generated_agent_task",
+        actor,
+        {
+            "demand_id": str(demand.id),
+            "demand_number": demand.number,
+            "agent_id": str(agent.id),
+            "instruction": payload.instruction[:500],
+        },
+    )
+    await db.commit()
+    await db.refresh(task)
+    from app.core.dispatch_signal import wake_scheduled_dispatch
+
+    wake_scheduled_dispatch()
+    return PersonalTaskGenerateOut(
+        task=PersonalTaskOut.model_validate(task),
+        demand_id=demand.id,
+        demand_number=demand.number,
+        agent_id=agent.id,
+        agent_name=agent.name,
+    )
 
 
 @router.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)

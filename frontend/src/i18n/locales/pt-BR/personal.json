@@ -81,6 +81,10 @@
     "showPending": "Ver pendentes",
     "empty": "Nenhuma tarefa pendente.",
     "emptyDone": "Nenhuma tarefa concluída.",
+    "generateTask": "Gerar tarefa",
+    "instructionLabel": "Prompt de instrução",
+    "instructionPlaceholder": "Informe a instrução para execução da tarefa…",
+    "sendTask": "Enviar",
     "group": {
       "overdue": "Atrasadas",
       "today": "Hoje",
