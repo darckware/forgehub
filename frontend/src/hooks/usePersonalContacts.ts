@@ -92,7 +92,8 @@ const PAGE = 50;
 
 const keys = {
   all: ["personal"] as const,
-  contacts: (q: string, category: string) => ["personal", "contacts", q, category] as const,
+  contacts: (q: string, category: string, blocked?: boolean) =>
+    ["personal", "contacts", q, category, blocked ?? "all"] as const,
   contact: (phone: string) => ["personal", "contact", phone] as const,
   messages: (phone: string) => ["personal", "contact-messages", phone] as const,
   suggestions: (phone: string) => ["personal", "suggestions", phone] as const,
@@ -113,10 +114,17 @@ function useInvalidatePersonal() {
   return () => qc.invalidateQueries({ queryKey: keys.all });
 }
 
-export function usePersonalContacts(q: string, category: string) {
+export function usePersonalContacts(q: string, category: string, blocked?: boolean) {
   return useQuery<PersonalContact[]>({
-    queryKey: keys.contacts(q, category),
-    queryFn: () => apiClient.get(`${BASE}/contacts${qs({ q, category })}`),
+    queryKey: keys.contacts(q, category, blocked),
+    queryFn: () =>
+      apiClient.get(
+        `${BASE}/contacts${qs({
+          q,
+          category,
+          blocked: blocked === undefined ? undefined : String(blocked),
+        })}`,
+      ),
   });
 }
 

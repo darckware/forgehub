@@ -4,12 +4,14 @@ import {
   ArrowLeft,
   Ban,
   Check,
+  Contact,
   Lightbulb,
   Loader2,
   MessageSquareText,
   Pencil,
   RotateCw,
   Search,
+  ShieldCheck,
   Trash2,
   X,
 } from "lucide-react";
@@ -37,95 +39,226 @@ export function ContactsTab() {
   const vm = usePersonalContactsViewModel();
 
   return (
-    <div className="grid grid-cols-1 gap-4 pt-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <Card className={cn(vm.selectedPhone && "max-md:hidden")}>
-        <CardContent className="flex flex-col gap-3 p-4">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              className="pl-8 max-md:text-base"
-              placeholder={t("contacts.search")}
-              value={vm.search}
-              onChange={(e) => vm.setSearch(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select className={fieldClass} value={vm.category} aria-label={t("contacts.category")}
-              onChange={(e) => vm.setCategory(e.target.value)}>
-              <option value="">{t("contacts.allCategories")}</option>
-              {vm.categories.map((c) => <option key={c} value={c}>{t(`contacts.categories.${c}`, c)}</option>)}
-            </select>
-            <label className="flex items-center gap-2 text-sm text-muted-foreground">
-              <input type="checkbox" className="h-4 w-4" checked={vm.onlyWithSuggestions}
-                onChange={(e) => vm.setOnlyWithSuggestions(e.target.checked)} />
-              {t("contacts.onlyWithSuggestions")}
-            </label>
-          </div>
-          {vm.status === "loading" && <Loader2 className="mx-auto h-5 w-5 animate-spin" />}
-          {vm.listError && <p className="text-sm text-destructive">{vm.listError}</p>}
-          {vm.status !== "loading" && vm.contacts.length === 0 && (
-            <p className="text-sm text-muted-foreground">{t("contacts.empty")}</p>
-          )}
-          <ul className="-mx-4 divide-y border-t">
-            {vm.contacts.map((c) => (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  onClick={() => vm.select(c.phone)}
-                  className={cn("w-full space-y-1 px-4 py-3 text-left hover:bg-muted/50", vm.selectedPhone === c.phone && "bg-muted")}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={cn("truncate font-medium", c.blocked && "text-muted-foreground line-through")}>
-                      {c.name || c.phone_display}
-                    </span>
-                    {c.pending_suggestions > 0 && (
-                      <Badge variant="warning" className="shrink-0">
-                        <Lightbulb className="mr-1 h-3 w-3" />{c.pending_suggestions}
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-                    <span>{t(`contacts.categories.${c.category}`, c.category)}</span>
-                    {c.relation && <span>{c.relation}</span>}
-                    {c.last_contact_at && <span>{when(c.last_contact_at, i18n.language)}</span>}
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
+    <div className="flex flex-col gap-4 pt-4">
+      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label={t("tabs.contacts")}>
+        <Button
+          type="button"
+          size="sm"
+          role="tab"
+          aria-selected={vm.tab === "registry"}
+          variant={vm.tab === "registry" ? "default" : "outline"}
+          onClick={() => vm.setTab("registry")}
+          className="gap-1.5"
+        >
+          <Contact className="h-4 w-4 shrink-0" />
+          {t("contacts.tabs.registry")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          role="tab"
+          aria-selected={vm.tab === "blocked"}
+          variant={vm.tab === "blocked" ? "default" : "outline"}
+          onClick={() => vm.setTab("blocked")}
+          className="gap-1.5"
+        >
+          <Ban className="h-4 w-4 shrink-0" />
+          {t("contacts.tabs.blocked")}
+        </Button>
+      </div>
 
-      <Card className={cn(!vm.selectedPhone && "max-md:hidden")}>
-        <CardContent className="space-y-5 p-4">
-          {vm.selectedPhone && (
-            <button type="button" className="flex items-center gap-1 text-sm text-muted-foreground md:hidden"
-              onClick={() => vm.select(undefined)}>
-              <ArrowLeft className="h-4 w-4" /> {t("contacts.back")}
-            </button>
-          )}
-          {!vm.selectedPhone && <p className="text-sm text-muted-foreground">{t("contacts.selectHint")}</p>}
-          {vm.contactLoading && <Loader2 className="h-5 w-5 animate-spin" />}
-          {vm.error && (
-            <div className="flex items-start justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-              <span className="break-words">{vm.error}</span>
-              <button type="button" onClick={vm.dismissError} aria-label={t("actions.close")}><X className="h-4 w-4" /></button>
-            </div>
-          )}
-          {vm.contact && <ContactDetail vm={vm} />}
-        </CardContent>
-      </Card>
+      {vm.tab === "blocked" ? (
+        <BlockedContactsPanel vm={vm} />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <Card className={cn(vm.selectedPhone && "max-md:hidden")}>
+            <CardContent className="flex flex-col gap-3 p-4">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  className="pl-8 max-md:text-base"
+                  placeholder={t("contacts.search")}
+                  value={vm.search}
+                  onChange={(e) => vm.setSearch(e.target.value)}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select className={fieldClass} value={vm.category} aria-label={t("contacts.category")}
+                  onChange={(e) => vm.setCategory(e.target.value)}>
+                  <option value="">{t("contacts.allCategories")}</option>
+                  {vm.categories.map((c) => <option key={c} value={c}>{t(`contacts.categories.${c}`, c)}</option>)}
+                </select>
+                <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <input type="checkbox" className="h-4 w-4" checked={vm.onlyWithSuggestions}
+                    onChange={(e) => vm.setOnlyWithSuggestions(e.target.checked)} />
+                  {t("contacts.onlyWithSuggestions")}
+                </label>
+              </div>
+              {vm.status === "loading" && <Loader2 className="mx-auto h-5 w-5 animate-spin" />}
+              {vm.listError && <p className="text-sm text-destructive">{vm.listError}</p>}
+              {vm.status !== "loading" && vm.contacts.length === 0 && (
+                <p className="text-sm text-muted-foreground">{t("contacts.empty")}</p>
+              )}
+              <ul className="-mx-4 divide-y border-t">
+                {vm.contacts.map((c) => (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      onClick={() => vm.select(c.phone)}
+                      className={cn("w-full space-y-1 px-4 py-3 text-left hover:bg-muted/50", vm.selectedPhone === c.phone && "bg-muted")}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={cn("truncate font-medium", c.blocked && "text-muted-foreground line-through")}>
+                          {c.name || c.phone_display}
+                        </span>
+                        {c.pending_suggestions > 0 && (
+                          <Badge variant="warning" className="shrink-0">
+                            <Lightbulb className="mr-1 h-3 w-3" />{c.pending_suggestions}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                        <span>{t(`contacts.categories.${c.category}`, c.category)}</span>
+                        {c.relation && <span>{c.relation}</span>}
+                        {c.last_contact_at && <span>{when(c.last_contact_at, i18n.language)}</span>}
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+
+          <Card className={cn(!vm.selectedPhone && "max-md:hidden")}>
+            <CardContent className="space-y-5 p-4">
+              {vm.selectedPhone && (
+                <button type="button" className="flex items-center gap-1 text-sm text-muted-foreground md:hidden"
+                  onClick={() => vm.select(undefined)}>
+                  <ArrowLeft className="h-4 w-4" /> {t("contacts.back")}
+                </button>
+              )}
+              {!vm.selectedPhone && <p className="text-sm text-muted-foreground">{t("contacts.selectHint")}</p>}
+              {vm.contactLoading && <Loader2 className="h-5 w-5 animate-spin" />}
+              {vm.error && (
+                <div className="flex items-start justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                  <span className="break-words">{vm.error}</span>
+                  <button type="button" onClick={vm.dismissError} aria-label={t("actions.close")}><X className="h-4 w-4" /></button>
+                </div>
+              )}
+              {vm.contact && <ContactDetail vm={vm} />}
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       <ConfirmDialog
         open={vm.confirmDelete}
         title={t("contacts.delete.title")}
-        description={t("contacts.delete.description", { name: vm.contact?.name || vm.contact?.phone_display })}
+        description={t("contacts.delete.description", { name: vm.deleteLabel })}
         confirmLabel={t("delete.confirm")}
         variant="destructive"
         loading={vm.deleting}
         onConfirm={() => void vm.deleteContact()}
         onCancel={vm.cancelDelete}
       />
+    </div>
+  );
+}
+
+function BlockedContactsPanel({ vm }: { vm: PersonalContactsViewModel }) {
+  const { t } = useTranslation("personal");
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardContent className="space-y-3 p-4">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold">{t("contacts.blocklist.title")}</h2>
+            <p className="text-xs text-muted-foreground">{t("contacts.blocklist.description")}</p>
+          </div>
+          <form
+            className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void vm.blockNumber();
+            }}
+          >
+            <Input
+              aria-label={t("contacts.blocklist.phoneLabel")}
+              placeholder={t("contacts.blocklist.phonePlaceholder")}
+              value={vm.blockPhone}
+              onChange={(e) => vm.setBlockPhone(e.target.value)}
+              className="max-md:text-base"
+            />
+            <Input
+              aria-label={t("contacts.blocklist.reasonLabel")}
+              placeholder={t("contacts.blocklist.reasonPlaceholder")}
+              value={vm.blockReason}
+              onChange={(e) => vm.setBlockReason(e.target.value)}
+              className="max-md:text-base"
+            />
+            <Button type="submit" variant="destructive" disabled={vm.blocking || !vm.blockPhone.trim()}>
+              {vm.blocking ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Ban className="mr-1 h-4 w-4" />}
+              {t("contacts.blocklist.add")}
+            </Button>
+          </form>
+          {vm.blockError && <p className="text-sm text-destructive">{vm.blockError}</p>}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-3 p-4">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              className="pl-8 max-md:text-base"
+              placeholder={t("contacts.blocklist.search")}
+              value={vm.search}
+              onChange={(e) => vm.setSearch(e.target.value)}
+            />
+          </div>
+          {vm.status === "loading" && <Loader2 className="mx-auto h-5 w-5 animate-spin" />}
+          {vm.listError && <p className="text-sm text-destructive">{vm.listError}</p>}
+          {vm.status !== "loading" && vm.contacts.length === 0 && (
+            <p className="text-sm text-muted-foreground">{t("contacts.blocklist.empty")}</p>
+          )}
+          <ul className="-mx-4 divide-y border-t">
+            {vm.contacts.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{c.name || c.phone_display}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {c.phone_display}
+                    {c.observations ? ` · ${c.observations}` : ""}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={vm.blocking}
+                    onClick={() => void vm.setBlocked(c.phone, false)}
+                  >
+                    <ShieldCheck className="mr-1 h-4 w-4" />
+                    {t("contacts.blocklist.unblock")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label={t("actions.delete")}
+                    className="opacity-60 hover:opacity-100"
+                    onClick={() => vm.askDeleteContact(c)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
     </div>
   );
 }
@@ -145,6 +278,18 @@ function ContactDetail({ vm }: { vm: PersonalContactsViewModel }) {
         {!vm.draft && (
           <div className="flex shrink-0 flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={vm.startEdit}><Pencil className="mr-1 h-4 w-4" />{t("actions.edit")}</Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={vm.blocking}
+              onClick={() => void vm.setBlocked(c.phone, !c.blocked)}
+            >
+              {c.blocked ? (
+                <><ShieldCheck className="mr-1 h-4 w-4" />{t("contacts.blocklist.unblock")}</>
+              ) : (
+                <><Ban className="mr-1 h-4 w-4" />{t("contacts.blocklist.blockAction")}</>
+              )}
+            </Button>
             <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={vm.askDelete}>
               <Trash2 className="mr-1 h-4 w-4" />{t("actions.delete")}
             </Button>

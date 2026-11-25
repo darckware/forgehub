@@ -196,6 +196,23 @@
     "completedBy": "Completada por {{agent}}"
   },
   "contacts": {
+    "tabs": {
+      "registry": "Registro",
+      "blocked": "Bloqueo"
+    },
+    "blocklist": {
+      "title": "Lista de bloqueo de Maia",
+      "description": "Los números de esta lista no reciben atención de Maia ni tienen mensajes registrados en el historial.",
+      "phoneLabel": "Número de teléfono",
+      "phonePlaceholder": "Teléfono (ej.: +55 21 99810-0032)",
+      "reasonLabel": "Nombre o motivo",
+      "reasonPlaceholder": "Nombre o motivo (opcional, ej.: Bot clínica)",
+      "add": "Bloquear número",
+      "blockAction": "Bloquear",
+      "unblock": "Desbloquear",
+      "search": "Buscar número o motivo bloqueado",
+      "empty": "Ningún número bloqueado."
+    },
     "search": "Buscar por nombre, teléfono o relación",
     "category": "Categoría",
     "allCategories": "Todas las categorías",

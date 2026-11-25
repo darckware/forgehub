@@ -231,7 +231,8 @@ async def test_context_pass_and_suggestions(client, admin_headers, maia, phones,
     await client.put(f"{BASE}/contacts/{blocked}", headers=admin_headers, json={"blocked": True})
     msg = (await client.post(f"{BASE}/whatsapp/messages", headers=maia,
                              json={"phone": phone, "text": "Me manda o boleto da escola até sexta?"})).json()
-    spam = (await client.post(f"{BASE}/whatsapp/messages", headers=maia, json={"phone": blocked, "text": "promoção"})).json()
+    spam_resp = await client.post(f"{BASE}/whatsapp/messages", headers=maia, json={"phone": blocked, "text": "promoção"})
+    assert spam_resp.status_code == 204
 
     prompts: list[str] = []
 
@@ -253,13 +254,10 @@ async def test_context_pass_and_suggestions(client, admin_headers, maia, phones,
         for _ in range(20):
             done = await db.get(PersonalContactMessage, uuid.UUID(msg["id"]))
             await db.refresh(done)
-            skipped = await db.get(PersonalContactMessage, uuid.UUID(spam["id"]))
-            await db.refresh(skipped)
-            if done.context_status != "pending" and skipped.context_status != "pending":
+            if done.context_status != "pending":
                 break
             await run_personal_context_pass(db)
     assert done.context_status == "done" and done.context == "Ana pede o boleto da escola até sexta."
-    assert skipped.context_status == "skipped"
     assert any("<mensagem>" in p and "boleto" in p for p in prompts)
     assert not any("promoção" in p for p in prompts)
 
@@ -377,4 +375,38 @@ async def test_suggestions_counts_bulk_decisions_delete_and_cleanup(client, admi
 
     counts3 = (await client.get(f"{BASE}/suggestions/counts", headers=admin_headers, params={"contact_phone": phone})).json()
     assert counts3 == {"pending": 0, "accepted": 1, "dismissed": 1, "all": 2, "older_than_15_days": 0}
+
+
+@pytest.mark.asyncio
+async def test_blocked_filter_and_no_whatsapp_recording_when_blocked(client, admin_headers, maia, phones):
+    active_phone, blocked_phone = _phone(), _phone()
+    phones.extend([active_phone, blocked_phone])
+
+    r1 = await client.put(f"{BASE}/contacts/{active_phone}", headers=admin_headers, json={"name": "Contato Ativo"})
+    assert r1.status_code == 200 and r1.json()["blocked"] is False
+
+    r2 = await client.put(
+        f"{BASE}/contacts/{blocked_phone}",
+        headers=admin_headers,
+        json={"name": "Bot Clinica", "blocked": True},
+    )
+    assert r2.status_code == 200 and r2.json()["blocked"] is True
+
+    active_list = (await client.get(f"{BASE}/contacts", headers=admin_headers, params={"blocked": "false"})).json()
+    blocked_list = (await client.get(f"{BASE}/contacts", headers=admin_headers, params={"blocked": "true"})).json()
+    assert active_phone in {c["phone"] for c in active_list}
+    assert blocked_phone not in {c["phone"] for c in active_list}
+    assert blocked_phone in {c["phone"] for c in blocked_list}
+    assert active_phone not in {c["phone"] for c in blocked_list}
+
+    # WhatsApp messages for a blocked number are ignored (204) and never recorded.
+    msg_resp = await client.post(
+        f"{BASE}/whatsapp/messages",
+        headers=maia,
+        json={"phone": blocked_phone, "direction": "in", "text": "Este atendimento foi encerrado."},
+    )
+    assert msg_resp.status_code == 204
+    msgs = (await client.get(f"{BASE}/contacts/{blocked_phone}/messages", headers=admin_headers)).json()
+    assert msgs == []
+
 

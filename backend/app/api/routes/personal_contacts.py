@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -184,10 +184,13 @@ async def create_category(payload: CategoryIn, actor: str = Depends(personal_act
 async def list_contacts(
     category: str | None = None,
     q: str | None = None,
+    blocked: bool | None = None,
     actor: str = Depends(personal_actor),
     db: AsyncSession = Depends(get_db),
 ) -> list[ContactOut]:
     stmt = select(PersonalContact)
+    if blocked is not None:
+        stmt = stmt.where(PersonalContact.blocked.is_(blocked))
     if category:
         stmt = stmt.where(PersonalContact.category == rules.normalize_category(category))
     if q and q.strip():
@@ -423,13 +426,15 @@ async def whatsapp_context(phone: str, actor: str = Depends(personal_actor),
                               instructions=cfg.instructions, wait_minutes=cfg.wait_minutes)
 
 
-@router.post("/whatsapp/messages", response_model=MessageOut, status_code=status.HTTP_201_CREATED)
+@router.post("/whatsapp/messages", response_model=MessageOut | None, status_code=status.HTTP_201_CREATED)
 async def whatsapp_message(payload: WhatsappMessageIn, actor: str = Depends(personal_actor),
-                           db: AsyncSession = Depends(get_db)) -> PersonalContactMessage:
+                           db: AsyncSession = Depends(get_db)) -> PersonalContactMessage | Response:
     """One WhatsApp message as the plugin saw it. An unknown number becomes a contact to classify,
-    exactly as the plugin did with the old files."""
+    exactly as the plugin did with the old files. Blocked numbers are never recorded."""
     phone = _rule(rules.require_phone, payload.phone)
     contact = await _find_normalized(db, phone)
+    if contact is not None and contact.blocked:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
     if contact is None:
         contact = PersonalContact(phone=phone, category="a_classificar", created_by=actor, other_data={})
         db.add(contact)

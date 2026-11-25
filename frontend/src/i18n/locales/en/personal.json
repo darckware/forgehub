@@ -196,6 +196,23 @@
     "completedBy": "Completed by {{agent}}"
   },
   "contacts": {
+    "tabs": {
+      "registry": "Registry",
+      "blocked": "Blocked"
+    },
+    "blocklist": {
+      "title": "Maia blocklist",
+      "description": "Numbers on this list are ignored by Maia and never have their messages recorded.",
+      "phoneLabel": "Phone number",
+      "phonePlaceholder": "Phone (e.g. +55 21 99810-0032)",
+      "reasonLabel": "Name or reason",
+      "reasonPlaceholder": "Name or reason (optional, e.g. Clinic bot)",
+      "add": "Block number",
+      "blockAction": "Block",
+      "unblock": "Unblock",
+      "search": "Search blocked number or reason",
+      "empty": "No blocked numbers."
+    },
     "search": "Search by name, phone or relation",
     "category": "Category",
     "allCategories": "All categories",

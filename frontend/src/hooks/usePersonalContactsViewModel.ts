@@ -64,8 +64,10 @@ export function changedFields(original: PersonalContact, draft: ContactDraft): C
 }
 
 export type ContactsStatus = "loading" | "ready" | "editing" | "submitting" | "confirming" | "error";
+export type ContactsTabKey = "registry" | "blocked";
 
 export function usePersonalContactsViewModel() {
+  const [tab, setTabState] = useState<ContactsTabKey>("registry");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [onlyWithSuggestions, setOnlyWithSuggestions] = useState(false);
@@ -74,9 +76,13 @@ export function usePersonalContactsViewModel() {
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ phone: string; label: string } | null>(null);
   const [kindChoice, setKindChoice] = useState<Record<string, SuggestionKind>>({});
+  const [blockPhone, setBlockPhone] = useState("");
+  const [blockReason, setBlockReason] = useState("");
+  const [blockError, setBlockError] = useState<string | null>(null);
 
-  const list = usePersonalContacts(search.trim(), category);
+  const list = usePersonalContacts(search.trim(), tab === "registry" ? category : "", tab === "blocked");
   const categories = useContactCategories();
   const contact = usePersonalContact(selectedPhone);
   const messages = useContactMessages(selectedPhone);
@@ -87,6 +93,14 @@ export function usePersonalContactsViewModel() {
   const dismiss = useDismissSuggestion();
   const reprocess = useReprocessMessage();
   const remove = useDeleteContact();
+
+  function setTab(next: ContactsTabKey) {
+    setTabState(next);
+    setSelectedPhone(undefined);
+    setDraft(null);
+    setError(null);
+    setBlockError(null);
+  }
 
   // Leaving the contact (or it reloading after a save) drops an unsaved edit only on purpose.
   useEffect(() => {
@@ -110,6 +124,8 @@ export function usePersonalContactsViewModel() {
   else if (error) status = "error";
 
   return {
+    tab,
+    setTab,
     status,
     search,
     setSearch,
@@ -135,6 +151,45 @@ export function usePersonalContactsViewModel() {
     error,
     dismissError: () => setError(null),
 
+    blockPhone,
+    setBlockPhone,
+    blockReason,
+    setBlockReason,
+    blockError,
+    blocking: upsert.isPending,
+    async blockNumber() {
+      const phone = blockPhone.trim();
+      if (!phone) return;
+      setBlockError(null);
+      try {
+        await upsert.mutateAsync({
+          phone,
+          body: {
+            blocked: true,
+            ...(blockReason.trim() ? { name: blockReason.trim() } : {}),
+          },
+        });
+        setBlockPhone("");
+        setBlockReason("");
+      } catch (e) {
+        setBlockError(errorText(e));
+      }
+    },
+    async setBlocked(phone: string, blocked: boolean) {
+      setError(null);
+      setBlockError(null);
+      try {
+        await upsert.mutateAsync({ phone, body: { blocked } });
+        if (selectedPhone === phone) {
+          setSelectedPhone(undefined);
+        }
+      } catch (e) {
+        const msg = errorText(e);
+        if (tab === "blocked") setBlockError(msg);
+        else setError(msg);
+      }
+    },
+
     draft,
     birthdayError,
     startEdit() {
@@ -149,6 +204,7 @@ export function usePersonalContactsViewModel() {
         if (Object.keys(changes).length) await upsert.mutateAsync({ phone: contact.data.phone, body: changes });
         setDraft(null);
         setError(null);
+        if (changes.blocked === true && tab === "registry") setSelectedPhone(undefined);
       } catch (e) {
         setError(errorText(e));
       }
@@ -186,18 +242,26 @@ export function usePersonalContactsViewModel() {
     reprocessing: reprocess.isPending ? reprocess.variables : undefined,
     reprocess: (id: string) => void reprocess.mutateAsync(id).catch((e) => setError(errorText(e))),
 
-    confirmDelete,
+    confirmDelete: confirmDelete || Boolean(deleteTarget),
+    deleteLabel: deleteTarget?.label ?? (contact.data?.name || contact.data?.phone_display || ""),
     askDelete: () => setConfirmDelete(true),
-    cancelDelete: () => setConfirmDelete(false),
+    askDeleteContact: (c: PersonalContact) => setDeleteTarget({ phone: c.phone, label: c.name || c.phone_display }),
+    cancelDelete: () => {
+      setConfirmDelete(false);
+      setDeleteTarget(null);
+    },
     deleting: remove.isPending,
     async deleteContact() {
-      if (!contact.data) return;
+      const targetPhone = deleteTarget?.phone ?? contact.data?.phone;
+      if (!targetPhone) return;
       try {
-        await remove.mutateAsync(contact.data.phone);
+        await remove.mutateAsync(targetPhone);
         setConfirmDelete(false);
-        setSelectedPhone(undefined);
+        setDeleteTarget(null);
+        if (selectedPhone === targetPhone) setSelectedPhone(undefined);
       } catch (e) {
         setConfirmDelete(false);
+        setDeleteTarget(null);
         setError(errorText(e));
       }
     },
