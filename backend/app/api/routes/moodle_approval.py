@@ -124,7 +124,7 @@ async def register(payload: RegisterIn, principal: ActorPrincipal = Depends(get_
 async def list_approvals(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     _owner(user)
     rows = (await db.execute(select(MoodleApproval, AgentDemand).join(AgentDemand, MoodleApproval.message_id == AgentDemand.id)
-        .where(MoodleApproval.state == "pending").order_by(MoodleApproval.created_at))).all()
+        .where(MoodleApproval.state == "pending", AgentDemand.status != "archived").order_by(MoodleApproval.created_at))).all()
     items = []
     unavailable_count = 0
     for link, demand in rows:

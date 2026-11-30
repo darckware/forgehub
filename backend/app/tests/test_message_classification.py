@@ -340,3 +340,70 @@ async def test_adviser_queue_recommendation_is_not_shown_as_pending_analysis(cla
     await db.commit()
     labels = (await classify(db, row))[row.id]['message_labels']
     assert labels == ['ready'] and 'analysis_pending' not in labels
+
+
+async def test_failed_and_expired_moodle_approvals_do_not_point_to_empty_approvals_queue(classification_db):
+    """MSG-056 / MSG-064 / MSG-065 / MSG-066 (2026-11-30, #42473):
+    - An approved Moodle run that failed before /claim and later expired must NOT
+      be labeled authorization_pending or point to moodle_approvals.
+    - An expired pending Moodle proposal is hidden from list_approvals items, so
+      it must NOT point to moodle_approvals either.
+    - A live pending Moodle proposal DOES point to moodle_approvals.
+    - A claimed unfinished Moodle run is labeled uncertain_execution.
+    """
+    from app.db.models.moodle_approval import MoodleApproval
+
+    db, agent = classification_db
+    now = datetime.now(timezone.utc)
+    failed_expired = await work(db, agent, requires_approval=True, approval_status='approved',
+                                dispatch_status='failed', dispatch_error='No reply', dispatch_attempts=1)
+    pending_expired = await work(db, agent, requires_approval=True, approval_status='pending')
+    pending_live = await work(db, agent, requires_approval=True, approval_status='pending')
+    claimed_stuck = await work(db, agent, requires_approval=True, approval_status='approved',
+                               dispatch_status='failed', dispatch_error='Agent stopped', dispatch_attempts=1)
+    links = [
+        MoodleApproval(message_id=failed_expired.id, request_id=uuid.uuid4(), source_agent_id=agent,
+                       executor_id=agent, params_hash='a' * 64, state='approved',
+                       expires_at=now - timedelta(hours=1), message_hash=approval_fingerprint(failed_expired)),
+        MoodleApproval(message_id=pending_expired.id, request_id=uuid.uuid4(), source_agent_id=agent,
+                       params_hash='b' * 64, state='pending', expires_at=now - timedelta(minutes=5)),
+        MoodleApproval(message_id=pending_live.id, request_id=uuid.uuid4(), source_agent_id=agent,
+                       params_hash='c' * 64, state='pending', expires_at=now + timedelta(hours=2)),
+        MoodleApproval(message_id=claimed_stuck.id, request_id=uuid.uuid4(), source_agent_id=agent,
+                       executor_id=agent, params_hash='d' * 64, state='claimed', claimed_at=now - timedelta(minutes=10),
+                       expires_at=now - timedelta(minutes=1), message_hash=approval_fingerprint(claimed_stuck)),
+    ]
+    db.add_all(links)
+    await db.commit()
+    try:
+        result = await classify(db, failed_expired, pending_expired, pending_live, claimed_stuck)
+        assert result[failed_expired.id]['message_labels'] == ['needs_correction']
+        assert result[failed_expired.id]['operator_decision'] is None
+        assert result[failed_expired.id]['operator_destination'] is None
+
+        assert result[pending_expired.id]['message_labels'] == ['needs_correction']
+        assert result[pending_expired.id]['operator_decision'] is None
+        assert result[pending_expired.id]['operator_destination'] is None
+
+        assert result[pending_live.id]['message_labels'] == ['authorization_pending']
+        assert result[pending_live.id]['operator_decision'] == 'authorization'
+        assert result[pending_live.id]['operator_destination'] == 'moodle_approvals'
+
+        assert result[claimed_stuck.id]['message_labels'] == ['uncertain_execution']
+    finally:
+        await db.execute(delete(MoodleApproval).where(MoodleApproval.message_id.in_(
+            [failed_expired.id, pending_expired.id, pending_live.id, claimed_stuck.id])))
+        await db.commit()
+
+
+async def test_failed_non_moodle_task_with_pending_approval_routes_to_correction_not_authorization(classification_db):
+    """After confirm_inactive, a failed task has approval_status='pending' but
+    decide_demand(action='approve') refuses it until reprocessed: route to correction."""
+    db, agent = classification_db
+    failed = await work(db, agent, requires_approval=True, approval_status='pending',
+                        dispatch_status='failed', dispatch_error='Operator confirmed inactive', dispatch_attempts=1)
+    current = (await classify(db, failed))[failed.id]
+    assert 'authorization_pending' not in current['message_labels']
+    assert current['message_labels'] == ['needs_correction']
+    assert current['operator_decision'] == 'correction'
+    assert current['operator_destination'] == 'agent_tasks'

@@ -163,16 +163,36 @@ async def _ensure_context_authorizations(db, demand):
         raise WorkflowBlocked("Awaiting the operator's answer to a blocking question")
 
 
+def moodle_archive_allowed(moodle, demand: AgentDemand | None = None, *, now: datetime | None = None) -> bool:
+    """When a direct Moodle approval message may be archived (MSG-045 / MSG-065).
+
+    Allowed once the Moodle flow ended (finished/rejected), or once an unclaimed
+    pending/approved proposal has expired (expires_at <= now) because /authorize
+    and /claim permanently refuse expired proposals and zero Moodle write could
+    have occurred. A live (unexpired) pending/approved proposal or any claimed
+    proposal is never archivable here.
+    """
+    if moodle is None:
+        return True
+    if moodle.state in ("finished", "rejected"):
+        return True
+    if moodle.state == "claimed" or moodle.claimed_at is not None:
+        return False
+    now = now or datetime.now(timezone.utc)
+    return moodle.state in ("pending", "approved") and moodle.expires_at <= now
+
+
 async def decide_demand(db, demand, payload, *, actor):
     from app.core.dispatch_signal import wake_scheduled_dispatch
     from app.db.models.moodle_approval import MoodleApproval
 
-    moodle_state = await db.scalar(select(MoodleApproval.state).where(MoodleApproval.message_id == demand.id))
+    moodle = await db.scalar(select(MoodleApproval).where(MoodleApproval.message_id == demand.id))
     # A Moodle message is decided only through its own flow. The one exception
-    # (2026-11-13, Marcelo): archiving once that flow is over -- finished or
-    # rejected -- so a spent approval doesn't sit in Execução forever. A claimed
-    # run is never archived: its outcome is unknown (CLAUDE.md, Moodle bullets).
-    if moodle_state is not None and not (payload.action == "archive" and moodle_state in ("finished", "rejected")):
+    # (2026-11-13 / 2026-11-30, MSG-045 & MSG-065): archiving once that flow is
+    # over (finished, rejected, or expired without /claim) so a spent approval
+    # doesn't sit as an unarchivable zombie. A claimed run is never archived:
+    # its outcome is unknown.
+    if moodle is not None and not (payload.action == "archive" and moodle_archive_allowed(moodle, demand)):
         raise WorkflowBlocked("Moodle messages require the dedicated approval flow")
 
     investigation = payload.action in ("record_investigation", "confirm_inactive")

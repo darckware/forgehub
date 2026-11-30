@@ -118,11 +118,19 @@ async def classify_messages(db, demands):
         approval = moodle.get(row.id)
         destination = 'moodle_approvals' if approval else (
             'incubations' if row.origin_type == 'incubation' else 'agent_tasks')
-        pending_authorization = row.requires_approval and row.approval_status != 'rejected' and (
-            row.approval_status != 'approved' or row.approved_content_hash != fingerprint)
-        if approval and approval.state in {'pending', 'approved'}:
-            pending_authorization |= (approval.state == 'pending' or approval.message_hash != fingerprint
-                or approval.executor_id != row.target_agent_id or approval.expires_at <= now)
+        moodle_expired_unclaimed = bool(
+            approval and approval.state in {'pending', 'approved'}
+            and approval.claimed_at is None and approval.expires_at <= now
+        )
+        moodle_claimed_unfinished = bool(approval and approval.state == 'claimed')
+        if approval:
+            # Only a live pending Moodle proposal appears in Pessoal -> Tarefas
+            # dos agentes -> Aprovações (MSG-064 / MSG-066). Expired or already
+            # authorized proposals must never point to an empty Approvals queue.
+            pending_authorization = (approval.state == 'pending' and approval.expires_at > now)
+        else:
+            pending_authorization = row.requires_approval and row.approval_status != 'rejected' and (
+                row.approval_status != 'approved' or row.approved_content_hash != fingerprint)
         own_tasks = {row.origin_id}
         execution = executions.get(row.task_execution_id)
         if execution:
@@ -130,7 +138,7 @@ async def classify_messages(db, demands):
 
         if _active(row):
             info = _metadata(['running'], 'Execução ativa ou reservada no executor registrado.')
-        elif requires_reconciliation(row):
+        elif requires_reconciliation(row) or moodle_claimed_unfinished:
             info = _metadata(['uncertain_execution'], 'Confirme o resultado da tentativa antes de qualquer repetição.')
         elif proof:
             info = _metadata(['delivery_verified'], 'Entrega verificada para o conteúdo atual; não executar novamente.')
@@ -146,11 +154,15 @@ async def classify_messages(db, demands):
                 summary += ' O provedor não informou o horário de reset; não haverá tentativa automática.'
             info = _metadata(['awaiting_executor', 'quota_unavailable'], summary,
                              wait='quota', until=row.quota_reset_at)
-        # A finished run asks for no authorization: e.g. a Moodle approval that expired after the
-        # approved run completed kept labeling it 'authorization_pending' (2026-11-14).
-        elif pending_authorization and row.dispatch_status != 'completed':
+        # A terminated run (completed or failed) asks for no authorization: e.g.
+        # a Moodle approval that expired after the approved run ended must never
+        # be labeled 'authorization_pending' (MSG-056 / MSG-064).
+        elif pending_authorization and row.dispatch_status not in ('completed', 'failed'):
             info = _metadata(['authorization_pending'], 'O conteúdo atual precisa de autorização.',
                              decision='authorization', destination=destination)
+        elif moodle_expired_unclaimed and row.dispatch_status not in ('completed', 'failed'):
+            info = _metadata(['needs_correction'],
+                             'A aprovação Moodle expirou antes da execução; arquive ou solicite nova proposta.')
         elif row.id in questions:
             info = _metadata(['decision_pending', 'awaiting_information'], 'Há uma pergunta bloqueante para você.',
                              decision='question', destination=destination, question_id=questions[row.id])

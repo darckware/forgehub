@@ -139,3 +139,53 @@ async def test_spent_moodle_message_still_refuses_other_decisions(client, propos
                                  headers=_as(proposal["username"]), json={"action": "authorize_retry",
                                  "reason": "de novo", "evidence_ref": "x"})
     assert response.status_code == 409, response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state,via_patch", [("pending", False), ("approved", False), ("approved", True)])
+async def test_expired_unclaimed_moodle_message_can_be_archived_and_leaves_unavailable_count(client, proposal, state, via_patch):
+    """MSG-065 / MSG-066: once expires_at passed without /claim, archiving is allowed
+    via both /decision and PATCH /demands/{id}, and archived pending rows stop counting
+    as unavailable in list_approvals."""
+    async with AsyncSessionLocal() as db:
+        link = await db.scalar(select(MoodleApproval).where(MoodleApproval.message_id == proposal["message_id"]))
+        link.state = state
+        link.expires_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+        demand = await db.get(AgentDemand, proposal["message_id"])
+        demand.dispatch_status = "failed" if state == "approved" else None
+        demand.approval_status = "approved" if state == "approved" else "pending"
+        await db.commit()
+    if via_patch:
+        response = await client.patch(f"/api/v1/demands/{proposal['message_id']}",
+                                      headers=_as(proposal["username"]),
+                                      json={"status": "archived", "archive_reason": "expirada sem claim"})
+    else:
+        response = await client.post(f"/api/v1/demands/{proposal['message_id']}/decision",
+                                     headers=_as(proposal["username"]),
+                                     json={"action": "archive", "reason": "expirada sem claim"})
+    assert response.status_code == 200, response.text
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(AgentDemand, proposal["message_id"])).status == "archived"
+    listed = await client.get(URL, headers=_as(proposal["username"]))
+    assert listed.status_code == 200
+    assert listed.json()["unavailable_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_expired_claimed_moodle_message_is_still_never_archived(client, proposal):
+    """A claimed Moodle run has an unknown external effect and stays unarchivable even after expiry."""
+    async with AsyncSessionLocal() as db:
+        link = await db.scalar(select(MoodleApproval).where(MoodleApproval.message_id == proposal["message_id"]))
+        link.state = "claimed"
+        link.claimed_at = datetime.now(timezone.utc) - timedelta(hours=2)
+        link.expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
+        demand = await db.get(AgentDemand, proposal["message_id"])
+        demand.dispatch_status = "failed"
+        demand.approval_status = "approved"
+        await db.commit()
+    dec = await client.post(f"/api/v1/demands/{proposal['message_id']}/decision",
+                            headers=_as(proposal["username"]), json={"action": "archive", "reason": "tentativa"})
+    assert dec.status_code == 409, dec.text
+    patch = await client.patch(f"/api/v1/demands/{proposal['message_id']}",
+                               headers=_as(proposal["username"]), json={"status": "archived", "archive_reason": "tentativa"})
+    assert patch.status_code == 409, patch.text

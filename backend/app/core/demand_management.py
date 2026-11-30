@@ -8,7 +8,7 @@ from app.api.schemas.demand import DemandOut
 from app.db.models.demand import AgentDemand
 from app.db.models.operations import AgentQuestion
 from app.db.models.moodle_approval import MoodleApproval
-from app.core.demand_workflow import effective_dispatch_attempts, requires_reconciliation as uncertain
+from app.core.demand_workflow import effective_dispatch_attempts, moodle_archive_allowed, requires_reconciliation as uncertain
 from app.db.models.message_triage import MessageTriageResult
 from app.core.message_triage_revision import context_revision_sql
 
@@ -259,10 +259,10 @@ async def work_item(db, demand, state, wait_summary=None):
     for action in ("approve", "reject", "postpone", "drop", "archive", "restore", "delete", "reconcile", "retry", "authorize_retry", "request_approval",
                    "record_investigation", "confirm_inactive"):
         reason = None
-        if direct_moodle and not (action == "archive" and moodle.state in ("finished", "rejected")
+        if direct_moodle and not (action == "archive" and moodle_archive_allowed(moodle, demand)
                                   and not active and demand.status != "archived"):
-            # decide_demand accepts archiving once the Moodle flow is over; the
-            # button follows the same rule instead of staying disabled.
+            # decide_demand accepts archiving once the Moodle flow is over (or
+            # expired unclaimed); the button follows the same rule.
             reason = "moodle_flow_required"
         elif action == "archive" and uncertain(demand):
             reason = "reconciliation_required"

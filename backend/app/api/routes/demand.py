@@ -1022,12 +1022,14 @@ async def update_demand(
     # failing silently (2026-11-19).
     def refuse(code: str, message: str) -> HTTPException:
         return HTTPException(409, {"code": code, "message": message, "number": demand.number})
-    moodle_state = await db.scalar(select(MoodleApproval.state).where(MoodleApproval.message_id == demand.id))
-    # Archiving a spent Moodle approval is the one edit allowed, as in
-    # decide_demand (2026-11-13); anything else goes through its own flow.
-    spent_moodle_archive = (moodle_state in ("finished", "rejected")
+    moodle = await db.scalar(select(MoodleApproval).where(MoodleApproval.message_id == demand.id))
+    # Archiving a spent or expired-unclaimed Moodle approval is the one edit
+    # allowed, as in decide_demand (MSG-045 / MSG-065); anything else goes
+    # through its own flow.
+    from app.core.demand_workflow import moodle_archive_allowed
+    spent_moodle_archive = (moodle_archive_allowed(moodle, demand)
                             and payload.model_fields_set <= {"status", "archive_reason"} and payload.status == "archived")
-    if moodle_state is not None and not spent_moodle_archive:
+    if moodle is not None and not spent_moodle_archive:
         raise refuse("MOODLE_FLOW_REQUIRED", "Moodle messages cannot be edited outside their approval flow")
     was_archived = demand.status == "archived"
     # Filing into an Arquivados subfolder archives too, so both obey the same rules.
