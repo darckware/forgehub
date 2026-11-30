@@ -1,0 +1,18 @@
+--- a/plugins/maia_whatsapp_grupos/__init__.py
++++ b/plugins/maia_whatsapp_grupos/__init__.py
+@@ -53,12 +53,13 @@
+ CHAMADA_STI = re.compile(r"\bmaia\b", re.IGNORECASE)
+ PERGUNTA_DA_MAIA = ("Maia:", "🤖 Maia:")  # Prefixos de mensagens antigas, que ainda podem ser citadas.
+ # Desde 18/11/2026 ela assina em vez de usar o prefixo (core/instructor_group.py, GROUP_SIGNATURE).
+-ASSINATURA_DA_MAIA = "— Maia | Personal Assistant"
++ASSINATURA_DA_MAIA = "Maia | Personal Assistant\nby Marcelo Darck"
++ASSINATURA_ANTIGA = "— Maia | Personal Assistant"
+ ASSINATURA_COMPLETA_DA_MAIA = "Maia | Personal Assistant"
+
+
+ def _da_maia(citada: str) -> bool:
+-    return citada.startswith(PERGUNTA_DA_MAIA) or citada.rstrip().endswith(ASSINATURA_DA_MAIA)
++    return citada.startswith(PERGUNTA_DA_MAIA) or citada.rstrip().endswith((ASSINATURA_DA_MAIA, ASSINATURA_ANTIGA))
+
+
+ def _eco_da_maia(texto: str) -> bool:

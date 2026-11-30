@@ -157,7 +157,7 @@ def test_whatsapp_send_opens_task_and_records_history(api, tmp_path, monkeypatch
 
     cmd, kwargs = calls[0]
     assert cmd[-6:] == ["send", "--to", "whatsapp:5521998975416", "--json", "--file", "-"]
-    assert kwargs["input"] == "Oi Patrícia, aqui é a Maia."  # texto pelo stdin, nunca no argv
+    assert kwargs["input"] == "Oi Patrícia, aqui é a Maia.\n\nMaia | Personal Assistant\nby Marcelo Darck"  # texto pelo stdin, nunca no argv
     assert r["tarefa_aberta"] and r["contato"] == "Patrícia"
     recorded = api.calls[0][2]
     assert recorded["direction"] == "out" and recorded["author"] == "Maia" and "enviado pela Maia" in recorded["text"]

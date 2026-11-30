@@ -33,6 +33,11 @@ from typing import Any
 
 # Sibling loading also works when factory_server loads the module by file path.
 import importlib.util
+_signature_spec = importlib.util.spec_from_file_location("maia_signature", Path(__file__).with_name("maia_signature.py"))
+_signature_module = importlib.util.module_from_spec(_signature_spec)
+_signature_spec.loader.exec_module(_signature_module)
+sign_whatsapp = _signature_module.sign_whatsapp
+
 _source_spec = importlib.util.spec_from_file_location('personal_group_sources_mcp', Path(__file__).with_name('personal_group_sources.py'))
 _source_module = importlib.util.module_from_spec(_source_spec)
 _source_spec.loader.exec_module(_source_module)
@@ -310,7 +315,7 @@ def _avisar_marcelo(texto: str, _urlopen=None, teclado=None) -> None:
 
 
 def draft(ref: str, texto: str, agora: float | None = None, _urlopen=None) -> dict[str, Any]:
-    texto = str(texto or "").strip()
+    texto = sign_whatsapp(str(texto or ""))
     if not texto:
         raise GroupError("Informe o texto da mensagem.")
     if len(texto) > MAX_TEXTO:

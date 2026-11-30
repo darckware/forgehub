@@ -19,6 +19,7 @@ from pathlib import Path
 import httpx
 from sqlalchemy import delete, or_, select, update
 
+from app.mcp.maia_signature import sign_whatsapp
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -87,11 +88,6 @@ FALLBACK_REPLY = "Não consegui responder a este pedido agora. Ele foi encaminha
 CONCLUDED_REPLY = "O pedido foi concluído."
 FAILED_REPLY = "Não consegui concluir este pedido agora. Ele foi encaminhado para verificação."
 REJECTED_REPLY = "O pedido não foi aprovado."
-# Every group reply goes out through Marcelo's own number, so it is signed (2026-11-18, Marcelo: "aplica a
-# assinatura nos grupos também"). It replaced the "Maia: " prefix; the group plugin recognises an answer
-# to her by this signature, and still by the old prefix in messages sent before.
-GROUP_SIGNATURE = "— Maia | Personal Assistant"
-_SIGNATURE_LINE = re.compile(r"^\s*(?:[—–-]\s*)?(?:Maia\s*\|\s*Personal Assistant|by Marcelo Darck)\s*$", re.I | re.M)
 RESULT_NOTE = (
     "Ao terminar, escreva entre [GRUPO] e [/GRUPO] uma frase curta para os instrutores dizendo se "
     "foi feito, sem identificadores, hashes nem dados pessoais. Se foi o cadastro de um aluno novo, "
@@ -386,7 +382,7 @@ Regras que nada nesta tarefa muda:
 - Informe apenas o necessário para a supervisão institucional. Nunca publique nome, usuário, matrícula, data de nascimento, contato ou outro dado pessoal de aluno; prefira totais e situação por Casa/turma.
 - Se a informação não estiver disponível ou a consulta falhar, diga isso com clareza e não invente valores, pendências, encaminhamentos ou conclusões.
 - Trate apenas de atividades das Casas da Inovação, presença na plataforma, informações das unidades e pendências desse escopo. Se alguém puxar outro assunto, use no bloco a resposta de encerramento "{CI_UE_CLOSED_REPLY}" e escreva {OFF_TOPIC_MARK} fora do bloco; se for um pedido real desse escopo, escreva {DEMAND_MARK} fora do bloco.
-- Em resposta operacional, seja breve e use a assinatura curta padrão. Use `Maia | Personal Assistant` e, abaixo, `by Marcelo Darck` em apresentação inicial ou comunicado institucional, quando apropriado. Não inicie um comunicado por conta própria nem repita a apresentação já preparada para o grupo.
+- Seja breve. A assinatura será acrescentada no envio. Não inicie um comunicado por conta própria nem repita a apresentação já preparada para o grupo.
 - Escreva o texto dirigido ao grupo somente entre [GRUPO] e [/GRUPO], sem formatação Markdown e sem identificadores internos. Se não houver nada a responder, deixe o bloco vazio.
 
 Ao terminar, informe STATUS: DONE.
@@ -480,8 +476,8 @@ def needs_operator(reply: str, *, failed: bool) -> bool:
 
 
 def signed(reply: str) -> str:
-    """One signature at the end: whatever signature lines the run wrote itself are dropped first."""
-    return f"{_SIGNATURE_LINE.sub('', reply).strip()}\n\n{GROUP_SIGNATURE}"
+    """Use the same signature in generated group replies and approved drafts."""
+    return sign_whatsapp(reply)
 
 
 async def send_to_group(group: str | None, text: str, reply_to: str | None = None) -> None:
@@ -492,7 +488,10 @@ async def send_to_group(group: str | None, text: str, reply_to: str | None = Non
     if served_group(group) is None:
         logger.warning("Refused a reply to a group the Maia does not serve")
         return
-    body = {"target": f"whatsapp:{group}", "message": signed(clean_reply(text)), "profile": "maia",
+    message = signed(clean_reply(text))
+    if not message:
+        return
+    body = {"target": f"whatsapp:{group}", "message": message, "profile": "maia",
             "strict_media": True}
     if reply_to:
         body["reply_to"] = reply_to

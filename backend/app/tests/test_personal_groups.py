@@ -156,7 +156,9 @@ def test_draft_sends_buttons_only_to_telegram_api_and_stores_hash(base):
     url, dados = enviados[0]
     assert url == "https://api.telegram.org/bottok/sendMessage" and dados["chat_id"] == "42"
     rid, codigo = _codigo(dados)
-    assert rid == r["rascunho"] and "Chego às 13h" in dados["text"]
+    assert rid == r["rascunho"]
+    assert r["texto"] == "Chego às 13h\n\nMaia | Personal Assistant\nby Marcelo Darck"
+    assert r["texto"] in dados["text"]
     assert codigo not in dados["text"] and "autorizo" not in dados["text"] and codigo not in json.dumps(r)
     salvo = json.loads(pg.RASCUNHOS.read_text())[r["rascunho"]]
     assert codigo not in json.dumps(salvo) and salvo["chat"] == CHAT
@@ -192,7 +194,7 @@ def test_send_with_right_code_sends_exact_text_once(base):
     calls = []
     out = pg.send(rid, codigo, agora=5100.0, _runner=_runner(calls))
     assert out["enviado_para_grupo"] == "Família Ferreira"
-    assert calls[0][0][-5:] == ["--to", f"whatsapp:{CHAT}", "--json", "--file", "-"] and calls[0][1] == "Chego às 13h"
+    assert calls[0][0][-5:] == ["--to", f"whatsapp:{CHAT}", "--json", "--file", "-"] and calls[0][1] == "Chego às 13h\n\nMaia | Personal Assistant\nby Marcelo Darck"
     with pytest.raises(pg.GroupError, match="já usado"):
         pg.send(rid, codigo, agora=5200.0, _runner=_runner(calls))
     assert len(calls) == 1

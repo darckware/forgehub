@@ -1,0 +1,6 @@
+--- a/skills/automation/relatorio-diario-seguranca-ci/scripts/gerar_relatorio_diario.py
++++ b/skills/automation/relatorio-diario-seguranca-ci/scripts/gerar_relatorio_diario.py
+@@ -415 +414,0 @@
+-    linhas.append("🤖 Maia, Assistente Virtual do Marcelo Darck")
+@@ -416,0 +416 @@
++    linhas.append("\nMaia | Personal Assistant\nby Marcelo Darck")

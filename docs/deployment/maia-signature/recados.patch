@@ -1,0 +1,31 @@
+--- a/plugins/maia_whatsapp_recados/__init__.py
++++ b/plugins/maia_whatsapp_recados/__init__.py
+@@ -25,6 +25,7 @@
+ from zoneinfo import ZoneInfo
+
+ from . import contatos, coreti_directory, documentos
++from .maia_signature import sign_whatsapp
+
+ PROFILE_DIR = Path(__file__).resolve().parents[2]
+ SESSION_CREDS = PROFILE_DIR / "whatsapp" / "session" / "creds.json"
+@@ -548,6 +549,14 @@
+         "conversa foi aberta a pedido do Marcelo, seguir o objetivo dele).]")}
+
+
++def _sign_whatsapp_reply(*, platform: str = "", response_text: Any = "", **_: Any) -> str | None:
++    if str(platform or "").lower() != "whatsapp" or not isinstance(response_text, str):
++        return None
++    if response_text.strip() in {"", "(empty)", "[SILENT]", "[NO_REPLY]", "NO_REPLY"}:
++        return None
++    return sign_whatsapp(response_text) or None
++
++
+ def _on_post_llm_call(*, session_id: str = "", user_message: Any = "", assistant_response: Any = "",
+                       platform: str = "", **_: Any) -> None:
+     if str(platform or "").lower() != "whatsapp":
+@@ -582,4 +591,5 @@
+ def register(ctx: Any) -> None:
+     ctx.register_hook("pre_gateway_dispatch", _on_pre_gateway_dispatch)
+     ctx.register_hook("pre_llm_call", _on_pre_llm_call)
++    ctx.register_hook("transform_llm_output", _sign_whatsapp_reply)
+     ctx.register_hook("post_llm_call", _on_post_llm_call)
