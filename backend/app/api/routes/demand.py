@@ -2550,6 +2550,11 @@ async def _finalize_dispatch(
         from app.core.quota_wait import enter_quota_wait
         if not historical and await enter_quota_wait(db, locked, reply_body, limit_until):
             return None
+        from app.core.transient_retry import requeue_transient_empty_reply
+        if not historical and await requeue_transient_empty_reply(
+            db, locked, reply_body, run_status=run_status, reconciling=reconciling
+        ):
+            return None
         if limit_until:
             failure_reason = f"{failure_reason} Usage limit reached; it resets at {describe_reset(limit_until)}."
         locked.dispatch_error = failure_reason
