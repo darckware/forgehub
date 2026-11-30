@@ -53,6 +53,11 @@ BRIDGE_PORT = int(os.environ.get("MAIA_WHATSAPP_BRIDGE_PORT", "30303"))
 VALIDADE_S = 30 * 60
 MAX_TENTATIVAS = 3
 MAX_TEXTO = 4000
+_MAIA_TERCEIRA_PESSOA = re.compile(
+    r"\ba\s+maia\s+(?:já\s+)?(?:está|vai|irá|pode|registra|recebe|acompanha|agradece)\b"
+    r"|\bdiretamente\s+(?:à|para\s+a)\s+maia\b",
+    re.IGNORECASE,
+)
 INVENTARIO_STALE_S = 30 * 86400
 
 
@@ -318,6 +323,12 @@ def draft(ref: str, texto: str, agora: float | None = None, _urlopen=None) -> di
     texto = sign_whatsapp(str(texto or ""))
     if not texto:
         raise GroupError("Informe o texto da mensagem.")
+    if _MAIA_TERCEIRA_PESSOA.search(texto):
+        raise GroupError(
+            "Reescreva em primeira pessoa, falando como Maia diretamente ao grupo. "
+            "Use, por exemplo, 'Já estou registrando os relatos' e 'me enviem a ocorrência'. "
+            "Gere um novo rascunho com o texto corrigido; nenhum rascunho foi criado."
+        )
     if len(texto) > MAX_TEXTO:
         raise GroupError(f"Mensagem longa demais (máximo {MAX_TEXTO} caracteres).")
     chat, nome = resolve_group(ref)
@@ -510,8 +521,11 @@ def register(mcp, api_call=None) -> None:
     @mcp.tool()
     async def personal_whatsapp_group_draft(grupo: str, texto: str) -> dict[str, Any]:
         """Prepara uma mensagem para um grupo do WhatsApp — SOMENTE quando o Marcelo pedir nesta conversa
-        do Telegram. Nada é enviado por você: o Marcelo recebe o texto exato no Telegram com os botões
-        ✅ Enviar ao grupo e ❌ Cancelar, e o envio acontece quando ele toca. Não peça código."""
+        do Telegram. Escreva o corpo em primeira pessoa como Maia, falando ao grupo ("me enviem o
+        relato"), sem explicar a implementação ao destinatário. A ferramenta aplica ao rascunho as
+        duas linhas "Maia | Personal Assistant" e "by Marcelo Darck". Se houver erro de redação,
+        corrija o corpo e prepare um novo rascunho. O Marcelo recebe o texto assinado no Telegram
+        com os botões ✅ Enviar ao grupo e ❌ Cancelar. O envio acontece quando ele toca. Não peça código."""
         return _safe(draft, grupo, texto)
 
     @mcp.tool()

@@ -22,3 +22,8 @@ No Hermes, carregar os patches dos plugins mediante o procedimento do gateway. A
 só roda em respostas de WhatsApp, e é aplicada pelo Hermes antes de persistir e entregar o texto final.
 A skill não altera a identificação da primeira interação no corpo da mensagem. Telegram, áudio sem
 texto e mensagens operacionais da plataforma não são assinados por esta transformação.
+
+O MCP rejeita os padrões em terceira pessoa que provocaram os rascunhos recusados, antes de
+criar um rascunho ou abrir a confirmação. Para aplicar ao perfil, confira quais alterações de
+skills já estão em vigor antes de usar os arquivos de patch. No catálogo da Maia, carregue
+`maia-forgehub` para as ferramentas pessoais e `forgehub` para o manual geral compartilhado.

@@ -164,6 +164,25 @@ def test_draft_sends_buttons_only_to_telegram_api_and_stores_hash(base):
     assert codigo not in json.dumps(salvo) and salvo["chat"] == CHAT
 
 
+def test_draft_rejects_third_person_before_preview(base):
+    notices = []
+    example = "A Maia já está registrando as ocorrências. Enviem o relato diretamente à Maia."
+    with pytest.raises(pg.GroupError, match="primeira pessoa"):
+        pg.draft("Família", example, agora=5000.0, _urlopen=_fake_urlopen(notices))
+    assert notices == []
+    assert not pg.RASCUNHOS.exists()
+
+
+def test_draft_normalizes_legacy_footer_before_approval(base):
+    notices = []
+    result = pg.draft(
+        "Família", "Já estou registrando os relatos.\n\nMaia, assistente virtual do Marcelo Darck",
+        agora=5000.0, _urlopen=_fake_urlopen(notices),
+    )
+    assert result["texto"] == "Já estou registrando os relatos.\n\nMaia | Personal Assistant\nby Marcelo Darck"
+    assert result["texto"] in notices[0][1]["text"]
+
+
 def _preparar(base):
     enviados = []
     pg.draft("Família", "Chego às 13h", agora=5000.0, _urlopen=_fake_urlopen(enviados))
