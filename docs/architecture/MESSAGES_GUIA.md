@@ -1,6 +1,6 @@
 # Messages — guia completo
 
-Última atualização: 2026-11-19
+Última atualização: 2026-11-30
 Público: Marcelo (operador) e quem mantém o código.
 Contrato de processo para os agentes: Foundation `30_docs/FORGEHUB_MESSAGE.md`.
 Referência de engenharia do despacho: `docs/architecture/MESSAGES.md`.
@@ -168,9 +168,9 @@ história a preservar.
 
 ## 10. Retenção
 
-`run_demand_retention_sweep`, a cada 6 h, **arquiva** (nunca apaga) mensagens `completed`/`failed`
-sem alteração há 60 dias (`DEMAND_RETENTION_DAYS`). Entrada, Saída, Execução e Incubação nunca são
-tocadas pela retenção.
+`run_demand_retention_sweep`, a cada 6 h, **arquiva** (nunca apaga) mensagens `completed`
+sem alteração há 60 dias (`DEMAND_RETENTION_DAYS`). Falhas, Entrada, Saída, Execução e Incubação
+nunca são tocadas pela retenção (`MSG-010`).
 
 ## 11. Pessoal → Tarefas dos agentes (Fases 1 a 3, 2026-11-19)
 
@@ -279,6 +279,40 @@ pede o motivo (MSG-060).
   retomada automática, incubação vencida esquecida.
 - **Decisões espalhadas**: propostas de manutenção (Acesso remoto), e-mails de clientes
   (`/client-emails`) e alertas de rotinas ficam em outras telas.
+
+### 12.1 Lacunas de controle identificadas (auditoria 2026-11-30, caso `#42473`)
+
+Em 30/11/2026, a mensagem `#42473` (*Moodle: solicitação de aprovação*) apareceu em **Mensagens → Execução**
+com o rótulo **"Aguardando sua autorização"** e link para **Pessoal → Tarefas dos agentes → Aprovações**,
+enquanto a tela **Tarefas dos agentes** exibia **Aprovações: 0** e **Travadas: 0**.
+
+**Causa raiz confirmada no banco e no código:**
+1. `#42473` foi aprovada em `26/11/2026 19:15 UTC` (`approval_status='approved'`, `MoodleApproval.state='approved'`)
+   e despachada para a Maia. Um minuto depois (`19:16 UTC`), o run falhou (`dispatch_status='failed'`,
+   `No reply`) **antes** de chamar `/claim` (`claimed_at=NULL`, `finished_at=NULL`).
+2. Em `27/11/2026 18:14 UTC`, a validade `MoodleApproval.expires_at` expirou.
+3. Em `core/message_classification.py`, a guarda da regra `MSG-056` checa apenas `row.dispatch_status != 'completed'`,
+   esquecendo `dispatch_status == 'failed'`. Com `expires_at <= now`, `classify_messages` rotulou `#42473` como
+   `authorization_pending` com destino `moodle_approvals`.
+4. Na tela de destino, `GET /api/v1/personal/moodle-approvals` lista apenas `state == 'pending'`,
+   `approvals_queue` lista apenas `approval_status IS NULL / 'pending'`, e `human_failure_sql` /
+   `stuck_wait_sql` / `list_agent_work(group!=all)` excluem **todas** as linhas com `MoodleApproval`.
+5. Em `core/demand_workflow.py:decide_demand`, `MOODLE_FLOW_REQUIRED` bloqueia inclusive **arquivar** enquanto
+   `moodle_state not in ('finished', 'rejected')`. Como a aprovação expirou sem `/claim`, o item ficou num
+   **estado zumbi sem saída** (mesmo bloqueio de arquivamento encontrado em `#42276`, concluída sem `/claim`).
+
+**Lacunas estruturais registradas no catálogo de regras (`docs/business_rules/08-messages.md`):**
+- **`MSG-064` (Split-brain entre telas):** `message_classification.py` (Python) e `demand_management.py` (SQL)
+  avaliam critérios diferentes para aprovação/decisão, permitindo que `Mensagens` aponte para uma fila vazia.
+- **`MSG-065` (Estado zumbi sem saída em aprovações Moodle):** faltam transições para falha/expiração pré-claim
+  (`claimed_at IS NULL`) e subida para reconciliação quando `claimed_at IS NOT NULL` e `finished_at IS NULL`.
+- **`MSG-066` (Expiração silenciosa de proposta Moodle pendente):** `list_approvals` oculta propostas `pending`
+  expiradas ou sem arquivo de origem em `unavailable_count`, sem oferecer descarte na aba `Aprovações`.
+- **`MSG-067` (Falhas misturadas em `Execução`):** `isExecutionOpen` agrupa `dispatch_status='failed'` na pasta
+  `Execução`, divergindo da separação documentada entre `Execução` e `Falhas` (`MSG-050`).
+- **Invariante obrigatória para próximas correções:** toda regra de classificação, fila ou bloqueio de ação
+  deve garantir que (a) nenhum item ativo fique sem saída e (b) todo `operator_decision`/`operator_destination`
+  em `Mensagens` corresponda a um item visível e acionável na aba de destino em `Tarefas dos agentes`.
 
 ## 13. Direção decidida (2026-11-19, Marcelo)
 
