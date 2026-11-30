@@ -59,6 +59,7 @@ from app.api.routes import (
     moodle_approval,
     personal_contacts,
     personal_groups,
+    personal_occurrences,
     forgerouter,
     foundation,
     foundation_docs,
@@ -540,6 +541,7 @@ app.include_router(personal.router)
 app.include_router(moodle_approval.router)
 app.include_router(personal_contacts.router)
 app.include_router(personal_groups.router)
+app.include_router(personal_occurrences.router)
 app.include_router(vault.router)
 app.include_router(docs.router)
 app.include_router(demand.router)
@@ -1034,6 +1036,19 @@ async def _personal_context_poll_loop() -> None:
             await asyncio.sleep(PERSONAL_CONTEXT_POLL_INTERVAL_SECONDS)
 
 
+async def _personal_group_occurrences_poll_loop() -> None:
+    from app.core.personal_occurrences import run_group_pass
+    from app.db.base import AsyncSessionLocal
+
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                await run_group_pass(db)
+        except Exception:
+            logger.exception("Personal group occurrences pass failed")
+        await asyncio.sleep(PERSONAL_CONTEXT_POLL_INTERVAL_SECONDS)
+
+
 async def _forgerouter_key_sync_poll_loop() -> None:
     """Keeps each Agent's ForgeRouter key copy equal to ForgeRouter's own
     registry (2026-10-14) -- see run_forgerouter_key_sync_pass. Own task:
@@ -1127,6 +1142,7 @@ async def _start_background_tasks() -> None:
         ("client-ops-poll", _client_ops_poll_loop),
         ("forgerouter-key-sync-poll", _forgerouter_key_sync_poll_loop),
         ("personal-context-poll", _personal_context_poll_loop),
+        ("personal-group-occurrences-poll", _personal_group_occurrences_poll_loop),
         ("feedback-poll", _feedback_poll_loop),
         ("incubation-maturation-poll", _incubation_maturation_poll_loop),
         ("routine-poll", _routine_poll_loop),

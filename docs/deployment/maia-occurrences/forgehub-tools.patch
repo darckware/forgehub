@@ -1,0 +1,11 @@
+--- a/config.yaml
++++ b/config.yaml
+@@ -129,6 +129,8 @@
+         - personal_capture_suggestions
+         - personal_capture_accept
+         - personal_capture_dismiss
++        - personal_occurrence_from_contact
++        - personal_occurrence_from_group
+         - personal_whatsapp_group_register
+         - personal_capture_from_group
+         - personal_demand_from_group

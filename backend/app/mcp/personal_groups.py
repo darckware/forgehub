@@ -451,6 +451,21 @@ def register(mcp, api_call=None) -> None:
             return {'success': False, 'error': str(exc)}
 
     @mcp.tool()
+    async def personal_occurrence_from_group(grupo: str, mensagem_ref: str, titulo: str, detalhes: str,
+                                             unidade: str = "", ocorrencia_id: str = "") -> dict[str, Any]:
+        """Registra um fato operacional de grupo monitorado em Minhas Ocorrências. Use mensagem_ref
+        real do histórico. Para atualizar um caso do mesmo grupo, use o UUID retornado antes.
+        Não gera demanda nem envia mensagem."""
+        def save():
+            chat, _ = resolve_group(grupo)
+            body = {"kind": "group", "group_id": chat, "message_ref": mensagem_ref, "title": titulo,
+                    "details": detalhes, "unit": unidade}
+            if ocorrencia_id:
+                body["occurrence_id"] = ocorrencia_id
+            return {"ocorrencia": require_api()("POST", "/occurrences/reports", body)}
+        return _safe(save)
+
+    @mcp.tool()
     async def personal_whatsapp_group_register(grupo: str) -> dict[str, Any]:
         """Cadastra no ForgeHub um grupo já monitorado, usando o ID real do WhatsApp; retorna UUID real do cadastro. Não cadastra grupo fora do monitoramento, não entra em grupo nem envia mensagem."""
         try:

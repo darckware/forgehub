@@ -148,7 +148,11 @@ def get_contact(telefone: str, ultimos: int = 20) -> dict[str, Any]:
         **_contato(c),
         "quem_e": c["who_is"], "como_tratar": c["how_to_treat"], "outros_dados": c["other_data"],
         "historico_recente": [_linha_historico(m) for m in reversed(mensagens)],
-        "mensagens": [{"id":m["id"],"quando":m["at"],"autor":m["author"],"texto":m["text"]} for m in reversed(mensagens)],
+        "mensagens": [
+            {"id": m["id"], "quando": m["at"], "autor": m["author"], "texto": m["text"],
+             "direcao": m.get("direction"), "origem": m.get("source")}
+            for m in reversed(mensagens)
+        ],
     }
 
 
@@ -511,6 +515,18 @@ def register(mcp) -> bool:
             return {'success': True, 'demanda': _call('POST', '/demands', {'title': titulo, 'notes': detalhes, 'origin': origin})}
         except PersonalContactsError as exc:
             return {'success': False, 'error': str(exc)}
+
+    @mcp.tool()
+    async def personal_occurrence_from_contact(mensagem_id: str, titulo: str, detalhes: str,
+                                               unidade: str = "", ocorrencia_id: str = "") -> dict[str, Any]:
+        """Registra em Minhas Ocorrências um fato operacional de uma mensagem recebida no WhatsApp.
+        Use o UUID real do histórico do contato. Para atualizar o mesmo caso use o UUID retornado
+        anteriormente para este contato. Não encaminha demanda nem envia mensagem."""
+        body = {"kind": "contact", "message_ref": mensagem_id, "title": titulo,
+                "details": detalhes, "unit": unidade}
+        if ocorrencia_id:
+            body["occurrence_id"] = ocorrencia_id
+        return _safe(_call, "POST", "/occurrences/reports", body, chave="ocorrencia")
 
     @mcp.tool()
     async def personal_capture_suggestions(telefone: str = "") -> dict[str, Any]:

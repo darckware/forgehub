@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Circle,
   ClipboardList,
+  ClipboardPlus,
   Contact,
   Bot,
   Lightbulb,
@@ -53,6 +54,7 @@ import { SuggestionsTab } from "./SuggestionsTab";
 import { MaiaTab } from "./MaiaTab";
 import { AgentTasksTab } from "./AgentTasksTab";
 import { LocationTab } from "./LocationTab";
+import { OccurrencesTab } from "./OccurrencesTab";
 import { ServiceRulesTab } from "./ServiceRulesTab";
 
 const RECURRENCES: Recurrence[] = ["", "daily", "weekly", "monthly", "yearly"];
@@ -104,6 +106,7 @@ export default function PersonalPage() {
         <TabsList className="flex h-auto w-full flex-wrap items-center justify-start gap-1 max-md:flex-nowrap max-md:overflow-x-auto">
           <TabsTrigger value="agent-work" className="gap-1.5"><Bot className="h-4 w-4 shrink-0" />{t("tabs.agentWork")}</TabsTrigger>
           <TabsTrigger value="tasks" className="gap-1.5"><ListTodo className="h-4 w-4 shrink-0" />{t("tabs.tasksAndDemands")}</TabsTrigger>
+          <TabsTrigger value="occurrences" className="gap-1.5"><ClipboardPlus className="h-4 w-4 shrink-0" />{t("tabs.occurrences")}</TabsTrigger>
           <TabsTrigger value="agenda" className="gap-1.5"><CalendarDays className="h-4 w-4 shrink-0" />{t("tabs.agenda")}</TabsTrigger>
           <TabsTrigger value="notes" className="gap-1.5"><NotebookPen className="h-4 w-4 shrink-0" />{t("tabs.notes")}</TabsTrigger>
           <TabsTrigger value="contacts" className="gap-1.5"><Contact className="h-4 w-4 shrink-0" />{t("tabs.contacts")}</TabsTrigger>
@@ -113,6 +116,7 @@ export default function PersonalPage() {
           <TabsTrigger value="suggestions" className="gap-1.5"><Lightbulb className="h-4 w-4 shrink-0" />{t("tabs.suggestions")}</TabsTrigger>
           <TabsTrigger value="location" className="gap-1.5"><MapPin className="h-4 w-4 shrink-0" />{t("tabs.location")}</TabsTrigger>
         </TabsList>
+        <TabsContent value="occurrences"><OccurrencesTab /></TabsContent>
         <TabsContent value="agent-work"><AgentTasksTab /></TabsContent>
         <TabsContent value="tasks">
           <div className="flex flex-wrap items-center gap-2 pt-4" role="tablist" aria-label={t("tabs.tasksAndDemands")}>

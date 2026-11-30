@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import forgerouter_llm
 from app.core.config import settings
+from app.core import personal_occurrences as occurrences
 from app.core.translation import parse_json_reply
 from app.db.models.personal import (
     PersonalAssistantSettings,
@@ -58,7 +59,7 @@ Responda SOMENTE com um objeto JSON:
   - anotacao: uma informação útil para depois (endereço, preferência, data importante, combinado).
   - "titulo" curto e no infinitivo para tarefas ("Responder Ana sobre o horário do almoço").
   - Nunca sugira nada para saudações, agradecimentos, "ok", mensagens automáticas ou propaganda.
-  - No máximo 5 sugestões."""
+  - No máximo 5 sugestões.""" + occurrences.CLASSIFICATION_RULES + "\nOcorrências não devem repetir-se em sugestoes."
 
 
 def _clip(text: str, limit: int) -> str:
@@ -116,6 +117,7 @@ async def process_message(db: AsyncSession, message: PersonalContactMessage) -> 
             )
         ).scalars()
     )[::-1]
+    opened = await occurrences.candidates(db, "contact", str(contact.id)) if message.source == "whatsapp" else []
     try:
         reply = await forgerouter_llm.chat(
             db,
@@ -123,10 +125,11 @@ async def process_message(db: AsyncSession, message: PersonalContactMessage) -> 
             settings.PERSONAL_CONTEXT_MODEL,
             [
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": build_prompt(contact, history, message)},
+                {"role": "user", "content": build_prompt(contact, history, message) + "\nCasos abertos: " + occurrences.candidate_context(opened)},
             ],
         )
         context, suggestions = parse_reply(reply)
+        data = parse_json_reply(reply)
     except (forgerouter_llm.LlmError, ValueError) as exc:
         logger.warning("personal context pass: message %s failed: %s", message.id, exc)
         message.context_status = "failed"
@@ -134,6 +137,12 @@ async def process_message(db: AsyncSession, message: PersonalContactMessage) -> 
         return
     message.context = context
     message.context_status = "done"
+    if message.source == "whatsapp":
+        item = occurrences.parse_occurrence(data.get("ocorrencia"), {str(row.id) for row in opened})
+        if item:
+            source = occurrences.ReportSource("contact", str(contact.id), contact.name or contact.phone,
+                                              str(message.id), message.author or contact.name or "", message.at)
+            await occurrences.save_classification(db, source, item)
     for s in suggestions:
         db.add(PersonalCaptureSuggestion(contact_id=contact.id, message_id=message.id, **s))
     await db.commit()

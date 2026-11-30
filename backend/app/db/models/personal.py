@@ -370,3 +370,41 @@ class InstructorConversation(TimestampMixin, Base):
     last_reply_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     closed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+
+
+class PersonalOccurrence(Base, TimestampMixin):
+    __tablename__ = "personal_occurrences"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    source_kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    source_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    unit: Mapped[str] = mapped_column(String(160), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="registered")
+    archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    demand_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("company.agent_demands.id", ondelete="SET NULL"), nullable=True, unique=True,
+    )
+
+
+class PersonalOccurrenceReport(Base, TimestampMixin):
+    __tablename__ = "personal_occurrence_reports"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    occurrence_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("company.personal_occurrences.id", ondelete="CASCADE"), index=True, nullable=False,
+    )
+    source_key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    message_ref: Mapped[str] = mapped_column(String(64), nullable=False)
+    author: Mapped[str] = mapped_column(String(255), nullable=False)
+    reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    details: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class PersonalOccurrenceCursor(Base):
+    __tablename__ = "personal_occurrence_cursors"
+
+    group_id: Mapped[str] = mapped_column(String(160), primary_key=True)
+    source_at: Mapped[float] = mapped_column(Float, nullable=False)
+    source_ref: Mapped[str] = mapped_column(String(64), nullable=False)

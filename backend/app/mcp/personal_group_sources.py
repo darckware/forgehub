@@ -81,3 +81,30 @@ def observed_message(root: Path, whatsapp_id: str, reference: str) -> dict:
     except (OSError, UnicodeError) as exc:
         raise GroupSourceError('Histórico do grupo indisponível.') from exc
     raise GroupSourceError('Mensagem de origem não encontrada no grupo monitorado; leia o histórico novamente.')
+
+
+def recent_records(root: Path, whatsapp_id: str, after: tuple[float, str],
+                   until: float, limit: int) -> list[tuple[float, str, dict]]:
+    """Small oldest-first batch after the persisted cursor."""
+    from heapq import nsmallest
+    from math import isfinite
+
+    path = _file(root, whatsapp_id.removesuffix('@g.us') + '.jsonl', 32_000_000)
+
+    def eligible(handle):
+        for line in handle:
+            try:
+                record = json.loads(line)
+                if not isinstance(record, dict) or record.get('chat') != whatsapp_id:
+                    continue
+                stamp = float(record.get('ts'))
+                if not isfinite(stamp) or stamp < after[0] or stamp > until:
+                    continue
+                ref = message_reference(whatsapp_id, record)
+                if (stamp, ref) > after:
+                    yield stamp, ref, record
+            except (TypeError, ValueError, OverflowError):
+                continue
+
+    with path.open(encoding='utf-8') as handle:
+        return nsmallest(limit, eligible(handle), key=lambda row: row[:2])
