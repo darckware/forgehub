@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Archive, ArchiveRestore, CircleCheck, ClipboardPlus, ExternalLink, Play } from "lucide-react";
+import { Archive, ArchiveRestore, ClipboardPlus, ExternalLink, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SidePanel } from "@/components/ui/side-panel";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -20,6 +21,7 @@ export function OccurrencesTab() {
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [draft, setDraft] = useState<Occurrence | null>(null);
+  const [deleteTargetIds, setDeleteTargetIds] = useState<string[] | null>(null);
   const [agent, setAgent] = useState("");
   const [instruction, setInstruction] = useState("");
   const query = usePersonalOccurrences({ archived, source, unit, offset });
@@ -29,13 +31,14 @@ export function OccurrencesTab() {
   const selection = selected.filter((id) => rows.some((row) => row.id === id));
   const busy = action.isPending || generate.isPending;
   const resetPage = () => { setSelected([]); setOffset(0); action.reset(); };
-  const change = (ids: string[], value: "follow" | "close" | "archive" | "restore") => {
+  const change = (ids: string[], value: "follow" | "close" | "archive" | "restore" | "delete", onDone?: () => void) => {
     action.mutate({ ids, action: value }, {
       onSuccess: () => {
         setSelected((old) => old.filter((id) => !ids.includes(id)));
-        if ((value === "archive" || value === "restore") && ids.length === rows.length && offset > 0) {
+        if ((value === "archive" || value === "restore" || value === "delete") && ids.length === rows.length && offset > 0) {
           setOffset(Math.max(0, offset - 50));
         }
+        onDone?.();
       },
     });
   };
@@ -78,6 +81,11 @@ export function OccurrencesTab() {
         {archived ? <ArchiveRestore className="mr-2 size-4" /> : <Archive className="mr-2 size-4" />}
         {t(archived ? "bulkRestore" : "bulkArchive", { count: selection.length })}
       </Button>}
+      {archived && selection.length > 0 && <Button variant="destructive" size="sm" disabled={busy} aria-busy={action.isPending}
+        onClick={() => setDeleteTargetIds(selection)}>
+        <Trash2 className="mr-2 size-4" />
+        {t("bulkDelete", { count: selection.length })}
+      </Button>}
     </div>}
     <ul className="space-y-2">
       {rows.map((row) => <li key={row.id} className="min-w-0 rounded-md border bg-card p-3">
@@ -101,13 +109,14 @@ export function OccurrencesTab() {
                 <span className="sr-only">{t("viewDemand")}</span>
               </Link> : !archived && row.status !== "closed" && <Button variant="ghost" size="icon" disabled={busy}
               title={t("generate")} aria-label={t("generate")} onClick={() => openDraft(row)}><ClipboardPlus className="size-4" /></Button>}
-            {!archived && row.status !== "following" && <Button variant="ghost" size="icon" disabled={busy}
-              title={t("follow")} aria-label={t("follow")} onClick={() => change([row.id], "follow")}><Play className="size-4" /></Button>}
-            {!archived && row.status !== "closed" && <Button variant="ghost" size="icon" disabled={busy}
-              title={t("close")} aria-label={t("close")} onClick={() => change([row.id], "close")}><CircleCheck className="size-4" /></Button>}
             <Button variant="ghost" size="icon" disabled={busy} title={t(archived ? "restore" : "archive")}
               aria-label={t(archived ? "restore" : "archive")} onClick={() => change([row.id], archived ? "restore" : "archive")}>
               {archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
+            </Button>
+            <Button variant="ghost" size="icon" disabled={busy} title={t("delete")}
+              aria-label={t("delete")} className="text-muted-foreground hover:text-destructive"
+              onClick={() => setDeleteTargetIds([row.id])}>
+              <Trash2 className="size-4" />
             </Button>
           </div>
         </div>
@@ -158,5 +167,23 @@ export function OccurrencesTab() {
           </div>
         </form>
     </SidePanel>}
+    <ConfirmDialog
+      open={Boolean(deleteTargetIds && deleteTargetIds.length > 0)}
+      variant="destructive"
+      icon="trash"
+      title={deleteTargetIds && deleteTargetIds.length > 1
+        ? t("deleteConfirmTitleBulk", { count: deleteTargetIds.length })
+        : t("deleteConfirmTitle")}
+      description={t("deleteConfirmDescription")}
+      confirmLabel={t("delete")}
+      cancelLabel={t("cancel")}
+      loading={action.isPending}
+      onConfirm={() => {
+        if (deleteTargetIds && deleteTargetIds.length > 0) {
+          change(deleteTargetIds, "delete", () => setDeleteTargetIds(null));
+        }
+      }}
+      onCancel={() => setDeleteTargetIds(null)}
+    />
   </section>;
 }

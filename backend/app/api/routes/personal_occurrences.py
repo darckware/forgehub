@@ -59,7 +59,7 @@ class OccurrenceOut(BaseModel):
 
 
 class ActionIn(BaseModel):
-    action: Literal["follow", "close", "archive", "restore"]
+    action: Literal["follow", "close", "archive", "restore", "delete"]
     ids: list[UUID] = Field(min_length=1, max_length=100)
 
 
@@ -133,6 +133,13 @@ async def apply_action(payload: ActionIn, actor: str = Depends(personal_actor), 
     if len(rows) != len(set(payload.ids)):
         raise HTTPException(404, "Ocorrência não encontrada.")
     for item in rows:
+        if payload.action == "delete":
+            personal_captures.audit(
+                db, "personal_occurrence", item.id, "delete", actor,
+                {"title": item.title, "archived": item.archived},
+            )
+            await db.delete(item)
+            continue
         if payload.action in ("archive", "restore"):
             item.archived = payload.action == "archive"
         elif not item.archived:

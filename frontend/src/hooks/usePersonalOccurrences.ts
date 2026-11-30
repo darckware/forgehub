@@ -32,7 +32,7 @@ export function useOccurrenceActions() {
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const action = useMutation({
-    mutationFn: (data: { ids: string[]; action: "follow" | "close" | "archive" | "restore" }) =>
+    mutationFn: (data: { ids: string[]; action: "follow" | "close" | "archive" | "restore" | "delete" }) =>
       apiClient.post(`${path}/actions`, data),
     onSuccess: refresh,
   });
