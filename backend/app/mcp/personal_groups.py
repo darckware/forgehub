@@ -401,6 +401,20 @@ def send(rid: str, codigo: str, agora: float | None = None, _runner=None) -> dic
     return {"enviado_para_grupo": r["grupo"], "message_id": resultado.get("message_id")}
 
 
+def create_occurrence(ref: str, message_ref: str, title: str, details: str, unit: str = '',
+                      occurrence_id: str = '', *, api_call) -> dict:
+    """Occurrence, never a demand or suggestion. Idempotent per group + message_ref on the backend;
+    occurrence_id appends this report to an open case of the same group."""
+    chat, _ = resolve_group(ref)
+    if chat not in _monitoring_set():
+        raise GroupError('Somente grupos monitorados podem originar ocorrências.')
+    body = {'kind': 'group', 'group_id': chat, 'message_ref': message_ref, 'title': title,
+            'details': details, 'unit': unit}
+    if str(occurrence_id or '').strip():
+        body['occurrence_id'] = str(occurrence_id).strip()
+    return {'ocorrencia': api_call('POST', '/occurrences/reports', body)}
+
+
 def create_demand(ref: str, message_ref: str, title: str, details: str = '', item_key: str = 'principal', *, api_call) -> dict:
     chat, _ = resolve_group(ref)
     if chat not in _monitoring_set():
@@ -454,16 +468,15 @@ def register(mcp, api_call=None) -> None:
     async def personal_occurrence_from_group(grupo: str, mensagem_ref: str, titulo: str, detalhes: str,
                                              unidade: str = "", ocorrencia_id: str = "") -> dict[str, Any]:
         """Registra um fato operacional de grupo monitorado em Minhas Ocorrências. Use mensagem_ref
-        real do histórico. Para atualizar um caso do mesmo grupo, use o UUID retornado antes.
-        Não gera demanda nem envia mensagem."""
-        def save():
-            chat, _ = resolve_group(grupo)
-            body = {"kind": "group", "group_id": chat, "message_ref": mensagem_ref, "title": titulo,
-                    "details": detalhes, "unit": unidade}
-            if ocorrencia_id:
-                body["occurrence_id"] = ocorrencia_id
-            return {"ocorrencia": require_api()("POST", "/occurrences/reports", body)}
-        return _safe(save)
+        real de personal_whatsapp_group_messages. Repetir grupo + mensagem_ref devolve a mesma
+        ocorrência, sem duplicar. Para atualizar um caso aberto do mesmo grupo com outra mensagem,
+        passe em ocorrencia_id o ocorrencia.id retornado antes. Não gera demanda nem sugestão e não
+        envia mensagem."""
+        try:
+            return _safe(create_occurrence, grupo, mensagem_ref, titulo, detalhes, unidade, ocorrencia_id,
+                         api_call=require_api())
+        except GroupError as exc:
+            return {'success': False, 'error': str(exc)}
 
     @mcp.tool()
     async def personal_whatsapp_group_register(grupo: str) -> dict[str, Any]:
