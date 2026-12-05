@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { Bot, Briefcase, Loader2, MailCheck, PauseCircle, Save, ScrollText, Target } from "lucide-react";
+import { Bot, Briefcase, Loader2, MailCheck, PauseCircle, QrCode, Save, ScrollText, Target } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useMaiaSettingsViewModel } from "@/hooks/usePersonalContactsViewModel";
 import { useServiceRules, type ServiceRuleFileState } from "@/hooks/useServiceRules";
+import { WhatsAppChannelsSection } from "@/pages/personal/WhatsAppChannelsSection";
 
 function when(iso: string | null | undefined, locale: string): string {
   if (!iso) return "";
@@ -27,7 +28,7 @@ const RULE_BADGE_VARIANT: Record<ServiceRuleFileState, "success" | "warning" | "
  * (WhatsApp, Site, Email), rule sync state, and shortcuts to client operations. */
 export function MaiaTab({ onOpenServiceRules }: { onOpenServiceRules?: () => void } = {}) {
   const { t, i18n } = useTranslation("personal");
-  const [agent, setAgent] = useState<"maia" | "lara">("maia");
+  const [section, setSection] = useState<"maia" | "lara" | "whatsapp">("maia");
   const vm = useMaiaSettingsViewModel();
   const rulesQuery = useServiceRules();
   const s = vm.state;
@@ -51,19 +52,33 @@ export function MaiaTab({ onOpenServiceRules }: { onOpenServiceRules?: () => voi
             key={slug}
             type="button"
             size="sm"
-            variant={agent === slug ? "default" : "outline"}
+            variant={section === slug ? "default" : "outline"}
             role="tab"
-            aria-selected={agent === slug}
-            onClick={() => setAgent(slug)}
+            aria-selected={section === slug}
+            onClick={() => setSection(slug)}
             className="gap-1.5"
           >
             <Bot className="h-4 w-4 shrink-0" />
             {t(`serviceRules.agents.${slug}`)}
           </Button>
         ))}
+        <Button
+          type="button"
+          size="sm"
+          variant={section === "whatsapp" ? "default" : "outline"}
+          role="tab"
+          aria-selected={section === "whatsapp"}
+          onClick={() => setSection("whatsapp")}
+          className="gap-1.5"
+        >
+          <QrCode className="h-4 w-4 shrink-0" />
+          {t("service.whatsapp.tabLabel")}
+        </Button>
       </div>
 
-      {agent === "maia" ? (
+      {section === "whatsapp" ? (
+        <WhatsAppChannelsSection />
+      ) : section === "maia" ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Card>
             <CardHeader>

@@ -26,6 +26,44 @@
       "opsDescription": "Demandas y correos generados por la atención externa de Lara.",
       "openClientDemands": "Abrir demandas de clientes",
       "openClientEmails": "Abrir aprobación de correos"
+    },
+    "whatsapp": {
+      "tabLabel": "WhatsApp",
+      "sectionTitle": "Conexión WhatsApp (Hermes)",
+      "sectionDescription": "Valida el estado, reinicia el gateway o vuelve a vincular a Maia y Lara mediante código QR.",
+      "cardTitle": "{{agent}} · WhatsApp",
+      "port": "Puerto {{port}}",
+      "account": "Número vinculado",
+      "noAccount": "Sin sesión vinculada",
+      "checkedAt": "Validado a las {{when}}",
+      "states": {
+        "connected": "Conectado",
+        "connecting": "Conectando...",
+        "disconnected": "Desconectado",
+        "logged_out": "Sesión cerrada (vincular)",
+        "bridge_down": "Bridge detenido"
+      },
+      "connectedBanner": "Agente conectado y validado en WhatsApp.",
+      "loggedOutBanner": "WhatsApp cerró la sesión. Haz clic en \"Vincular con código QR\" para reconectar.",
+      "disconnectedBanner": "El agente no está conectado a WhatsApp en este momento.",
+      "gatewayDownNote": "El servicio hermes-gateway.service está detenido.",
+      "actions": {
+        "pair": "Vincular con código QR",
+        "repair": "Reconfigurar código QR",
+        "validate": "Validar conexión",
+        "restart": "Reiniciar conexión",
+        "cancelPairing": "Cancelar vinculación"
+      },
+      "pairing": {
+        "starting": "Iniciando vinculación y esperando código QR...",
+        "scanTitle": "Escanea el código QR en WhatsApp",
+        "scanInstructions": "En el teléfono de la cuenta, abre WhatsApp → Dispositivos vinculados → Vincular un dispositivo y apunta a este código.",
+        "activating": "¡QR escaneado! Guardando sesión, reiniciando Hermes y validando conexión...",
+        "success": "¡Vinculación completada! {{agent}} está conectado y validado en WhatsApp.",
+        "failed": "No se pudo completar la vinculación."
+      },
+      "restartNote": "Reiniciar reconecta el gateway de Hermes (Maia y Lara se reconectan brevemente).",
+      "loadError": "No se pudo consultar el estado de WhatsApp en Hermes."
     }
   },
   "fields": {
