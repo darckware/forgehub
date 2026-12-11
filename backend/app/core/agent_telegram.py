@@ -37,6 +37,7 @@ Statuses: ok | not_running | not_configured | unknown | not_applicable.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -336,3 +337,35 @@ def build_channel_health(
     else:
         gateway_status = GATEWAY_OK if gateway.alive else GATEWAY_DOWN
     return ChannelHealth(telegram=telegram, gateway=gateway_status)
+
+
+TELEGRAM_API_URL = "https://api.telegram.org"
+# The bot token is part of the URL: httpx's INFO request line must never be logged.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+async def send_owner_buttons(profile_slug: str, chat_id: str, text: str,
+                             buttons: list[tuple[str, str]]) -> bool:
+    """Send `text` with one row of inline buttons through `profile_slug`'s own bot
+    (2026-12-11, Moodle approvals followed up by ForgeHub). The bot token is read
+    here and never leaves this module, like everywhere else in it.
+
+    The taps are handled by that profile's gateway plugin (for the Maia,
+    `maia_telegram_aprovacoes`, callback `mdl:a|r:<message_id>`), which calls
+    ForgeHub's own decision route: sending the buttons decides nothing.
+    Never under ENVIRONMENT=test (api.telegram.org is refused there).
+    Returns False when it could not send."""
+    if settings.ENVIRONMENT == "test" or not chat_id:
+        return False
+    home_dir = resolve_home_dir(effective_home_path(None, None, profile_slug))
+    token = _read_env_values(home_dir / ".env").get(_TOKEN_KEY) if home_dir else None
+    if not token:
+        return False
+    payload = {"chat_id": chat_id, "text": text[:4000],
+               "reply_markup": {"inline_keyboard": [[{"text": label, "callback_data": data} for label, data in buttons]]}}
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.post(f"{TELEGRAM_API_URL}/bot{token}/sendMessage", json=payload)
+        return response.status_code == 200 and bool(response.json().get("ok"))
+    except (httpx.HTTPError, ValueError):
+        return False

@@ -709,6 +709,25 @@ async def _scheduled_dispatch_poll_loop() -> None:
         await wait_for_scheduled_dispatch(SCHEDULED_DISPATCH_POLL_INTERVAL_SECONDS)
 
 
+MOODLE_APPROVAL_FOLLOWUP_POLL_INTERVAL_SECONDS = 60
+
+
+async def _moodle_approval_followup_poll_loop() -> None:
+    """No Moodle approval waits on Marcelo remembering it (2026-12-11): evaluator
+    chain, Telegram buttons and reminder, redo before expiry
+    (core/moodle_approval_followup.py). Off unless MOODLE_APPROVAL_FOLLOWUP_ENABLED."""
+    from app.core.moodle_approval_followup import run_moodle_approval_followup
+    from app.db.base import AsyncSessionLocal
+
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                await run_moodle_approval_followup(db)
+        except Exception:
+            logger.exception("Moodle approval followup poll failed")
+        await asyncio.sleep(MOODLE_APPROVAL_FOLLOWUP_POLL_INTERVAL_SECONDS)
+
+
 async def _incubation_maturation_poll_loop() -> None:
     """Hands matured incubations to their owners (2026-08-13).
 
@@ -962,7 +981,6 @@ async def _demand_retention_poll_loop() -> None:
     database.
     """
     from app.api.routes.demand import run_demand_retention_sweep, run_failed_idle_sweep
-    from app.api.routes.moodle_approval import run_moodle_expiry_sweep
     from app.core.instructor_group import purge_conversations
     from app.core.user_session import purge_old_sessions
     from app.db.base import AsyncSessionLocal
@@ -971,7 +989,7 @@ async def _demand_retention_poll_loop() -> None:
         try:
             # One session and one try per step: a failing sweep must not skip the
             # purges of personal data that follow it.
-            for step in (run_demand_retention_sweep, run_moodle_expiry_sweep, run_failed_idle_sweep,
+            for step in (run_demand_retention_sweep, run_failed_idle_sweep,
                          purge_old_sessions, purge_conversations):
                 try:
                     async with AsyncSessionLocal() as db:
@@ -1153,6 +1171,7 @@ async def _start_background_tasks() -> None:
         ("personal-group-occurrences-poll", _personal_group_occurrences_poll_loop),
         ("feedback-poll", _feedback_poll_loop),
         ("incubation-maturation-poll", _incubation_maturation_poll_loop),
+        ("moodle-approval-followup-poll", _moodle_approval_followup_poll_loop),
         ("routine-poll", _routine_poll_loop),
         ("mission-cycle-poll", _mission_cycle_poll_loop),
         ("dispatch-completion-poll", _dispatch_completion_poll_loop),

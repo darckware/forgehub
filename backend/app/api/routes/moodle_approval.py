@@ -23,6 +23,7 @@ from app.core.moodle_proposal_verification import STUDENT_BATCH_FUNCTION, Propos
 from app.db.base import get_db
 from app.db.models.agent import Agent
 from app.db.models.demand import AgentDemand
+from app.db.models.governance import AuditEvent
 from app.db.models.moodle_approval import MoodleApproval
 from app.db.models.user import User
 
@@ -77,31 +78,46 @@ def _agent(principal: ActorPrincipal):
     return principal.principal_id
 
 
-async def run_moodle_expiry_sweep(db: AsyncSession) -> int:
-    """Archives Moodle approval requests that expired with no decision (2026-12-11).
+REDO_AREA_PREFIX = "moodle_redo:"
 
-    A proposal lives 24 h. Once it expires undecided, /authorize and /claim refuse it
-    for good, so no Moodle write can happen from it (MSG-065). Before this sweep the
-    message stayed in Entrada labeled "Precisa de correção" until someone archived it
-    by hand: twelve of the Maia's requests piled up between 2026-12-08 and 2026-12-09.
-    Only `pending` (never approved), never dispatched and never reserved: an approved
-    or claimed one keeps its own flow. The link keeps `pending`, so the history shows
-    that nobody decided it; the Messages archive records the reason."""
+
+async def _redo_in_flight(db: AsyncSession, source_id: uuid.UUID) -> AgentDemand | None:
+    """The proposal a running redo Task was asked to redo. Trusted only when ForgeHub itself
+    asked for it: the old proposal is this agent's, still pending, and its audit
+    `demand_moodle_redo_requested` names that very task (context_area alone is writable by
+    agents). Exactly one such run, or none is linked."""
+    from app.core.moodle_approval_followup import EV_REDO
+    runs = (await db.scalars(select(AgentDemand).where(
+        AgentDemand.target_agent_id == source_id, AgentDemand.from_agent_id == source_id,
+        AgentDemand.dispatch_status.in_(("dispatched", "running")),
+        AgentDemand.context_area.startswith(REDO_AREA_PREFIX)))).all()
+    found = []
+    for run in runs:
+        try:
+            old_id = uuid.UUID(run.context_area[len(REDO_AREA_PREFIX):])
+        except ValueError:
+            continue
+        link = await db.scalar(select(MoodleApproval).where(
+            MoodleApproval.message_id == old_id, MoodleApproval.source_agent_id == source_id,
+            MoodleApproval.state == "pending"))
+        asked = await db.scalar(select(AuditEvent.id).where(
+            AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == old_id,
+            AuditEvent.event_type == EV_REDO, AuditEvent.payload["task_number"].as_integer() == run.number))
+        if link is not None and asked is not None:
+            found.append(old_id)
+    return await db.get(AgentDemand, found[0]) if len(found) == 1 else None
+
+
+async def _replace_redone(db: AsyncSession, old: AgentDemand, new: AgentDemand) -> None:
+    """Archive the proposal a redo replaced, only while nobody decided it."""
     from app.core.demand_workflow import archive_with_reason
-    now = datetime.now(timezone.utc)
-    rows = (await db.execute(select(MoodleApproval, AgentDemand).join(AgentDemand, MoodleApproval.message_id == AgentDemand.id)
-        .where(MoodleApproval.state == "pending", MoodleApproval.claimed_at.is_(None), MoodleApproval.expires_at <= now,
-               AgentDemand.status != "archived", AgentDemand.dispatch_status.is_(None), AgentDemand.agent_run_id.is_(None),
-               AgentDemand.approval_status.is_distinct_from("approved"), AgentDemand.scheduled_at.is_(None))
-        .with_for_update(of=(MoodleApproval, AgentDemand), skip_locked=True))).all()
-    for link, demand in rows:
-        archive_with_reason(db, demand, actor="system:moodle-expiry", source="moodle_expiry",
-            reason="Solicitação Moodle expirou sem decisão; nada foi executado. Peça uma nova proposta se ainda for necessária.",
-            extra={"request_id": str(link.request_id), "expired_at": link.expires_at.isoformat()})
-    if rows:
-        await db.commit()
-        logger.info("Moodle expiry: archived %d undecided approval request(s)", len(rows))
-    return len(rows)
+    link = await db.scalar(select(MoodleApproval).where(MoodleApproval.message_id == old.id).with_for_update())
+    if (link is None or link.state != "pending" or link.claimed_at is not None or old.status == "archived"
+            or old.dispatch_status is not None or old.agent_run_id is not None):
+        return
+    archive_with_reason(db, old, actor="system:moodle-followup", source="moodle_redo",
+        reason=f"Substituída pela proposta refeita #{new.number}; nada foi executado a partir desta.",
+        extra={"replaced_by": new.number})
 
 
 @router.post("/register", status_code=201)
@@ -130,6 +146,11 @@ async def register(payload: RegisterIn, principal: ActorPrincipal = Depends(get_
         created = datetime.fromisoformat(proposal["created_at"].replace("Z", "+00:00"))
         if origin.dispatched_at is None or created < origin.dispatched_at:
             raise HTTPException(409, "This proposal is older than the capture")
+    # A redo the followup asked for (2026-12-11): the new proposal replaces the old one
+    # and keeps its channel, so a group request still gets its answer in the group.
+    redo_of = await _redo_in_flight(db, source_id) if origin is None else None
+    if redo_of is not None:
+        origin = redo_of
     demand = AgentDemand(from_agent=source.profile_slug or source.name, from_agent_id=source_id,
         target_agent_id=source_id, subject="Moodle: solicitação de aprovação", body="Proposta Moodle aguardando confirmação.",
         origin_type="task", status="new", requires_approval=True, approval_status="pending", scheduled_at=None,
@@ -141,7 +162,10 @@ async def register(payload: RegisterIn, principal: ActorPrincipal = Depends(get_
     link = MoodleApproval(message_id=demand.id, request_id=payload.request_id, source_agent_id=source_id,
         params_hash=proposal["params_hash"], expires_at=datetime.fromisoformat(proposal["expires_at"].replace("Z", "+00:00")), state="pending")
     db.add(link)
-    record_transition(db, demand, "moodle_registered", actor=str(source_id), extra={"request_id": str(payload.request_id)})
+    record_transition(db, demand, "moodle_registered", actor=str(source_id), extra={"request_id": str(payload.request_id),
+                      **({"redo_of": redo_of.number} if redo_of is not None else {})})
+    if redo_of is not None:
+        await _replace_redone(db, redo_of, demand)
     await db.commit()
     await db.refresh(demand)
     return {"request_id": str(payload.request_id), "message_id": str(demand.id), "number": demand.number}
@@ -198,11 +222,22 @@ async def authorize(payload: AuthorizeIn, user: User = Depends(get_current_user)
             link.params_hash != item.params_hash or proposal["params_hash"] != link.params_hash or
             demand.updated_at != item.message_updated_at or demand.dispatch_status is not None or demand.agent_run_id is not None):
             raise HTTPException(409, "Batch changed; review again")
+    approve_rows(db, rows, executor, payload.instruction, approved_by=user.id, actor=str(user.id), now=now)
+    await db.commit()
+    wake_scheduled_dispatch()
+    return {"approved": [d.number for _, d in rows]}
+
+
+def approve_rows(db, rows, executor, instruction: str, *, approved_by, actor: str, now: datetime, extra=None):
+    """The one way a checked Moodle proposal becomes an approved, queued run: Marcelo's
+    /authorize (and Telegram tap) or, since 2026-12-11, the evaluator's release of a
+    non-destructive proposal (approved_by None, actor "agent:<slug>"). Callers check
+    first; this only writes."""
     for link, demand in rows:
         demand.target_agent_id = executor.id
         demand.body = (f"Chame moodle_execute_approved com request_id={link.request_id}, message_id={demand.id} "
                        f"e params_hash={link.params_hash}. Não altere os parâmetros nem repita a chamada.\n\n"
-                       f"{payload.instruction}")
+                       f"{instruction}")
         if demand.channel == GROUP_CHANNEL:
             demand.body += f"\n\n{result_note(demand.channel_ref)}"
         demand.command_text = None
@@ -211,14 +246,12 @@ async def authorize(payload: AuthorizeIn, user: User = Depends(get_current_user)
         demand.approved_content_hash = approval_fingerprint(demand)
         demand.scheduled_at = now
         link.state = "approved"
-        link.approved_by = user.id
+        link.approved_by = approved_by
         link.approved_at = now
         link.executor_id = executor.id
         link.message_hash = demand.approved_content_hash
-        record_transition(db, demand, "moodle_authorized", actor=str(user.id), extra={"request_id": str(link.request_id)})
-    await db.commit()
-    wake_scheduled_dispatch()
-    return {"approved": [d.number for _, d in rows]}
+        record_transition(db, demand, "moodle_authorized", actor=actor,
+                          extra={"request_id": str(link.request_id), **(extra or {})})
 
 
 @router.post("/reject")
@@ -280,6 +313,8 @@ async def telegram_decision(payload: TelegramDecisionIn, x_decision_secret: str 
     number = demand.number
     if link.state != "pending":
         return {"result": "already_decided", "state": link.state, "number": number}
+    if demand.status == "archived":  # replaced by a redo, or archived on the screen
+        return {"result": "already_decided", "state": "archived", "number": number}
     if payload.action == "approve" and link.expires_at <= datetime.now(timezone.utc):
         return {"result": "expired", "number": number}
     if payload.action == "approve":

@@ -93,11 +93,17 @@ REJECTED_REPLY = "O pedido não foi aprovado."
 GROUP_SIGNATURE = "— Maia | Personal Assistant"
 _SIGNATURE_LINE = re.compile(r"^\s*(?:[—–-]\s*)?(?:Maia\s*\|\s*Personal Assistant|by Marcelo Darck)\s*$", re.I | re.M)
 RESULT_NOTE = (
+    # 2026-12-11 (Marcelo): the report goes straight to the group, no approval; the
+    # Maia reviews it against the Moodle first.
+    "Antes de escrever, revise: consulte o Moodle de novo e confirme que o resultado bate com a operação "
+    "aprovada (conta, curso, turma); relate só o que conferiu, e se algo não bateu diga que ficou pendente. "
     "Ao terminar, escreva entre [GRUPO] e [/GRUPO] uma frase curta para os instrutores dizendo se "
     "foi feito, sem identificadores, hashes nem dados pessoais. Se foi o cadastro de um aluno novo, "
     "diga que falta a matrícula e peça ao instrutor para responder citando esta mensagem com o curso e a turma."
 )
 STI_RESULT_NOTE = (
+    "Antes de escrever, revise: confirme no sistema que o resultado bate com o que foi aprovado; "
+    "relate só o que conferiu. "
     "Ao terminar, escreva entre [GRUPO] e [/GRUPO] uma frase curta para o grupo dizendo se o pedido "
     "foi feito, sem identificadores, hashes, senhas nem dados pessoais."
 )

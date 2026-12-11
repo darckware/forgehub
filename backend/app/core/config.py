@@ -254,6 +254,16 @@ class Settings(BaseSettings):
     MOODLE_APPROVAL_TELEGRAM_CHAT_ID: str = ""
     # Held only by the Maia's Telegram buttons plugin. Empty closes that path.
     MOODLE_TELEGRAM_DECISION_SECRET: str = ""
+    # 2026-12-11 (Marcelo): no Moodle approval waits on him remembering. Followup =
+    # Telegram buttons for what needs him, a reminder every 4 h and the Maia redoing a
+    # proposal before it expires. Auto approval = Aramis evaluates every proposal that
+    # is not destructive by code (moodle_proposal_verification) and may release it;
+    # one that does not answer passes to the next (Marcelo: "se o Aramis não responder
+    # deve passar para o claude ou agy. Se nenhum deles responderem ... telegram").
+    # Both off by default; production turns them on in deploy/production-flags.env.
+    MOODLE_APPROVAL_FOLLOWUP_ENABLED: bool = False
+    MOODLE_AUTO_APPROVAL_ENABLED: bool = False
+    MOODLE_APPROVAL_EVALUATORS: str = "aramis,porthus,dartan"
     # WhatsApp id of the instructors' group the Maia captures from. Empty closes it.
     MAIA_INSTRUCTOR_GROUP_ID: str = ""
     # WhatsApp id of SEMED STI ADM (CoreTI, SAEDAS and Moodle, 2026-11-10). Empty closes it.
