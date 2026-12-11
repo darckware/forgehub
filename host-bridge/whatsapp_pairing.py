@@ -187,6 +187,13 @@ class _PairingJob:
     backup_path: str | None = None
     proc: subprocess.Popen[str] | None = None
     cancelled: bool = False
+    awaiting_connection: bool = False
+
+    def confirm_connection(self, label: str) -> None:
+        self.awaiting_connection = False
+        self.state = "connected"
+        self.finished_at = _now_iso()
+        self.message = f"{label} conectada e validada no WhatsApp."
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -250,6 +257,9 @@ class WhatsAppPairingManager:
 
     def get_status(self, agent: str, *, gateway_active: bool | None = None) -> dict[str, Any]:
         spec = self._spec(agent)
+        with self._lock:
+            job = self._jobs[spec.slug]
+            pending_confirmation = job.awaiting_connection
         if gateway_active is None:
             gateway_active = self._is_gateway_active()
         health = self._probe_health(spec.bridge_port)
@@ -283,7 +293,15 @@ class WhatsAppPairingManager:
             connected = False
 
         with self._lock:
-            pairing_snapshot = self._jobs[spec.slug].to_dict()
+            current_job = self._jobs[spec.slug]
+            if (
+                pending_confirmation and current_job is job and job.awaiting_connection
+                and job.state == "failed" and connected
+                and health.get("session") == str(spec.session_dir)
+                and phone is not None and job.paired_user_id == phone
+            ):
+                job.confirm_connection(spec.label)
+            pairing_snapshot = current_job.to_dict()
 
         return {
             "agent": spec.slug,
@@ -526,12 +544,12 @@ class WhatsAppPairingManager:
         connected = self._wait_for_connected(spec.bridge_port, timeout_seconds=self._validate_timeout)
         with self._lock:
             job.backup_path = backup_path
-            job.finished_at = _now_iso()
             if connected:
-                job.state = "connected"
-                job.message = f"{spec.label} conectada e validada no WhatsApp."
+                job.confirm_connection(spec.label)
             else:
                 job.state = "failed"
+                job.finished_at = _now_iso()
+                job.awaiting_connection = True
                 job.message = (
                     f"Nova sessão de {spec.label} salva e gateway reiniciado, mas a conexão ainda não confirmou. "
                     "Clique em Validar conexão em alguns segundos."
