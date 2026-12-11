@@ -54,6 +54,7 @@ interface TerminalPaneProps {
    * creates the session for the first time -- ignored on reattach. */
   command?: string;
   cli?: TerminalCli;
+  showCliCommands?: boolean;
   /** Host directory to `cd` into before the launcher (or the bare shell)
    * starts -- see WorkingDirPicker. */
   cwd?: string;
@@ -294,7 +295,7 @@ function TerminalTouchInput({
   );
 }
 
-export function TerminalPane({ sessionId, command, cli, cwd, active, serverId, controlsSlot }: TerminalPaneProps) {
+export function TerminalPane({ sessionId, command, cli, showCliCommands, cwd, active, serverId, controlsSlot }: TerminalPaneProps) {
   const { t } = useTranslation("workspace");
   const containerRef = useRef<HTMLDivElement>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -378,6 +379,7 @@ export function TerminalPane({ sessionId, command, cli, cwd, active, serverId, c
   };
   const [touchDraft, setTouchDraft] = useState("");
   const [cliDraftOpen, setCliDraftOpen] = useState(false);
+  const [selectedCli, setSelectedCli] = useState<TerminalCli>();
   const cliDraftRef = useRef<HTMLInputElement>(null);
   const [connected, setConnected] = useState(false);
 
@@ -963,7 +965,13 @@ export function TerminalPane({ sessionId, command, cli, cwd, active, serverId, c
               setTouchInput((v) => !v);
             }}
           />
-          {cli && <TerminalCliShortcuts cli={cli} cwd={cwd} connected={connected} onInsert={insertCliText} />}
+          {showCliCommands && <TerminalCliShortcuts
+            cli={selectedCli ?? cli}
+            onSelectCli={setSelectedCli}
+            cwd={cwd}
+            connected={connected}
+            onInsert={insertCliText}
+          />}
           </>,
           controlsSlot,
         )}

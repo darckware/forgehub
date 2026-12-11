@@ -6,6 +6,26 @@ export const terminalCliLaunchers = {
 
 export type TerminalCli = keyof typeof terminalCliLaunchers;
 
+export function detectTerminalCli(command?: string, label?: string): TerminalCli | undefined {
+  const launcher = command?.trim();
+  for (const cli of Object.keys(terminalCliLaunchers) as TerminalCli[]) {
+    if (launcher === cli || launcher === terminalCliLaunchers[cli].command) return cli;
+  }
+  const prefix = label?.trim().toLowerCase().split(/[\s:–—-]+/, 1)[0];
+  if (prefix === "claude" || prefix === "codex" || prefix === "agy") return prefix;
+  return undefined;
+}
+
+// Matches the terminal metadata API and its database column.
+export const TERMINAL_TAB_LABEL_MAX = 40;
+
+export function terminalCliTabLabel(cli: TerminalCli, directory: string): string {
+  const folder = directory.replace(/\/+$/, "").split("/").pop() || "/";
+  const [first, ...rest] = Array.from(folder);
+  const label = `${terminalCliLaunchers[cli].label} - ${first.toUpperCase()}${rest.join("")}`;
+  return Array.from(label).slice(0, TERMINAL_TAB_LABEL_MAX).join("");
+}
+
 export type TerminalCliFolders = Partial<Record<TerminalCli, string>>;
 
 function folderPreferenceKey(userId: string): string {

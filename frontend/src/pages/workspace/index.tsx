@@ -26,7 +26,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TerminalCliLaunchers } from "@/components/TerminalCliShortcuts";
-import { readTerminalCliFolders, terminalCliLaunchers, writeTerminalCliFolders, type TerminalCli, type TerminalCliFolders } from "@/lib/terminalCli";
+import { detectTerminalCli, readTerminalCliFolders, terminalCliLaunchers, terminalCliTabLabel, TERMINAL_TAB_LABEL_MAX, writeTerminalCliFolders, type TerminalCli, type TerminalCliFolders } from "@/lib/terminalCli";
 import { useAuthStore } from "@/store/authStore";
 import { TerminalPane } from "@/components/TerminalPane";
 import { TerminalNotes } from "@/components/TerminalNotes";
@@ -79,7 +79,6 @@ const DEFAULT_APP_URL = "http://localhost:5174";
 // has its own participants/sidebar model (N agents + the human, shared
 // context), not a single agentId per tab, so folding it into the existing
 // tab persistence/reorder machinery would force an awkward shape onto both.
-const TAB_LABEL_MAX = 40;
 
 function WorkspaceTabItem({
   tab,
@@ -122,7 +121,7 @@ function WorkspaceTabItem({
   };
   const finishEditing = (save: boolean) => {
     setEditing(false);
-    const next = draft.trim().slice(0, TAB_LABEL_MAX);
+    const next = draft.trim().slice(0, TERMINAL_TAB_LABEL_MAX);
     if (save && next && next !== label) onRename?.(next);
   };
 
@@ -133,7 +132,7 @@ function WorkspaceTabItem({
         <input
           autoFocus
           value={draft}
-          maxLength={TAB_LABEL_MAX}
+          maxLength={TERMINAL_TAB_LABEL_MAX}
           aria-label={renameLabel}
           className="w-36 rounded border border-border bg-background px-1 text-sm outline-none focus:border-primary max-md:text-base"
           onFocus={(event) => event.target.select()}
@@ -811,7 +810,8 @@ export default function WorkspacePage() {
       setActiveTabId(existing.id);
       return;
     }
-    const { label, command } = terminalCliLaunchers[cli];
+    const { command } = terminalCliLaunchers[cli];
+    const label = terminalCliTabLabel(cli, directory);
     const id = crypto.randomUUID();
     setTabs((currentTabs) => [...currentTabs, { kind: "terminal", id, label, command, cwd: directory, cli }]);
     setActiveTabId(id);
@@ -1471,7 +1471,18 @@ export default function WorkspacePage() {
             </div>
           ) : tab.kind === "terminal" ? (
             <div key={tab.id} id={`workspace-panel-${tab.id}`} role="tabpanel" className={cn("absolute inset-0 flex p-2", tab.id !== activeTabId && "hidden")}>
-              <div className="min-w-0 flex-1"><TerminalPane sessionId={tab.id} command={tab.cli ? terminalCliLaunchers[tab.cli].command : tab.command} cli={tab.cli} cwd={tab.cwd} serverId={tab.server?.id} active={tab.id === activeTabId} controlsSlot={terminalControlsSlot} /></div>
+              <div className="min-w-0 flex-1">
+                <TerminalPane
+                  sessionId={tab.id}
+                  command={tab.cli ? terminalCliLaunchers[tab.cli].command : tab.command}
+                  cli={tab.cli ?? detectTerminalCli(tab.command, terminalMetadata?.[tab.id]?.label ?? tab.label)}
+                  showCliCommands={isAdmin}
+                  cwd={tab.cwd}
+                  serverId={tab.server?.id}
+                  active={tab.id === activeTabId}
+                  controlsSlot={terminalControlsSlot}
+                />
+              </div>
               {metadataLoaded && <TerminalNotes sessionId={tab.id} label={terminalMetadata?.[tab.id]?.label ?? tab.label} notes={terminalMetadata?.[tab.id]?.notes ?? ""} open={notesOpen} onClose={() => setNotesOpen(false)} />}
             </div>
           ) : tab.kind === "telegram" ? (

@@ -104,8 +104,9 @@ export function TerminalCliLaunchers({ onLaunch, folders, fallbackFolder, onFold
   );
 }
 
-export function TerminalCliShortcuts({ cli, cwd, connected, onInsert }: {
-  cli: TerminalCli;
+export function TerminalCliShortcuts({ cli, onSelectCli, cwd, connected, onInsert }: {
+  cli?: TerminalCli;
+  onSelectCli: (cli: TerminalCli) => void;
   cwd?: string;
   connected: boolean;
   onInsert: (text: string) => boolean;
@@ -117,7 +118,7 @@ export function TerminalCliShortcuts({ cli, cwd, connected, onInsert }: {
   const [error, setError] = useState(false);
   useClickOutside(anchor, () => setOpen(false), open);
   const style = usePhoneMenuStyle(anchor, open);
-  const name = terminalCliLaunchers[cli].label;
+  const name = cli ? terminalCliLaunchers[cli].label : undefined;
 
   function insert(text: string) {
     if (onInsert(text)) setOpen(false);
@@ -129,15 +130,25 @@ export function TerminalCliShortcuts({ cli, cwd, connected, onInsert }: {
       if (e.key === "Escape" && open) { setOpen(false); trigger.current?.focus(); }
     }}>
       <Button ref={trigger} type="button" variant={open ? "secondary" : "outline"} size="sm" className="h-8 gap-1" aria-expanded={open}
-        title={t("cli.autonomy", { name })} onClick={() => { setError(false); setOpen(!open); }}>
+        title={name ? `${t("cli.commands")} · ${name}` : t("cli.commands")} onClick={() => { setError(false); setOpen(!open); }}>
         <span className="font-mono">/</span> {t("cli.commands")} <ChevronDown className="h-3 w-3" />
       </Button>
       {open && <div style={style} className="absolute right-0 top-full z-30 mt-1 max-h-[66vh] w-96 max-w-[calc(100vw-1rem)] overflow-auto rounded-md border bg-card p-2 shadow-md max-md:fixed max-md:inset-x-2 max-md:w-auto">
-        <h2 className="text-sm font-semibold">{t("cli.autonomy", { name })}</h2>
+        <label className="flex items-center justify-between gap-2 text-sm font-semibold">
+          {t("cli.selectCli")}
+          <select className="min-w-0 rounded border border-border bg-background px-2 py-1 text-sm font-normal"
+            value={cli ?? ""} onChange={(event) => {
+              const next = runtimes.find((runtime) => runtime === event.target.value);
+              if (next) onSelectCli(next);
+            }}>
+            <option value="" disabled>{t("cli.selectCliPlaceholder")}</option>
+            {runtimes.map((runtime) => <option key={runtime} value={runtime}>{terminalCliLaunchers[runtime].label}</option>)}
+          </select>
+        </label>
         {cwd && <p className="truncate font-mono text-xs text-muted-foreground" title={cwd}>{cwd}</p>}
         <p className="my-2 text-xs text-muted-foreground">{t("cli.editBeforeEnter")}</p>
         {(!connected || error) && <p role="status" className="mb-2 text-xs text-muted-foreground">{t("cli.connecting")}</p>}
-        <ul className="divide-y">
+        {cli && <ul className="divide-y">
           {terminalCliShortcuts(cli).map(({ id, input, example, recent }) => {
             const description = t(`cli.entries.${id}.description`);
             const exampleText = example?.endsWith(" ") || example === ""
@@ -156,7 +167,7 @@ export function TerminalCliShortcuts({ cli, cwd, connected, onInsert }: {
               </div>
             </li>;
           })}
-        </ul>
+        </ul>}
       </div>}
     </div>
   );
