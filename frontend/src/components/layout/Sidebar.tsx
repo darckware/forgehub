@@ -15,7 +15,7 @@ import { UserSettingsMenu } from "@/components/layout/UserSettingsMenu";
 import { NotificationBell } from "@/components/layout/NotificationBell";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import { NAV_SECTIONS, isNavEntryVisible, type NavGroupEntry, type NavLinkEntry } from "@/components/layout/navSections";
-import { Logo, LogoMark } from "@/components/Logo";
+import { LogoMark, SidebarLogo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { PwaInstallButton } from "@/components/PwaInstallButton";
 import { useAuthStore } from "@/store/authStore";
@@ -276,7 +276,7 @@ export function Sidebar() {
 
       <aside
         className={cn(
-          "flex h-screen flex-col border-r border-border bg-card transition-[width] duration-200",
+          "flex h-full shrink-0 flex-col border-r border-border bg-card transition-[width] duration-200",
           isMobile
             ? cn(
                 "fixed inset-y-0 left-0 z-40 w-64 transition-transform duration-200",
@@ -284,7 +284,7 @@ export function Sidebar() {
               )
             : effectiveCollapsed
             ? "w-16"
-            : "w-60"
+            : "w-64"
         )}
       >
         <div
@@ -310,7 +310,7 @@ export function Sidebar() {
               </span>
             </button>
           ) : (
-            <Logo iconOnly={effectiveCollapsed} />
+            <SidebarLogo />
           )}
           {!effectiveCollapsed && (
             <div className="flex shrink-0 items-center gap-1">
@@ -332,7 +332,7 @@ export function Sidebar() {
           )}
         </div>
 
-        <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+        <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-4">
           {effectiveCollapsed && <div className="flex justify-center">{searchButton}</div>}
           <PwaInstallButton compact={effectiveCollapsed} className="w-full" />
           {NAV_SECTIONS.map((section) => {
@@ -374,7 +374,7 @@ export function Sidebar() {
           })}
         </nav>
 
-        <div className="space-y-1 border-t border-border p-3">
+        <div className="shrink-0 space-y-1 border-t border-border p-3">
           {user && !effectiveCollapsed && (
             <div className="flex items-center gap-1 rounded-md px-3 py-2 mb-1">
               <UserSettingsMenu
