@@ -57,11 +57,9 @@ export const projectCockpitRowSchema = z.object({
   planning_count: z.number().default(0),
   task_count: z.number().default(0),
   total_cost: z.number().default(0),
-  // Team/room visibility (2026-08-05, Software Factory fix): active
-  // ProjectAgentMembership count and this project's (oldest) ChatChannel,
-  // if any -- see backend factory.py's team_size_by_project/channel_by_project.
+  // Team visibility (2026-08-05, Software Factory fix): active
+  // ProjectAgentMembership count -- see backend factory.py's team_size_by_project.
   team_size: z.number().default(0),
-  channel_id: z.string().nullable().optional(),
   // creation | maintenance + the project's active pipeline, if any
   // (2026-08-15) -- which development path this project is actually on.
   project_type: z.enum(["creation", "maintenance", "mission"]).default("creation"),

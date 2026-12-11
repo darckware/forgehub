@@ -9,8 +9,8 @@ export const PROJECT_AGENT_ROLES = [
   "coordinator", "planner", "architect", "designer", "developer",
   "data_engineer", "qa", "security_reviewer", "reviewer", "release_manager",
   // 2026-08-05, see docs/architecture/CHANNEL_AGENT_ROLES_AND_ORCHESTRATION.md
-  // -- same shared vocabulary now also used by Agent.default_role and
-  // ChatChannelMember.role.
+  // -- same shared vocabulary now also used by Agent.default_role (and by
+  // ChatChannelMember.role until ChatChannel was removed on 2026-12-11).
   "documentation",
   // 2026-08-06, see help/FORGEHUB_CHANNELS_AGENT_GUIDE.md §8 --
   // closed a real gap (Themis/legal-compliance, Mnemosyne/knowledge-base

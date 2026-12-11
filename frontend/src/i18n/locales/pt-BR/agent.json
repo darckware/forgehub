@@ -102,9 +102,8 @@
     "activeProjectsTitle": "Projetos ativos",
     "activeProjectsDescription": "Projetos onde este agente tem uma membership ativa (ProjectAgentMembership).",
     "activeProjectsEmpty": "Este agente ainda não é membro de nenhum projeto.",
-    "openProjectChannel": "Abrir canal",
     "defaultRoleTitle": "Função padrão",
-    "defaultRoleDescription": "Especialidade declarada deste agente -- um canal apenas sugere isso ao adicionar o agente como membro, nunca impõe.",
+    "defaultRoleDescription": "Especialidade declarada deste agente -- apenas uma sugestão, nunca imposta.",
     "defaultRoleNone": "Nenhuma definida"
   },
   "profileFiles": {

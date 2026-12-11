@@ -7,19 +7,18 @@ import { useImprovePromptViewModel } from "@/hooks/useImprovePromptViewModel";
 import { AgentMentionPicker, SlashCommandPicker } from "@/components/chat/ChatPane";
 import type { Agent } from "@/hooks/useAgent";
 
-/** View for agent/orchestrator-assisted prompt rewriting -- opened from the
- * Sparkles icon left of the mic button in both ChannelPane.tsx (Channels,
- * shipped first, 2026-08-06) and ChatPane.tsx (Conversations, 2026-08-07).
- * Extracted into a shared component (2026-08-07, Marcelo: "crie um
+/** View for agent-assisted prompt rewriting -- opened from the Sparkles
+ * icon left of the mic button in ChatPane.tsx and from the Messages compose
+ * form. Extracted into a shared component on 2026-08-07 (Marcelo: "crie um
  * componente dessa tela que será utilizado nos dois chat conversation e
- * canal") once both call sites turned out identical except for their
- * copy. All of that copy now lives in one place too (`chat.json`'s
+ * canal"; the Canais room it was first built for was removed on
+ * 2026-12-11). All of that copy now lives in one place too (`chat.json`'s
  * `composer.improvePrompt*` keys, resolved internally via `useTranslation`
  * rather than six-plus translated strings passed down from each caller,
  * 2026-08-07, Marcelo: "no item 3 é melhor fatorar. Porque tenho código
  * repetido") -- a caller only supplies `subject`, the noun/name to
- * interpolate into the shared title template ("the orchestrator" for
- * Channels, the agent's name for a 1:1 chat), since that's the one piece
+ * interpolate into the shared title template (e.g. the agent's name for a
+ * 1:1 chat), since that's the one piece
  * that's genuinely different per caller.
  *
  * All state and behavior (draft/instruction, the rewrite call, the
@@ -30,8 +29,7 @@ import type { Agent } from "@/hooks/useAgent";
  * `05-FRONTEND-ARCHITECTURE-AND-CODING-STANDARD.md` §21 "ViewModel Hooks",
  * not an invented convention; see that hook's own docstring). Rewrite
  * calls the backend's private rewrite-only route (never a real
- * channel/chat turn, see useStreamImprovePrompt's docstring on either
- * hook) and writes the result back into the Prompt field for review --
+ * chat turn, see useStreamImprovePrompt's docstring) and writes the result back into the Prompt field for review --
  * the dialog only ever reaches the composer (and closes) via OK or
  * Alt+Enter, never automatically when Rewrite finishes (2026-08-07,
  * Marcelo: "Só retorna ao clicar no botão ok ou alt+enter"). Sending the
@@ -54,10 +52,9 @@ export function ImprovePromptDialog({
   /** For the Prompt field's "#" agent-mention picker. */
   agents: Agent[];
   /** Mirrors whichever choice the caller's own main composer already made
-   * for its SlashCommandPicker -- ChannelPane passes `false`/`false` (a
-   * multi-agent room has no single owning CLI session for /model, /new
-   * etc. to act on, same reasoning as ChannelRoom's own composer); Chat's
-   * default (`true`/`true`) matches ChatPane's own composer. */
+   * for its SlashCommandPicker -- the Messages compose passes
+   * `false`/`false` (no owning CLI session for /model, /new etc. to act
+   * on); the default (`true`/`true`) matches ChatPane's own composer. */
   includeLocalSlashCommands?: boolean;
   includeHermesSlashCommands?: boolean;
   improvePrompt: (draft: string, instruction: string, techniqueCode: string, signal?: AbortSignal) => Promise<string>;

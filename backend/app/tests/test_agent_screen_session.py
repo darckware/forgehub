@@ -115,7 +115,7 @@ async def test_session_reads_but_never_writes(client, credential):
     "/api/v1/personal/tasks", "/api/v1/chat/sessions", "/api/v1/users", "/api/v1/database/tables",
     "/api/v1/file-explorer/list", "/api/v1/vault/secrets", "/api/v1/servers", "/api/v1/terminal/sessions",
     "/api/v1/client-ops/clients", "/api/v1/host-executions", "/api/v1/forgerouter/status",
-    "/api/v1/channels", "/api/v1/demands", "/api/v1/docs/file", "/api/v1/foundation/crons",
+    "/api/v1/demands", "/api/v1/docs/file", "/api/v1/foundation/crons",
     "/api/v1/foundation-docs/doc", "/api/v1/tools", "/api/v1/audit/runs", "/api/v1/governance/audit-events",
     "/api/v1/agent-activity", "/api/v1/agent-activity/stream", "/api/v1/notifications",
     f"/api/v1/agents/{uuid.uuid4()}/telegram/messages", f"/api/v1/agents/{uuid.uuid4()}/profile-files",

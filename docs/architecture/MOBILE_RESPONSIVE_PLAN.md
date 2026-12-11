@@ -25,9 +25,9 @@ não significa "está bom" (uma coluna fixa pode espremer o conteúdo sem sair d
 ## Já ajustado (2026-09-26)
 
 - [x] Layout geral (`AppLayout.tsx`) — altura `100dvh` (a barra do navegador não esconde mais o rodapé)
-- [x] Workspace — toolbar quebra linha, botão ≡ divide a linha com Conversas/Canais
+- [x] Workspace — toolbar quebra linha, botão ≡ divide a linha com Conversas/Canais (desde 2026-12-11, sem essa barra, divide a primeira linha da toolbar: `max-md:pl-14`)
 - [x] Chat (Conversas) — composer em duas linhas, mensagens quebram URLs/caminhos, Histórico e Artefatos como sobreposição, copiar/editar visíveis em toque
-- [x] Canais — lista como sobreposição, sessão individual do agente em tela cheia
+- [x] ~~Canais — lista como sobreposição, sessão individual do agente em tela cheia~~ (removido em 2026-12-11, Marcelo)
 - [x] Terminal — barra de digitação nativa + teclas especiais (corrige duplicação do teclado Android)
 - [x] Dashboard — grid em coluna única, cabeçalhos dos cards sem corte
 
@@ -36,7 +36,7 @@ não significa "está bom" (uma coluna fixa pode espremer o conteúdo sem sair d
 | # | Padrão | Onde aparece | Correção |
 |---|---|---|---|
 | P1 | **Cabeçalho da página**: título + descrição + botões numa linha `justify-between`. Os botões saem pela direita ou a descrição vira uma coluna estreita de 8 linhas. Não existe componente compartilhado: são ~65 cabeçalhos escritos à mão, só 4 empilham no celular. | Produtos, Agentes, Tarefas, Planejamento, Deploy, Notificações, Servers, Pipelines, Artefatos, Políticas, Crons, Perfis, Usuários, Ferramentas, Skills | Criar `components/PageHeader.tsx` (título, descrição, ações; empilha abaixo de `sm`, ações quebram linha) e migrar as telas |
-| P2 | **Tela dividida (lista + detalhe) com coluna fixa**: o conteúdo principal fica com ~50px ou some. | Mensagens, Documentos, Documentação (Foundation), Base de Conhecimento (Obsidian), Banco › Schema | Mesmo padrão do Canais: no celular a lista ocupa a tela; escolher um item abre o detalhe em tela cheia com botão "voltar" |
+| P2 | **Tela dividida (lista + detalhe) com coluna fixa**: o conteúdo principal fica com ~50px ou some. | Mensagens, Documentos, Documentação (Foundation), Base de Conhecimento (Obsidian), Banco › Schema | Mesmo padrão do antigo Canais: no celular a lista ocupa a tela; escolher um item abre o detalhe em tela cheia com botão "voltar" |
 | P3 | **Tabela sem rolagem própria**: colunas cortadas à direita, sem como ver. | Servers, Irregularities, Chat Commands (e provavelmente outras com dados) | Envolver em `overflow-x-auto`; nas tabelas mais usadas, virar lista de cartões abaixo de `md` |
 | P4 | **Barra de abas/filtros larga**: rótulos quebrando em 3–4 linhas ou saindo da tela. | Cockpit, Central de Projetos, Central de Sistemas, Deploy (abas só-ícone espremidas), Governança (chips) | Abas com `overflow-x-auto whitespace-nowrap` e rótulo curto no celular |
 | P5 | **Toolbar de ícones sem quebra de linha** | Mensagens (30d/15d/…), Notificações | `flex-wrap` como na toolbar do Workspace |

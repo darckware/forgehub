@@ -224,7 +224,7 @@ async def _deliver_telegram(db: AsyncSession, demand: AgentDemand) -> bool:
 
 
 async def _deliver_workspace(db: AsyncSession, demand: AgentDemand) -> bool:
-    """Persist the outcome in the Conversation or Channel that requested it."""
+    """Persist the outcome in the Workspace conversation that requested it."""
     if not demand.channel_ref:
         return False
     try:
@@ -232,7 +232,6 @@ async def _deliver_workspace(db: AsyncSession, demand: AgentDemand) -> bool:
     except (ValueError, TypeError, AttributeError):
         return False
 
-    from app.db.models.channel import ChatChannel, ChatChannelMessage
     from app.db.models.chat import ChatMessage, ChatSession
 
     text = _outcome_line(demand)
@@ -250,25 +249,7 @@ async def _deliver_workspace(db: AsyncSession, demand: AgentDemand) -> bool:
         ))
         return True
 
-    channel = await db.get(ChatChannel, scope_id)
-    if channel is None:
-        return False
-    already_narrated = (
-        await db.execute(
-            select(ChatChannelMessage.id).where(
-                ChatChannelMessage.triggered_demand_id == demand.id,
-                ChatChannelMessage.author_type == "system",
-            ).limit(1)
-        )
-    ).scalar_one_or_none()
-    if already_narrated is None:
-        db.add(ChatChannelMessage(
-            channel_id=channel.id,
-            author_type="system",
-            content=text,
-            triggered_demand_id=demand.id,
-        ))
-    return True
+    return False
 
 
 async def deliver_feedback(db: AsyncSession, demand: AgentDemand) -> bool:

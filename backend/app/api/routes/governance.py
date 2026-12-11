@@ -195,27 +195,6 @@ async def _decide_approval(
             ))
             await db.commit()
 
-    # 2026-08-05, see docs/architecture/CHANNEL_AGENT_ROLES_AND_ORCHESTRATION.md:
-    # deciding a ChatChannelTask delegation Approval (see
-    # api/routes/channel.py's propose_channel_task) narrates the outcome
-    # back into the channel that raised it -- a "system" message, same
-    # spirit as demand.py's _finalize_dispatch narration hook. This is
-    # display only; the Approval row above stays the single source of
-    # truth for the decision itself, nothing here duplicates its state.
-    if approval.entity_type == "chat_channel_task":
-        from app.db.models.channel import ChatChannelMessage, ChatChannelTask
-        task = await db.get(ChatChannelTask, approval.entity_id)
-        if task is not None:
-            db.add(ChatChannelMessage(
-                channel_id=task.channel_id,
-                author_type="system",
-                content=(
-                    f"Proposta de tarefa \"{task.title}\" {new_status} por {principal.display_name}"
-                    + (f": {payload.comments}" if payload.comments else ".")
-                ),
-            ))
-            await db.commit()
-
     return approval
 
 

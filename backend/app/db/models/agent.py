@@ -182,11 +182,9 @@ class Agent(Base, TimestampMixin):
 
     # The agent's declared specialty at registration (2026-08-05, see
     # docs/architecture/CHANNEL_AGENT_ROLES_AND_ORCHESTRATION.md) --
-    # nullable, never invented for existing agents. A channel only ever
-    # *suggests* this when adding the agent as a member (ChatChannelMember.
-    # role); it's never imposed, matching the same "suggestion, never
-    # forced" philosophy already used for ProjectAgentMembership at channel
-    # creation.
+    # nullable, never invented for existing agents. Only ever a
+    # *suggestion* (it used to pre-fill ChatChannelMember.role until the
+    # ChatChannel feature was removed on 2026-12-11), never imposed.
     default_role: Mapped[str | None] = mapped_column(String(30), nullable=True)
 
     sub_agents: Mapped[list["SubAgent"]] = relationship(

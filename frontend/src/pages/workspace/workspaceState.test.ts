@@ -13,7 +13,7 @@ describe("restoreWorkspaceState", () => {
       "forgehub-workspace-active-tab": "missing",
     }));
 
-    expect(restored).toEqual({ tabs: [], activeTabId: "", viewMode: "conversas", workingDir: undefined });
+    expect(restored).toEqual({ tabs: [], activeTabId: "", workingDir: undefined });
   });
 
   it("repairs a stale active tab and does not restore a sticky workingDir from storage", () => {
@@ -28,7 +28,9 @@ describe("restoreWorkspaceState", () => {
 
     expect(restored.activeTabId).toBe("terminal-1");
     expect(restored.workingDir).toBeUndefined();
-    expect(restored.viewMode).toBe("canais");
+    // The removed Canais view's stored choice is ignored: the Workspace
+    // always opens on its conversations/tabs view.
+    expect(restored).not.toHaveProperty("viewMode");
   });
 
   it("rejects an invalid member without discarding valid JSON silently", () => {

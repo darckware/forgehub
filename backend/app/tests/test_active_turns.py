@@ -6,10 +6,8 @@ congelamento do frontend"). The run itself always survived -- it is a
 subprocess on the host -- but nothing recorded that it existed, so a reload
 or a crash left a blank screen while the agent kept working.
 
-One helper serves chat and channel, and these tests pin both the shared
-behaviour and the two places where the surfaces genuinely differ: a channel
-runs several agents in one turn, and only a chat turn can pause for an
-approval.
+Since the channel surface was removed (2026-12-11), these tests cover the
+chat turn only, including its pause for an approval.
 """
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -178,27 +176,7 @@ async def test_conversation_can_expose_parallel_agent_turns(scope_id):
     assert [turn.id for turn in found] == [first.id, second.id]
 
 
-# --- particularidades de cada superfície ---------------------------------
-
-async def test_a_channel_turn_keeps_each_agents_work_apart(scope_id):
-    """A channel gathers every mentioned agent at once (and `#all`
-    broadcasts). A flat trail would blend two agents' work with no way to
-    tell whose is whose, and their replies would interleave into nonsense."""
-    a1, a2 = uuid.uuid4(), uuid.uuid4()
-    turn_id = await _open(scope_id, scope="channel")
-    async with AsyncSessionLocal() as session:
-        await record_step(session, turn_id, {"id": "x", "name": "grep"}, agent_id=a1)
-        await record_step(session, turn_id, {"id": "y", "name": "read"}, agent_id=a2)
-        await record_text(session, turn_id, "Atlas responde", agent_id=a1)
-        await record_text(session, turn_id, "Scriba responde", agent_id=a2)
-        await session.commit()
-
-    async with AsyncSessionLocal() as session:
-        turn = await get_active(session, scope="channel", scope_id=scope_id)
-    assert {s["agent_id"] for s in turn.steps} == {str(a1), str(a2)}
-    assert turn.live_text_by_agent[str(a1)] == "Atlas responde"
-    assert turn.live_text_by_agent[str(a2)] == "Scriba responde"
-
+# --- particularidades do chat ---------------------------------------------
 
 async def test_a_chat_turn_can_be_paused_on_an_approval(scope_id):
     """Chat-only: a turn can stop mid-stream for a yes/no. Without recording
@@ -219,16 +197,6 @@ async def test_a_chat_turn_can_be_paused_on_an_approval(scope_id):
     async with AsyncSessionLocal() as session:
         turn = await get_active(session, scope="chat", scope_id=scope_id)
     assert turn.pending_approval is None
-
-
-async def test_scopes_do_not_see_each_other(scope_id):
-    """Same id, different surface: a chat turn must not answer a channel's
-    question. The (scope, scope_id) pair is what keeps one table honest for
-    both."""
-    await _open(scope_id, scope="chat")
-
-    async with AsyncSessionLocal() as session:
-        assert await get_active(session, scope="channel", scope_id=scope_id) is None
 
 
 async def test_reattach_is_counted(scope_id):

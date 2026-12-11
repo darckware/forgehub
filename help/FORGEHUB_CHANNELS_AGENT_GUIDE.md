@@ -1,5 +1,7 @@
 # ForgeHub — Guia de Canais para Agentes
 
+> **HISTÓRICO — removido em 2026-12-11 (Marcelo: "eu só quero remover Canais que era a função de conversação com os agentes no mesmo grupo. Ele será removido").** Os Canais (ChatChannel), suas rotas `/api/v1/channels`, tabelas (migration `f2c4a6e8b0d1`) e as ferramentas MCP `list_channel_members`/`propose_channel_task` não existem mais. A comunicação entre agentes é só pelo Messages (`send_agent_message`). O texto abaixo fica como registro.
+
 **Implementação:** Canais multiagente + Funções e Orquestração (Software Factory Rooms)
 **Data:** 2026-08-06
 **Autor:** Porthus (Claude Code), a pedido de Marcelo

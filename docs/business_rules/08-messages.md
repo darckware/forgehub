@@ -155,7 +155,7 @@ POLÍTICA, GAP e HISTÓRICA. Fontes citadas por função; confira a linha atual 
 - Cota esgotada não é falha: não reprocesse nem troque de executor um item em
   `waiting_quota` por conta própria.
 - Aprovação vale para o texto aprovado. Editou, perdeu a aprovação.
-- Mensagem, reação em canal ou proposta não equivalem a aprovação governada nem ao aceite da tarefa.
+- Mensagem ou proposta não equivalem a aprovação governada nem ao aceite da tarefa.
 - **Coerência entre telas (MSG-064/MSG-065):** qualquer alteração em `message_classification.py`,
   `demand_management.py`, `demand_workflow.py` ou `moodle_approval.py` precisa manter um único
   contrato entre `Mensagens` e `Tarefas dos agentes` (com teste automatizado cobrindo o par

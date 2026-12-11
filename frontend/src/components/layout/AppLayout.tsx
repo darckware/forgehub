@@ -54,7 +54,7 @@ export function AppLayout() {
             // top of page titles/toolbars that start right at the p-8
             // corner.
             // The workspace fits the trigger into its own first toolbar row
-            // (see its modeToggle) -- a phone can't spare the extra 56px.
+            // (its toolbar's max-md:pl-14) -- a phone can't spare the extra 56px.
             isFullBleed
               ? cn("flex flex-col", !pathname.startsWith("/workspace") && "pt-14 md:pt-0")
               : "overflow-y-auto p-4 pt-16 md:p-8"

@@ -44,7 +44,6 @@ from app.api.routes import (
     audit,
     auth,
     backlog,
-    channel,
     chat,
     client_ops,
     cron_scripts,
@@ -227,14 +226,12 @@ def is_agent_command_path(method: str, path: str) -> bool:
         "/api/v1/work-packages/", "/api/v1/execution-runners", "/api/v1/pipeline-stages/",
         "/api/v1/workspace-browser/", "/api/v1/products",
         "/api/v1/tools",
-        # 2026-08-05, see docs/architecture/CHANNEL_AGENT_ROLES_AND_ORCHESTRATION.md:
-        # /governance/ lets a delegated agent-orchestrator (e.g. Athos,
-        # once granted an AuthorityDelegation for
+        # 2026-08-05: /governance/ lets a delegated agent-orchestrator (e.g.
+        # Athos, once granted an AuthorityDelegation for
         # "governance.approval.decide") decide an Approval with its own
-        # agt_ credential, same as a human would via JWT; /channels/
-        # lets an agent call POST /channels/{id}/tasks/propose with its
-        # own credential instead of only the shared bridge token.
-        "/api/v1/governance/", "/api/v1/channels/",
+        # agt_ credential, same as a human would via JWT. (/channels/ left
+        # with the ChatChannel feature, removed 2026-12-11.)
+        "/api/v1/governance/",
         # 2026-10-07: Marcelo's personal tasks/agenda/notes; the route itself only admits the
         # agents in settings.PERSONAL_AGENT_SLUGS (Maia).
         "/api/v1/personal/",
@@ -343,27 +340,7 @@ class RequireAuthMiddleware(BaseHTTPMiddleware):
                 )).scalar_one_or_none()
             if credential is not None:
                 return await call_next(request)
-        # Same shared-bridge-token trust boundary as /api/v1/demands/submit
-        # (see that route's own docstring) -- can't just add these paths to
-        # _PUBLIC_API_PATHS since that set only does exact string matches
-        # and these have dynamic {channel_id} segments. Two things a
-        # bridge-token caller (the forgehub MCP's
-        # list_channel_members/propose_channel_task tools) may do: read
-        # anything under /channels/ (listing channels/members is harmless,
-        # same trust level as /demands/pending's read), or propose a task.
-        # Writes beyond proposing a task still need a real JWT or agt_
-        # credential -- this never opens the whole /channels/ prefix to
-        # unauthenticated writes.
-        is_channels_path = path == "/api/v1/channels" or path.startswith("/api/v1/channels/")
-        channels_bridge_path = is_channels_path and (
-            request.method == "GET" or path.endswith("/tasks/propose")
-        )
-        if channels_bridge_path:
-            bridge_token = request.headers.get("x-bridge-token")
-            if bridge_token and settings.CHAT_BRIDGE_TOKEN and bridge_token == settings.CHAT_BRIDGE_TOKEN:
-                log_bridge_only_call(request)
-                return await call_next(request)
-        # Same trust boundary as channels_bridge_path above -- read-only,
+        # Shared bridge-token trust boundary (same as /api/v1/demands/submit) -- read-only,
         # non-secret roster/skills data (2026-08-06, backs the
         # forgehub MCP's list_agent_skills tool: an
         # orchestrator-agent checking a colleague's skills before proposing
@@ -527,7 +504,6 @@ app.include_router(foundation.router)
 app.include_router(foundation_docs.router)
 app.include_router(foundation_script.router)
 app.include_router(chat.router)
-app.include_router(channel.router)
 app.include_router(terminal.router)
 app.include_router(toolversions.router)
 app.include_router(system_info.router)

@@ -21,7 +21,6 @@ const SENSITIVE_ACTIONS = [
   "planning.stage.complete", "planning.execution.view", "planning.execution.manage",
   "planning.execution.release", "planning.execution.dispatch", "planning.execution.cancel",
   "governance.approval.view", "governance.approval.decide", "governance.delegation.manage",
-  "channel.member.role.assign", "channel.member.manage", "channel.manage",
 ] as const;
 
 type PermOp = "can_view" | "can_query" | "can_write" | "can_delete";

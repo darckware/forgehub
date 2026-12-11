@@ -7,7 +7,6 @@ import {
   CheckSquare,
   ListTodo,
   Loader2,
-  Hash,
   Pencil,
   Plus,
   Settings,
@@ -115,15 +114,6 @@ export default function ProjectDetailPage() {
               >
                 <Pencil className="mr-1.5 h-3.5 w-3.5" />
                 {showEditForm ? t("shared.cancel") : t("shared.edit")}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-xs"
-                onClick={() => navigate("/workspace", { state: { openChannel: { projectId: project.id } } })}
-              >
-                <Hash className="mr-1.5 h-3.5 w-3.5" />
-                {t("detail.openChannel")}
               </Button>
               <Link
                 to={`/projects?view=project_detail&project_id=${project.id}`}

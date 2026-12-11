@@ -34,7 +34,7 @@ auditoria e testes.
 | Guia | Conteúdo |
 |---|---|
 | [01 — Identidade, acesso e governança](01-identidade-acesso-governanca.md) | Usuários, sessões, perfis, permissões, credenciais de agentes, delegações, aprovações e trilha de auditoria. |
-| [02 — Agentes, Messages e canais](02-agentes-messages-canais.md) | Identidade e runtime dos agentes, skills e canais compartilhados. |
+| [02 — Agentes, Messages e canais](02-agentes-messages-canais.md) | Identidade e runtime dos agentes e skills (os canais compartilhados foram removidos em 2026-12-11). |
 | [03 — Produtos, projetos e entrega](03-produtos-projetos-entrega.md) | Produtos/versões, planejamento, mudanças, pipelines, tarefas, evidências, artefatos, release e deploy. |
 | [04 — Missões e orquestração](04-missoes-orquestracao.md) | Missões, ciclos, critérios, planos, execução, revisões, autonomia, dependências e limites de coordenação. |
 | [05 — Acesso remoto e manutenção](05-acesso-remoto-manutencao.md) | Máquinas, autorização de agentes, scripts, comandos, arquivos, ForgeVault, pausa e histórico. |

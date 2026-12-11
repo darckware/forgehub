@@ -49,7 +49,6 @@ from app.api.schemas.task import EXECUTION_TERMINAL_STATUSES
 from app.db.base import get_db
 from app.db.models.agent import Agent
 from app.db.models.backlog import PlanningItem
-from app.db.models.channel import ChatChannel
 from app.db.models.demand import AgentDemand
 from app.db.models.orchestration import ProjectAgentMembership
 from app.db.models.pipeline import PipelineTemplate, ProjectPipeline
@@ -287,10 +286,10 @@ async def get_cockpit(db: AsyncSession = Depends(get_db)) -> CockpitOut:
             project_id = planning_to_project[planning_item_id]
             cost_by_project[project_id] = cost_by_project.get(project_id, 0) + float(total_cost)
 
-    # --- team + channel (2026-08-05, Software Factory visibility fix):
-    # surfaces ProjectAgentMembership/ChatChannel here so the Cockpit --
+    # --- team (2026-08-05, Software Factory visibility fix):
+    # surfaces ProjectAgentMembership here so the Cockpit --
     # where Marcelo actually looks first -- can finally show whether a
-    # project has agents/a room, instead of that being invisible outside
+    # project has agents, instead of that being invisible outside
     # ProjectAutomationCard. Same "count per project" shape as the other
     # phase aggregates above, not a new pattern. -----------------------
     team_size_by_project: dict[uuid.UUID, int] = {}
@@ -303,32 +302,6 @@ async def get_cockpit(db: AsyncSession = Depends(get_db)) -> CockpitOut:
             )
         ).all():
             team_size_by_project[project_id] = count
-
-    # First (oldest) channel per project -- a project may in principle have
-    # more than one (no UniqueConstraint on ChatChannel.project_id, see its
-    # docstring), but the Cockpit only needs a single discoverable link.
-    # Postgres has no min(uuid) aggregate, so this picks rn=1 per project
-    # ordered by created_at, same row_number()-over-partition pattern the
-    # phase-2 scope lookup above already uses.
-    channel_by_project: dict[uuid.UUID, uuid.UUID] = {}
-    if project_ids:
-        first_channel = (
-            select(
-                ChatChannel.project_id,
-                ChatChannel.id,
-                func.row_number()
-                .over(partition_by=ChatChannel.project_id, order_by=ChatChannel.created_at.asc())
-                .label("rn"),
-            )
-            .where(ChatChannel.project_id.in_(project_ids))
-            .subquery()
-        )
-        for project_id, channel_id in (
-            await db.execute(
-                select(first_channel.c.project_id, first_channel.c.id).where(first_channel.c.rn == 1)
-            )
-        ).all():
-            channel_by_project[project_id] = channel_id
 
     # --- active pipeline + template name, per project (2026-08-15) -- same
     # "which development path is this project actually on" the Cockpit
@@ -436,7 +409,6 @@ async def get_cockpit(db: AsyncSession = Depends(get_db)) -> CockpitOut:
                 task_count=tasks["total"],
                 total_cost=cost_by_project.get(project.id, 0),
                 team_size=team_size_by_project.get(project.id, 0),
-                channel_id=channel_by_project.get(project.id),
                 service_line_id=project.service_line_id,
                 service_line_name=project.service_line_name,
                 project_type=project.project_type,

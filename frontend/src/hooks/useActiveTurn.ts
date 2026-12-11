@@ -13,8 +13,9 @@ import { apiClient } from "@/lib/api";
  * aconteceu?" -- e a resposta vem do backend, então sobrevive a um F5, a um
  * crash da aba e a abrir em outra máquina.
  *
- * Um hook para as duas superfícies (Marcelo: "um helper para os dois chats
- * conversation e channel"): elas diferem só no `scope`, que decide a rota.
+ * Nasceu como um hook para chat e canal (Marcelo: "um helper para os dois
+ * chats conversation e channel"); os Canais saíram em 2026-12-11, e só o
+ * chat ficou.
  */
 
 const activeTurnStepSchema = z.object({
@@ -22,9 +23,7 @@ const activeTurnStepSchema = z.object({
   name: z.string().nullable().optional(),
   label: z.string().nullable().optional(),
   status: z.string().nullable().optional(),
-  /** Qual agente executou este passo. Redundante no chat (só um responde) e
-   * essencial no canal, onde vários rodam em paralelo -- sem isto os rastros
-   * de dois agentes viram uma lista só, sem dono. */
+  /** Qual agente executou este passo. */
   agent_id: z.string().nullable().optional(),
   /** Set on a step a Claude Code subagent ran (the launching tool call's
    * id) -- the main trail leaves those out, like the live stream does. */
@@ -56,54 +55,28 @@ const responseSchema = z.object({
   turns: z.array(activeTurnSchema).optional(),
 });
 
-export type ActiveTurnScope = "chat" | "channel";
-
-function resourceFor(scope: ActiveTurnScope, id: string): string {
-  return scope === "chat"
-    ? `/api/v1/chat/sessions/${id}/active-turn`
-    : `/api/v1/channels/${id}/active-turn`;
+function resourceFor(sessionId: string): string {
+  return `/api/v1/chat/sessions/${sessionId}/active-turn`;
 }
 
 export const activeTurnKeys = {
-  detail: (scope: ActiveTurnScope, id: string) => ["active-turn", scope, id] as const,
+  detail: (sessionId: string) => ["active-turn", "chat", sessionId] as const,
 };
 
-/**
- * @param scopeId  id da sessão de chat ou do canal; `null` desabilita.
+/** The turns running now in one chat session: one independently stoppable
+ * turn per agent, all sharing the same ForgeHub conversation transcript.
+ *
+ * @param scopeId  id da sessão de chat; `null` desabilita.
  * @param isBusy   se este cliente já está transmitindo o turno. Quando true,
  *                 o polling para: quem tem o stream aberto recebe tudo ao
- *                 vivo, e consultar seria gastar requisição para saber o que
- *                 já se sabe. O valor continua sendo buscado uma vez na
- *                 montagem, que é justamente o caso de quem acabou de voltar.
- */
-export function useActiveTurn(
-  scope: ActiveTurnScope,
-  scopeId: string | null,
-  isBusy = false
-) {
-  return useQuery({
-    queryKey: activeTurnKeys.detail(scope, scopeId ?? ""),
-    queryFn: async () =>
-      responseSchema.parse(await apiClient.get<unknown>(resourceFor(scope, scopeId!))).turn,
-    enabled: Boolean(scopeId),
-    // Enquanto há um turno em curso e este cliente não é quem o transmite,
-    // pergunta de novo a cada 3s: é o que faz a tela de quem voltou avançar
-    // sozinha até o turno terminar. Parado, não pergunta.
-    refetchInterval: (query) => (!isBusy && query.state.data ? 3_000 : false),
-    // Voltar para a aba é exatamente quando vale reconferir.
-    refetchOnWindowFocus: true,
-    staleTime: 0,
-  });
-}
-
-/** Multi-agent Conversation variant: one independently stoppable turn per
- * agent, all sharing the same ForgeHub conversation transcript. */
+ *                 vivo. O valor continua sendo buscado uma vez na montagem,
+ *                 que é justamente o caso de quem acabou de voltar. */
 export function useActiveTurns(scopeId: string | null, isBusy = false) {
   return useQuery({
-    queryKey: activeTurnKeys.detail("chat", scopeId ?? ""),
+    queryKey: activeTurnKeys.detail(scopeId ?? ""),
     queryFn: async () => {
       const response = responseSchema.parse(
-        await apiClient.get<unknown>(resourceFor("chat", scopeId!))
+        await apiClient.get<unknown>(resourceFor(scopeId!))
       );
       return response.turns ?? (response.turn ? [response.turn] : []);
     },

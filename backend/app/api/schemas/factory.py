@@ -76,12 +76,10 @@ class ProjectCockpitRow(BaseModel):
     # been executed yet, never None -- there is no "unknown cost" state.
     total_cost: float = 0
 
-    # Count of active ProjectAgentMembership rows for this project, and the
-    # id of its (oldest) ChatChannel if one exists -- surfaced here
-    # (2026-08-05) so the Cockpit shows team/room state instead of it being
-    # invisible outside ProjectAutomationCard/the Workspace's Canais mode.
+    # Count of active ProjectAgentMembership rows for this project, surfaced
+    # here (2026-08-05) so the Cockpit shows team state instead of it being
+    # invisible outside ProjectAutomationCard.
     team_size: int = 0
-    channel_id: uuid.UUID | None = None
 
     # creation | maintenance (2026-08-15) -- see Project.project_type's
     # docstring. Always set (server_default="creation").

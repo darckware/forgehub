@@ -154,7 +154,7 @@ async def get_current_user(
 async def get_current_username(token: str = Depends(oauth2_scheme)) -> str:
     """Just the JWT subject, no `User` row lookup -- unlike get_current_user,
     safe to use as a display-only "who did this" value (e.g.
-    ChatChannel.created_by) in routes that, like almost every other domain
+    a created_by column) in routes that, like almost every other domain
     router in this codebase (see main.py's RequireAuthMiddleware docstring:
     "almost none of the domain routers were wired up with their own auth
     dependency"), don't otherwise gate on a real Users-domain row."""

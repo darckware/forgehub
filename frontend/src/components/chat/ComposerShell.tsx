@@ -3,24 +3,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 /**
- * The rounded-pill message composer shell shared by ChatPane
- * (Workspace/Conversas, and AssistantDrawer) and the channel's own
- * composer (ChannelPane) -- factored out (2026-08-06, Marcelo: "ele iria
- * ser fatorado e adiciona as funcionalidades em um só componente" /
- * "tinha pedido que o chat seja igual ao chat de conversa no Workspace")
- * so the two chats can never visually drift apart again, since they now
- * share the exact same container + textarea markup instead of two
- * hand-copied instances of it.
+ * The rounded-pill message composer shell shared by ChatPane (Workspace,
+ * and AssistantDrawer) and TelegramPane -- factored out (2026-08-06,
+ * Marcelo: "ele iria ser fatorado e adiciona as funcionalidades em um só
+ * componente") so the chats can never visually drift apart, since they
+ * share the exact same container + textarea markup. (Its first other user,
+ * the Workspace's Canais room, was removed on 2026-12-11.)
  *
  * Deliberately only the shell (container, textarea, drag-and-drop
  * chrome), not the full composer behavior set (attach menu, @/#/$/!
  * mention pickers, slash commands, voice recording) -- those stay
- * context-specific: ChatPane's are tied to a single agent's ChatSession
- * (file uploads, artifact mentions, voice conversation), while a channel
- * message is multi-author and already has its own #Name mention
- * convention. Forcing those into one shared component would mean a
- * bloated prop surface standing in for behavior that only ever applies to
- * one caller. Callers slot their own buttons/popups in via `leading`
+ * context-specific to each caller. Callers slot their own buttons/popups in via `leading`
  * (rendered before the textarea, e.g. an attach button + its popups) and
  * `trailing` (after it, e.g. agent pill, mic, voice, send).
  */
@@ -40,11 +33,9 @@ export const ComposerShell = forwardRef<
     onDragOver?: (e: DragEvent<HTMLDivElement>) => void;
     onDragLeave?: (e: DragEvent<HTMLDivElement>) => void;
     onDrop?: (e: DragEvent<HTMLDivElement>) => void;
-    /** ChatPane's textarea auto-grows (min-h-0, overflow-y-auto, capped
-     * via `style.maxHeight`) while the channel's stays a compact
-     * single-line default -- both still share the same rounded shell,
-     * base textarea classes and padding. Appended to (not replacing) the
-     * shared base classes. */
+    /** Per-caller textarea classes (ChatPane's auto-grows: min-h-0,
+     * overflow-y-auto, capped via `style.maxHeight`). Appended to (not
+     * replacing) the shared base classes. */
     textareaClassName?: string;
     textareaStyle?: CSSProperties;
   }

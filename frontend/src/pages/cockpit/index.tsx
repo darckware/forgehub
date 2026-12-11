@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   Gauge,
@@ -243,21 +243,13 @@ function computeProjectPhaseEvolution(
   };
 }
 
-function TeamBadge({ projectId, teamSize }: { projectId: string; teamSize: number }) {
+function TeamBadge({ teamSize }: { teamSize: number }) {
   const { t } = useTranslation("cockpit");
-  const navigate = useNavigate();
   return (
-    <button
-      type="button"
-      className="shrink-0"
-      onClick={() => navigate("/workspace", { state: { openChannel: { projectId } } })}
-      title={t("project.openChannel")}
-    >
-      <Badge variant={teamSize > 0 ? "secondary" : "outline"} className="gap-1 text-[10px]">
-        <Users className="h-3 w-3" />
-        {t("project.agentsCount", { count: teamSize })}
-      </Badge>
-    </button>
+    <Badge variant={teamSize > 0 ? "secondary" : "outline"} className="shrink-0 gap-1 text-[10px]">
+      <Users className="h-3 w-3" />
+      {t("project.agentsCount", { count: teamSize })}
+    </Badge>
   );
 }
 
@@ -311,7 +303,7 @@ function ProjectProgressList({ cockpit }: { cockpit: Cockpit | undefined }) {
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
-                      <TeamBadge projectId={project.project_id} teamSize={project.team_size} />
+                      <TeamBadge teamSize={project.team_size} />
                       <span className="text-xs font-medium tabular-nums text-muted-foreground">
                         {formatCost(project.total_cost, i18n.language)}
                       </span>

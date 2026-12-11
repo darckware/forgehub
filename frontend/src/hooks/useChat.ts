@@ -590,9 +590,8 @@ export function useStreamChatMessage(agentId: string | undefined) {
 
 /** Asks this session's own agent to rewrite a draft per an improvement
  * instruction -- a private utility call, never a real turn (see backend
- * chat.py's stream_improve_prompt docstring). Ported from useChannel.ts's
- * useStreamImprovePrompt, which shipped first for the Channels room
- * (2026-08-06). Resolves to the improved text; the caller decides what to
+ * chat.py's stream_improve_prompt docstring). First built for the Channels
+ * room (2026-08-06, removed 2026-12-11). Resolves to the improved text; the caller decides what to
  * do with it (replace the compose draft, never auto-sent). */
 export function useStreamImprovePrompt(sessionId: string) {
   return async function improvePrompt(

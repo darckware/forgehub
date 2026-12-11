@@ -35,8 +35,8 @@ import type {
  * The Prompt (draft) field's "/" and "#" triggers (2026-08-07, Marcelo:
  * "ao digitar no campo prompt, precisa interagir igual ao campo prompt do
  * chat do channel. quando digitar '/' ou '#' preciso ser as mesmas
- * ações") mirror ChannelRoom's own handleComposerKeyDown/onChange logic
- * verbatim -- ported, not reinvented, since the underlying pickers
+ * ações") were ported from the since-removed Channels room composer
+ * (2026-12-11) -- not reinvented, since the underlying pickers
  * (SlashCommandPicker/AgentMentionPicker, from ChatPane.tsx) are already
  * shared components. Deliberately scoped to the Prompt field only, not
  * Improvement instruction (Marcelo's own wording: "no campo prompt"). */
@@ -95,8 +95,7 @@ export interface ImprovePromptViewModel {
   closeSlash(): void;
   closeAgentMention(): void;
   /** Draft-field onKeyDown -- picker arrow-key/Enter navigation takes
-   * priority over handleFieldKeyDown's Ctrl/Alt+Enter handling, same
-   * priority order ChannelRoom's own handleComposerKeyDown uses. */
+   * priority over handleFieldKeyDown's Ctrl/Alt+Enter handling. */
   handleDraftKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): void;
 }
 
@@ -207,8 +206,7 @@ export function useImprovePromptViewModel(
     }
   }
 
-  // Ported verbatim from ChannelRoom's own composer onChange (see
-  // useChannelRoomViewModel.ts) -- "/" as the very first character opens
+  // Same rule as the chat composer -- "/" as the very first character opens
   // the slash picker, "#" preceded by whitespace/start-of-text opens the
   // agent-mention picker and starts filtering by whatever's typed after it.
   function handleDraftChange(value: string) {

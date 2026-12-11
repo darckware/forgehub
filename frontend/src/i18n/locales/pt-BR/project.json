@@ -160,8 +160,7 @@
       "sizeColumn": "Tamanho",
       "deleteArchiveAria": "Excluir {{name}}",
       "noBackupArchives": "Ainda não há arquivos de backup."
-    },
-    "openChannel": "Abrir canal"
+    }
   },
   "form": {
     "serviceLine": "Linha de serviço",

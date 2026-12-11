@@ -1058,8 +1058,7 @@ async def _run_chat_turn(
                                 if step:
                                     steps_run.append(str(step))
                                 if turn_id is not None:
-                                    # The bridge names it `tool_id` (as channel.py
-                                    # already reads it); reading `id` gave every
+                                    # The bridge names it `tool_id`; reading `id` gave every
                                     # step a random id, so its completion below
                                     # could never find it. parent_id/subagent keep
                                     # a subagent's steps grouped for a reconnect.
@@ -1387,17 +1386,15 @@ async def stream_improve_prompt(
     session_id: uuid.UUID, payload: ImprovePromptRequest, db: AsyncSession = Depends(get_db)
 ) -> StreamingResponse:
     """Asks this session's own agent to rewrite a draft message per an
-    improvement instruction -- ported from channel.py's
-    stream_improve_prompt, which shipped first for the Channels room
-    (2026-08-06, Marcelo: "no ChatPane (Conversations) o icone de melhoria
-    do prompt que foi construido no ChatPane (Canais)"). A channel asks its
-    designated orchestrator; a 1:1 session has no such role, so this asks
-    the session's own agent instead -- there's exactly one agent it could
-    mean. A private utility call, never a real turn: no ChatMessage is
+    improvement instruction -- first built for the Channels room (removed
+    2026-12-11) and ported here on 2026-08-06 (Marcelo: "no ChatPane
+    (Conversations) o icone de melhoria do prompt que foi construido no
+    ChatPane (Canais)"). A 1:1 session asks its own agent -- there's exactly
+    one agent it could mean. A private utility call, never a real turn: no ChatMessage is
     created, nothing is added to the session's transcript, and the call
     always starts a fresh bridge session (hermes_session_id=None) so it
     never interferes with the session's own conversational continuity.
-    Same SSE + ping pattern as channel.py's version (a single
+    SSE + ping pattern (a single
     non-streaming bridge call can take up to ~650s -- see
     _call_bridge_text)."""
     session = await _get_session_or_404(db, session_id)

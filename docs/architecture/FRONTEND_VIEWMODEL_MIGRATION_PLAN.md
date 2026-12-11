@@ -91,7 +91,8 @@ sub-conversion, ticked off independently.
         fallback + TTS + barge-in detection, all via raw browser APIs with no test coverage here.
         Extract last, and verify by hand in the browser (mic + voice conversation), not just
         tsc/build -- this is exactly the kind of subsystem a bad extraction could silently break.
-- [x] `frontend/src/components/channel/ChannelPane.tsx` (1788 lines) — split by concern:
+- [x] ~~`frontend/src/components/channel/ChannelPane.tsx` (1788 lines)~~ — **removed 2026-12-11** with the
+      Workspace Canais feature (Marcelo); history below kept. Split by concern:
   - [x] composer/draft state (mirrors ChatPane's) + send/streaming + per-agent `runningAgents`
         state — done together, 2026-08-07: `frontend/src/hooks/useChannelRoomViewModel.ts` +
         `ChannelRoom` (the transcript+composer half of the file) now purely renders it. Kept as
@@ -253,7 +254,7 @@ by hand.
 | Wave | Items | Done |
 |---|---|---|
 | 0 — Pilot | 1 | 1 |
-| 1 — Chat & Channels | 2 (7 sub-items) | ChannelPane.tsx fully done (3/3 sub-items, 2026-08-07); ChatPane.tsx not started (0/4) |
+| 1 — Chat & Channels | 1 (4 sub-items) | ChannelPane.tsx removed 2026-12-11 (had been fully done); ChatPane.tsx not started (0/4) |
 | 2 — Software Factory | 21 | 0 |
 | 3 — Messages/Inbox | 8 | 0 |
 | 4 — Admin/Ops | 35 | 5 (client-demands, client-emails, client-accounts list/detail — new screens, 2026-10-04; personal ServiceRulesTab, 2026-11-14) |

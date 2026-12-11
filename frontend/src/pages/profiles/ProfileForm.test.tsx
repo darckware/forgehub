@@ -25,14 +25,14 @@ it("keeps existing permissions outside the displayed catalog when saving", async
   render(<ProfileForm onClose={() => undefined} profile={{
     id: "p", name: "Existing", description: null,
     permissions: [{ module: "legacy_module", can_view: true, can_query: true, can_write: true, can_delete: true }],
-    action_permissions: [{ action_key: "channel.manage", allowed: true }],
+    action_permissions: [{ action_key: "legacy.action", allowed: true }],
     created_at: "", updated_at: "",
   }} />);
   fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
   await waitFor(() => expect(updateProfile).toHaveBeenCalledWith(expect.objectContaining({
     body: expect.objectContaining({
       permissions: expect.arrayContaining([expect.objectContaining({ module: "legacy_module", can_delete: true })]),
-      action_permissions: expect.arrayContaining([expect.objectContaining({ action_key: "channel.manage", allowed: true })]),
+      action_permissions: expect.arrayContaining([expect.objectContaining({ action_key: "legacy.action", allowed: true })]),
     }),
   })));
 });

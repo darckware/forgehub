@@ -111,7 +111,7 @@ export function TelegramPane({ agentId, agents, active, onAgentChange }: Telegra
     setAttachedFiles((prev) => prev.filter((_, i) => i !== index));
   }
 
-  // Voice dictation -- same self-contained mechanism ChatPane's/ChannelPane's
+  // Voice dictation -- same self-contained mechanism ChatPane's
   // mic button uses (record -> POST /chat/transcribe -> insert text),
   // agent-agnostic so it's reused as-is (2026-08-15, Marcelo: "igual ao
   // chat/conversation"). The "voice conversation" (live back-and-forth)

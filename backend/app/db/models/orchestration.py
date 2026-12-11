@@ -43,9 +43,9 @@ PROJECT_AGENT_ROLES = (
     # 2026-08-05: added for the channel/agent-function pass -- see
     # docs/architecture/CHANNEL_AGENT_ROLES_AND_ORCHESTRATION.md. This same
     # tuple is now also imported (not duplicated) by db/models/agent.py
-    # (Agent.default_role) and db/models/channel.py (ChatChannelMember.role)
-    # so the ForgeHub-wide "what does this agent do" vocabulary never
-    # drifts into three versions.
+    # (Agent.default_role) so the ForgeHub-wide "what does this agent do"
+    # vocabulary never drifts (db/models/channel.py used it too until the
+    # ChatChannel feature was removed on 2026-12-11).
     "documentation",
     # 2026-08-06: closes a real gap hit while staffing the "Projeto
     # ForgeHub" channel -- Themis (legal/compliance) and Mnemosyne

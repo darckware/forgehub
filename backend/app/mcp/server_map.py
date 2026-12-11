@@ -33,7 +33,6 @@ SERVER_TOOLS: dict[str, frozenset[str]] = {
         "list_my_incubation", "receive_incubation", "drop_incubation",
         "ask_marcelo", "list_my_questions", "record_marcelo_answer", "request_marcelo_approval",
         "propose_improvement", "propose_skill_change",
-        "list_channel_members", "propose_channel_task",
         "list_agents", "get_agent_profile", "list_agent_skills",
         "get_task_context", "set_agent_unavailable",
     }),

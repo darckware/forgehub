@@ -137,9 +137,8 @@ const SEND_GESTURE_DEDUPE_MS = 500;
 // carry user text after it (the older piggyback format), so internal
 // instructions never render in the transcript.
 const HIDDEN_CONTEXT_RE = /^\[\[forgehub:contexto-interno\]\]\n[\s\S]*?\n\[\[\/forgehub:contexto-interno\]\]\s*/;
-/** Exported for ChannelPane.tsx's own live tool-step trail (2026-08-06,
- * Marcelo: "traz o passo a passo de ferramentas em tempo real também") --
- * same shape QueueStepsList/FinishedStepsTrail below already render. */
+/** One live tool step -- the shape QueueStepsList/FinishedStepsTrail below
+ * render. */
 export type ChatQueueStep = {
   id: string;
   name: string;
@@ -360,12 +359,7 @@ type ChatQueueItem = {
   startedAt?: number;
 };
 
-/** Exported for ChannelPane.tsx's own per-agent "working" ticker (2026-08-06,
- * Marcelo: "precisa ver a quantidade de processos em paralelo... com o
- * detalhamento de cada agente ao clicar as execuções em paralelo. O que
- * ficou determinado no chat da conversation") -- same mm:ss formatting,
- * reused rather than re-derived; the ticker component itself isn't reused
- * as-is since the channel's chip markup needs a different wrapper element. */
+/** mm:ss formatting for the "Pensando há" ticker. */
 export function formatThinkingDuration(totalSeconds: number): string {
   const m = Math.floor(totalSeconds / 60);
   const s = totalSeconds % 60;
@@ -786,7 +780,7 @@ function ChatItemMenu({
  * inside the composer bar, right before the mic button. Exported
  * (2026-08-15) so TelegramPane.tsx can reuse the exact same pill for its
  * own agent switcher instead of a plain `<select>`, matching the
- * Conversations/Channels composer layout Marcelo asked for. */
+ * Workspace chat composer layout Marcelo asked for. */
 export function AgentSelectorPill({
   agents,
   selectedAgentId,
@@ -923,10 +917,7 @@ export function AttachMenuButton({
   onPickFile: () => void;
   onInsertTrigger: (char: "/" | "@" | "#" | "$" | "!") => void;
   /** Restricts which trigger rows render -- defaults to all five
-   * (ChatPane's existing behavior, unchanged). ChannelPane passes a
-   * shorter list: "!" (direct bash) has no single owning agent/session in
-   * a multi-agent room, so it's left out rather than shown and silently
-   * doing nothing special (2026-08-06, see ChannelPane.tsx's own usage). */
+   * (ChatPane's behavior). TelegramPane passes an empty list. */
   enabledTriggers?: ("/" | "@" | "#" | "$" | "!")[];
   /** Rows shown only where the composer has them (the agent chat). */
   onInsertSecret?: () => void;
@@ -1174,11 +1165,10 @@ export const SlashCommandPicker = forwardRef<
     promptCommands: PromptCommand[];
     onSelect: (item: SlashCommandItem) => void;
     onClose: () => void;
-    /** ChannelPane opts out of both -- /model, /new etc. forward to (or
-     * act on) a single agent's own Hermes CLI session, which has no
-     * well-defined meaning addressed to a whole multi-agent channel.
-     * Default true/true preserves ChatPane's existing behavior exactly
-     * (2026-08-06, see ChannelPane.tsx's own SlashCommandPicker usage). */
+    /** Callers outside a single agent's Hermes CLI session (TelegramPane,
+     * the Messages compose's ImprovePromptDialog) opt out of both -- /model,
+     * /new etc. act on that session. Default true/true is ChatPane's
+     * behavior. */
     includeLocal?: boolean;
     includeHermes?: boolean;
     /** "up" (default) opens above the field, anchored to its bottom edge --
@@ -1808,7 +1798,6 @@ export function ChatPane({
   emptyStateText,
   primingMessage,
   onAssistantMessage,
-  lockAgent,
 }: {
   tabId: string;
   active: boolean;
@@ -1826,13 +1815,6 @@ export function ChatPane({
    * picking a session should hand the screen back to the conversation. */
   onCloseHistory?: () => void;
   onCloseArtifacts?: () => void;
-  /** Hides the composer's agent-selector pill -- the agent is fixed by the
-   * embedding context (e.g. a channel member's own individual session,
-   * opened by clicking their name) rather than user-switchable
-   * (2026-08-06, Marcelo: "quero introduzir o mesmo chat do agente no
-   * canal... [o seletor] será realizado com o agente selecionado", i.e.
-   * no picker needed -- one chat component, reused, not a second one). */
-  lockAgent?: boolean;
   /** Same cwd used by "New Terminal" tabs -- backs the composer's
    * "!command" prefix so it runs in the same project context. */
   workingDir?: string;
@@ -1925,8 +1907,8 @@ export function ChatPane({
   const [composerPanel, setComposerPanel] = useState<"secret" | "mcp" | null>(null);
   const { data: promptCommands = [] } = usePromptCommands();
   const [isRecording, setIsRecording] = useState(false);
-  // Agent-assisted prompt rewrite (2026-08-06 for Channels, ported here
-  // 2026-08-07, Marcelo: "no ChatPane (Conversations) o icone de melhoria
+  // Agent-assisted prompt rewrite (first built for the since-removed
+  // Channels room, ported here 2026-08-07, Marcelo: "no ChatPane (Conversations) o icone de melhoria
   // do prompt que foi construido no ChatPane (Canais)"). See
   // useStreamImprovePrompt's docstring: private rewrite-only call, never a
   // real turn -- applying the result only replaces the compose draft,
@@ -4323,9 +4305,7 @@ export function ChatPane({
             }
             trailing={
               <>
-                {!lockAgent && (
-                  <AgentSelectorPill agents={chatableAgents} selectedAgentId={agentId} onSelect={onAgentChange} />
-                )}
+                <AgentSelectorPill agents={chatableAgents} selectedAgentId={agentId} onSelect={onAgentChange} />
                 <Button
                   variant="ghost"
                   size="icon"

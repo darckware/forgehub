@@ -107,7 +107,7 @@ O ForgeHub disponibiliza o servidor MCP oficial **`forgehub`** via protocolo JSO
   - `report_governance_blocker`: Sinalização de bloqueios técnicos/negociais para a Governança.
   - `get_product_evolution_history`: Histórico de versões e releases anteriores.
 - **Ferramentas de Comunicação Inter-Agentes**:
-  - `send_agent_message`, `list_agent_messages`, `check_agent_inbox`, `propose_channel_task`, `list_my_incubation`, `receive_incubation`, `list_agent_skills`.
+  - `send_agent_message`, `list_agent_messages`, `check_agent_inbox`, `list_my_incubation`, `receive_incubation`, `list_agent_skills`.
 
 ### Controle de conclusão e retomada
 

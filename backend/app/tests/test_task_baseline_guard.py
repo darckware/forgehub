@@ -28,7 +28,6 @@ from app.core.deps import ActorPrincipal, authorize_action
 from app.core.plan_baseline import BaselineCreationError, create_mission_baseline
 from app.db.base import AsyncSessionLocal
 from app.db.models.artifact import ArtifactVersion, ArtifactVersionStatus
-from app.db.models.channel import ChatChannel, ChatChannelMember, ChatChannelMessage
 from app.db.models.demand import AgentDemand
 from app.db.models.execution import ExecutionLease, ExecutionWave, ExecutionWorkPackage
 from app.db.models.governance import Approval, AuthorityDelegation
@@ -124,10 +123,8 @@ async def _cleanup(world: World) -> None:
              f"(SELECT id FROM company.planning_items WHERE project_id IN ({projects}))")
     async with AsyncSessionLocal() as db:
         for statement in (
-            f"DELETE FROM company.chat_channels WHERE project_id IN ({projects})",
-            # A channel dispatch on a common project files an ad hoc demand
-            # (no origin_id); left in `dispatched` it held the shared test
-            # database's capacity for every later dispatch test.
+            # An ad hoc demand (no origin_id) left in `dispatched` would hold
+            # the shared test database's capacity for every later dispatch test.
             f"DELETE FROM company.agent_demands WHERE project_id IN ({projects})",
             f"DELETE FROM company.execution_leases WHERE work_package_id IN "
             f"(SELECT id FROM company.execution_work_packages WHERE task_id IN ({tasks}))",
@@ -789,45 +786,6 @@ async def test_work_package_dispatch_guarded(world, runner, monkeypatch):
     assert (await _executions(b.id), await _leases(package_b)) == (0, 0)
     # Only the Messages holder ever started; the runner was never called.
     assert bridge.calls == [] and len(runner.runs) == 1
-
-
-async def _channel_message(project_id, agent_id) -> tuple[uuid.UUID, uuid.UUID]:
-    async with AsyncSessionLocal() as db:
-        channel = ChatChannel(name=f"m06b-{uuid.uuid4().hex[:6]}", project_id=project_id,
-                              working_directory_path="/srv/forgehub-test/m06b-channel")
-        db.add(channel)
-        await db.flush()
-        db.add(ChatChannelMember(channel_id=channel.id, agent_id=agent_id, is_human=False))
-        message = ChatChannelMessage(channel_id=channel.id, author_type="human", author_label="Marcelo",
-                                     content="run this ad hoc")
-        db.add(message)
-        await db.commit()
-        return channel.id, message.id
-
-
-@pytest.mark.asyncio
-async def test_channel_dispatch_in_mission_requires_task(world, runner):
-    mission = await _mission(world)
-    executor = await world.common_project()
-    executor_id = uuid.UUID(executor["id"])
-    async with AsyncSessionLocal() as db:
-        db.add(MissionProjectLink(mission_project_id=mission.project_id, executor_project_id=executor_id,
-                                  linked_by="test"))
-        await db.commit()
-    common = await world.common_project()
-    for project_id, refused in ((mission.project_id, True), (executor_id, True), (uuid.UUID(common["id"]), False)):
-        channel_id, message_id = await _channel_message(project_id, mission.executor)
-        async with world.client() as client:
-            response = await client.post(f"/api/v1/channels/{channel_id}/messages/{message_id}:dispatch-task",
-                                         json={"agent_id": str(mission.executor)})
-        if refused:
-            assert response.status_code == 409 and _code(response) == "MISSION_DISPATCH_REQUIRES_TASK", response.text
-            async with AsyncSessionLocal() as db:
-                assert (await db.get(ChatChannelMessage, message_id)).triggered_demand_id is None
-        else:
-            assert response.status_code == 200, response.text
-    # Only the common-project channel started a run.
-    assert len(runner.runs) == 1
 
 
 @pytest.mark.asyncio

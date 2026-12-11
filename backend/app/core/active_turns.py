@@ -1,9 +1,11 @@
-"""The lifecycle of a re-attachable agent turn, shared by chat and channel.
+"""The lifecycle of a re-attachable agent turn of a Workspace chat.
 
-One helper for both surfaces (2026-08-13, Marcelo: "um helper para os dois
-chats conversation e channel"). They stream the same way, fail the same way
-and are reconnected to the same way -- the only real difference is what the
-turn hangs off, which the (scope, scope_id) pair carries.
+Written as one helper for chat and channel (2026-08-13, Marcelo: "um helper
+para os dois chats conversation e channel"); the channel surface (ChatChannel)
+was removed on 2026-12-11, so "chat" is the only scope today. What the turn
+hangs off is still carried by the (scope, scope_id) pair. The optional
+`agent_id` on record_step/record_text is the per-agent split that surface
+needed; chat passes it or not, harmlessly.
 
 Written as plain functions over an AsyncSession rather than a class: every
 caller already has a session and commits on its own schedule, and a stateful

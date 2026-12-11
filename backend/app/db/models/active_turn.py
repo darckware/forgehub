@@ -1,5 +1,4 @@
-"""ActiveTurn: the agent turn currently running for a chat session or a
-channel, owned by the server rather than by whichever browser tab started it.
+"""ActiveTurn: the agent turn currently running for a chat session, owned by the server rather than by whichever browser tab started it.
 
 Why this exists (2026-08-13, Marcelo: "não é melhor eles trabalharem no
 backend e posso fechar e abrir o frontend e ele voltar ao processamento e ao
@@ -19,11 +18,12 @@ session on the host, a stable id, and `attach` to come back to it. This table
 is the `tmux has-session` the chat never had -- the durable answer to "is
 something running here, and what has it done so far?".
 
-Deliberately one table for both surfaces (Marcelo: "um helper para os dois
-chats conversation e channel"). They differ only in what they point at, which
-is why the owner is a polymorphic (scope, scope_id) pair rather than two
-nullable FKs -- the same convention governance.py's Approval/AuditEvent use
-for the same reason.
+Built as one table for two surfaces (Marcelo: "um helper para os dois
+chats conversation e channel"), hence the polymorphic (scope, scope_id) pair
+-- the same convention governance.py's Approval/AuditEvent use. The channel
+surface (ChatChannel, the Workspace's "Canais") was removed on 2026-12-11
+(Marcelo), so "chat" is the only scope left; the pair stays so a future
+surface needs no schema change beyond the CHECK.
 """
 import uuid
 from datetime import datetime
@@ -34,10 +34,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
 
-# Which surface owns the turn. "chat" -> ChatSession.id, "channel" ->
-# ChatChannel.id. No real FK, on purpose: the target table is decided by
-# this column, same convention as governance.py's (entity_type, entity_id).
-ACTIVE_TURN_SCOPES = ("chat", "channel")
+# Which surface owns the turn. "chat" -> ChatSession.id ("channel" left with
+# ChatChannel, 2026-12-11). No real FK, on purpose: the target table is decided
+# by this column, same convention as governance.py's (entity_type, entity_id).
+ACTIVE_TURN_SCOPES = ("chat",)
 
 # running   -> the subprocess is alive and streaming
 # completed -> finished normally; the reply is persisted as a real message
@@ -104,17 +104,13 @@ class ActiveTurn(Base, TimestampMixin):
     # Shape mirrors the frontend's ChatQueueStep so no translation layer is
     # needed on either side.
     #
-    # Every step carries `agent_id`, which is what keeps this table honest
-    # for both surfaces: a chat turn has one agent and the field is
-    # redundant, but a channel turn runs several in parallel (channel.py
-    # gathers every mentioned agent at once, and `#all` broadcasts) and a
-    # flat list without it would blend two agents' work into one trail with
-    # no way to tell them apart.
+    # Every step may carry `agent_id`. A chat turn has one agent, so it is
+    # redundant there; it was needed by the removed channel surface, whose
+    # turns ran several agents in parallel.
     steps: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
-    # Streamed reply text. Single-writer on chat; on a channel each agent
-    # writes its own, so it is keyed by agent there -- see
-    # core/active_turns.py's record_text, which owns that distinction so
-    # callers on both sides stay identical.
+    # Streamed reply text. Single-writer on chat. `live_text_by_agent` is the
+    # per-agent variant core/active_turns.py's record_text writes when given
+    # an agent_id (only the removed channel surface did); kept, unused by chat.
     live_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
     live_text_by_agent: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
@@ -130,7 +126,9 @@ class ActiveTurn(Base, TimestampMixin):
     reattach_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     __table_args__ = (
-        CheckConstraint(f"scope IN {ACTIVE_TURN_SCOPES}", name="ck_active_turns_scope"),
+        CheckConstraint(
+            "scope IN (" + ", ".join(f"'{s}'" for s in ACTIVE_TURN_SCOPES) + ")", name="ck_active_turns_scope",
+        ),
         CheckConstraint(f"status IN {ACTIVE_TURN_STATUSES}", name="ck_active_turns_status"),
         # The lookup every reconnect does: "what is running for this
         # session?". Partial, because only running rows are ever asked for
