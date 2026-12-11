@@ -28,7 +28,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TerminalCliLaunchers } from "@/components/TerminalCliShortcuts";
 import { detectTerminalCli, readTerminalCliFolders, terminalCliLaunchers, terminalCliTabLabel, TERMINAL_TAB_LABEL_MAX, writeTerminalCliFolders, type TerminalCli, type TerminalCliFolders } from "@/lib/terminalCli";
 import { useAuthStore } from "@/store/authStore";
-import { TerminalPane } from "@/components/TerminalPane";
+import { TerminalPane, type TerminalDraftHandle } from "@/components/TerminalPane";
 import { TerminalNotes } from "@/components/TerminalNotes";
 import { ApiError, apiClient } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -645,6 +645,7 @@ export default function WorkspacePage() {
     ? folderSelection?.userId === userId ? folderSelection.folders : readTerminalCliFolders(localStorage, userId)
     : {};
   const [terminalControlsSlot, setTerminalControlsSlot] = useState<HTMLDivElement | null>(null);
+  const activeTerminalDraft = useRef<TerminalDraftHandle | null>(null);
   const { data: terminalMetadata, isSuccess: metadataLoaded } = useTerminalMetadata();
   const updateTerminalMetadata = useUpdateTerminalMetadata();
   const [notesOpen, setNotesOpen] = useState(false);
@@ -789,6 +790,27 @@ export default function WorkspacePage() {
   const activeLocalDirectory = directoryTab?.kind === "terminal" && !directoryTab.server ? directoryTab.cwd
     : directoryTab?.kind === "explorer" && !directoryTab.server ? directoryTab.path : undefined;
   const cliFallbackFolder = activeLocalDirectory ?? workingDir ?? "/root/project/forgehub";
+
+  function cliForTerminal(tab: WorkspaceTab & { kind: "terminal" }) {
+    return tab.cli ?? detectTerminalCli(tab.command, terminalMetadata?.[tab.id]?.label ?? tab.label);
+  }
+
+  const activeCli = directoryTab?.kind === "terminal" ? cliForTerminal(directoryTab) : undefined;
+
+  function openCatalogTerminal(cli: TerminalCli) {
+    const directory = cliFolders[cli] ?? cliFallbackFolder;
+    const matchingTabs = tabs.filter(
+      (tab): tab is WorkspaceTab & { kind: "terminal" } => tab.kind === "terminal" && cliForTerminal(tab) === cli,
+    );
+    const existing = matchingTabs.find((tab) => !tab.server && tab.cwd === directory) ?? matchingTabs[0];
+    if (existing) setActiveTabId(existing.id);
+    else openCliTerminal(cli);
+  }
+
+  function insertCatalogDraft(cli: TerminalCli, text: string) {
+    const target = activeTerminalDraft.current;
+    return activeCli === cli && target?.sessionId === activeTabId ? target.insert(text) : false;
+  }
 
   function changeCliFolder(cli: TerminalCli, path?: string) {
     if (!userId) return;
@@ -1376,7 +1398,15 @@ export default function WorkspacePage() {
           {tabs.find((tab) => tab.id === activeTabId)?.kind === "terminal" && <Button variant={notesOpen ? "secondary" : "outline"} size="icon" className="h-8 w-8 shrink-0" title={t("terminalNotes.title")} aria-label={t("terminalNotes.title")} aria-pressed={notesOpen} onClick={() => setNotesOpen((open) => !open)}><NotebookPen className="h-4 w-4" /></Button>}
           {/* The active terminal portals its controls menu in here
               (TerminalPane's `controlsSlot`), right of SSH. */}
-          {isAdmin && <TerminalCliLaunchers onLaunch={openCliTerminal} folders={cliFolders} fallbackFolder={cliFallbackFolder} onFolderChange={changeCliFolder} />}
+          {isAdmin && <TerminalCliLaunchers
+            onLaunch={openCliTerminal}
+            folders={cliFolders}
+            fallbackFolder={cliFallbackFolder}
+            onFolderChange={changeCliFolder}
+            activeCli={activeCli}
+            onOpenCatalogTerminal={openCatalogTerminal}
+            onInsert={insertCatalogDraft}
+          />}
           <div ref={setTerminalControlsSlot} className="contents" />
         </div>
 
@@ -1475,8 +1505,7 @@ export default function WorkspacePage() {
                 <TerminalPane
                   sessionId={tab.id}
                   command={tab.cli ? terminalCliLaunchers[tab.cli].command : tab.command}
-                  cli={tab.cli ?? detectTerminalCli(tab.command, terminalMetadata?.[tab.id]?.label ?? tab.label)}
-                  showCliCommands={isAdmin}
+                  draftHandle={tab.id === activeTabId ? activeTerminalDraft : undefined}
                   cwd={tab.cwd}
                   serverId={tab.server?.id}
                   active={tab.id === activeTabId}

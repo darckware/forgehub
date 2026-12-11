@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Dispatch, type Ref, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Terminal } from "@xterm/xterm";
@@ -6,8 +6,6 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { ArrowDownToLine, ImagePlus, Loader2, SendHorizontal, X } from "lucide-react";
 import "@xterm/xterm/css/xterm.css";
-import { TerminalCliShortcuts } from "@/components/TerminalCliShortcuts";
-import type { TerminalCli } from "@/lib/terminalCli";
 import { TerminalToolbar } from "@/components/TerminalToolbar";
 import { JumpToBottomButton } from "@/components/JumpToBottomButton";
 import { ApiError, apiClient, getToken } from "@/lib/api";
@@ -43,6 +41,11 @@ function getStoredFontSize(): number {
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || window.location.origin;
 const WS_BASE = API_BASE.replace(/^http/, "ws");
 
+export interface TerminalDraftHandle {
+  sessionId: string;
+  insert: (text: string) => boolean;
+}
+
 interface TerminalPaneProps {
   /** Stable id for this tab (the tmux session name on the host) -- reusing
    * the same id across reconnects (e.g. after navigating away and back) is
@@ -53,8 +56,7 @@ interface TerminalPaneProps {
    * undefined for a plain bash session. Only applied when the host-bridge
    * creates the session for the first time -- ignored on reattach. */
   command?: string;
-  cli?: TerminalCli;
-  showCliCommands?: boolean;
+  draftHandle?: Ref<TerminalDraftHandle>;
   /** Host directory to `cd` into before the launcher (or the bare shell)
    * starts -- see WorkingDirPicker. */
   cwd?: string;
@@ -295,7 +297,7 @@ function TerminalTouchInput({
   );
 }
 
-export function TerminalPane({ sessionId, command, cli, showCliCommands, cwd, active, serverId, controlsSlot }: TerminalPaneProps) {
+export function TerminalPane({ sessionId, command, draftHandle, cwd, active, serverId, controlsSlot }: TerminalPaneProps) {
   const { t } = useTranslation("workspace");
   const containerRef = useRef<HTMLDivElement>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -379,7 +381,6 @@ export function TerminalPane({ sessionId, command, cli, showCliCommands, cwd, ac
   };
   const [touchDraft, setTouchDraft] = useState("");
   const [cliDraftOpen, setCliDraftOpen] = useState(false);
-  const [selectedCli, setSelectedCli] = useState<TerminalCli>();
   const cliDraftRef = useRef<HTMLInputElement>(null);
   const [connected, setConnected] = useState(false);
 
@@ -394,6 +395,8 @@ export function TerminalPane({ sessionId, command, cli, showCliCommands, cwd, ac
     }
     return true;
   }
+
+  useImperativeHandle(draftHandle, () => ({ sessionId, insert: insertCliText }));
 
   const touchInputRef = useRef(touchInput);
   touchInputRef.current = touchInput;
@@ -946,7 +949,6 @@ export function TerminalPane({ sessionId, command, cli, showCliCommands, cwd, ac
       {active &&
         controlsSlot &&
         createPortal(
-          <>
           <TerminalToolbar
             copied={copied}
             onCopy={() => void handleCopy()}
@@ -964,15 +966,7 @@ export function TerminalPane({ sessionId, command, cli, showCliCommands, cwd, ac
               }
               setTouchInput((v) => !v);
             }}
-          />
-          {showCliCommands && <TerminalCliShortcuts
-            cli={selectedCli ?? cli}
-            onSelectCli={setSelectedCli}
-            cwd={cwd}
-            connected={connected}
-            onInsert={insertCliText}
-          />}
-          </>,
+          />,
           controlsSlot,
         )}
 
