@@ -1,0 +1,90 @@
+import { useSyncExternalStore } from "react";
+
+interface NativeInstallPrompt extends Event {
+  prompt(): Promise<unknown>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+const standalone = window.matchMedia("(display-mode: standalone)");
+const touchDevice = window.matchMedia("(pointer: coarse)");
+const appleNavigator = navigator as Navigator & { standalone?: boolean };
+
+export const isAppleMobile = /iPad|iPhone|iPod/i.test(navigator.userAgent)
+  || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+function isInstallDevice() {
+  return window.isSecureContext && (isAppleMobile || /Android|Mobile/i.test(navigator.userAgent) || touchDevice.matches);
+}
+
+type InstallState = {
+  available: boolean;
+  installing: boolean;
+};
+
+let installed = false;
+let installing = false;
+let deferredPrompt: NativeInstallPrompt | null = null;
+const listeners = new Set<() => void>();
+
+function readState(): InstallState {
+  return {
+    available: isInstallDevice() && !installed && !standalone.matches && !appleNavigator.standalone,
+    installing,
+  };
+}
+
+let state = readState();
+
+function refresh() {
+  const next = readState();
+  if (next.available === state.available && next.installing === state.installing) return;
+  state = next;
+  for (const listener of listeners) listener();
+}
+
+// Register once when the app loads. The browser may offer installation before
+// the user opens the sidebar, and the same prompt can only be used once.
+window.addEventListener("beforeinstallprompt", (event) => {
+  if (!state.available || installing) return;
+  const candidate = event as NativeInstallPrompt;
+  if (typeof candidate.prompt !== "function") return;
+  event.preventDefault();
+  deferredPrompt = candidate;
+});
+window.addEventListener("appinstalled", () => {
+  installed = true;
+  deferredPrompt = null;
+  refresh();
+});
+standalone.addEventListener("change", refresh);
+touchDevice.addEventListener("change", refresh);
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+
+export function usePwaInstall() {
+  return useSyncExternalStore(subscribe, () => state);
+}
+
+/** Returns false when the browser needs the manual installation instructions. */
+export async function promptPwaInstallation(): Promise<boolean> {
+  const prompt = deferredPrompt;
+  if (installing) return true;
+  if (!prompt || !state.available) return false;
+  deferredPrompt = null;
+  installing = true;
+  refresh();
+  try {
+    await prompt.prompt();
+    const { outcome } = await prompt.userChoice;
+    if (outcome === "accepted") installed = true;
+    return true;
+  } catch {
+    return false;
+  } finally {
+    installing = false;
+    refresh();
+  }
+}

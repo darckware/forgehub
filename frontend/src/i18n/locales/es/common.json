@@ -1,4 +1,13 @@
 {
+  "pwa": {
+    "install": "Instalar ForgeHub",
+    "close": "Cerrar instrucciones",
+    "appleOpen": "Abre ForgeHub en Safari.",
+    "appleShare": "Toca Compartir y elige Añadir a pantalla de inicio.",
+    "appleAdd": "Activa Abrir como app web si aparece y toca Añadir.",
+    "androidMenu": "Abre el menú ⋮ del navegador.",
+    "androidAdd": "Elige Instalar aplicación o Añadir a pantalla de inicio y confirma."
+  },
   "cancel": "Cancelar",
   "accessDenied": {
     "title": "Acceso denegado",

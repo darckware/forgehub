@@ -17,6 +17,7 @@ import { CommandPalette } from "@/components/layout/CommandPalette";
 import { NAV_SECTIONS, isNavEntryVisible, type NavGroupEntry, type NavLinkEntry } from "@/components/layout/navSections";
 import { Logo, LogoMark } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
+import { PwaInstallButton } from "@/components/PwaInstallButton";
 import { useAuthStore } from "@/store/authStore";
 import { usePermission } from "@/hooks/usePermission";
 import { computeInboxTotalCount, useDemands } from "@/hooks/useDemands";
@@ -330,6 +331,7 @@ export function Sidebar() {
               </>
             )}
           </button>
+          <PwaInstallButton compact={effectiveCollapsed} className="w-full" />
           {NAV_SECTIONS.map((section) => {
             // Icon-rail mode ignores section collapse -- there's no label to
             // click there, so items always render as bare icons.

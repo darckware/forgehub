@@ -17,6 +17,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PwaInstallButton } from "@/components/PwaInstallButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { OtpInput, OTP_LENGTH } from "@/components/ui/otp-input";
@@ -535,6 +536,7 @@ export default function LoginPage() {
               )}
             </div>
 
+            <PwaInstallButton className="mt-4 w-full" />
             <p className="mt-6 text-center text-xs text-muted-foreground/70">
               {t("auth.restrictedAccess")}
             </p>
