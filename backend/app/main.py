@@ -961,17 +961,23 @@ async def _demand_retention_poll_loop() -> None:
     dispatch/host-bridge machinery, since it only ever touches our own
     database.
     """
-    from app.api.routes.demand import run_demand_retention_sweep
+    from app.api.routes.demand import run_demand_retention_sweep, run_failed_idle_sweep
+    from app.api.routes.moodle_approval import run_moodle_expiry_sweep
     from app.core.instructor_group import purge_conversations
     from app.core.user_session import purge_old_sessions
     from app.db.base import AsyncSessionLocal
 
     while True:
         try:
-            async with AsyncSessionLocal() as db:
-                await run_demand_retention_sweep(db)
-                await purge_old_sessions(db)
-                await purge_conversations(db)
+            # One session and one try per step: a failing sweep must not skip the
+            # purges of personal data that follow it.
+            for step in (run_demand_retention_sweep, run_moodle_expiry_sweep, run_failed_idle_sweep,
+                         purge_old_sessions, purge_conversations):
+                try:
+                    async with AsyncSessionLocal() as db:
+                        await step(db)
+                except Exception:
+                    logger.exception("Retention step %s failed", step.__name__)
         except Exception:
             logger.exception("Demand retention sweep failed")
         await asyncio.sleep(DEMAND_RETENTION_POLL_INTERVAL_SECONDS)

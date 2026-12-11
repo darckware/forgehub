@@ -17,9 +17,11 @@ import pytest_asyncio
 from sqlalchemy import delete, select
 
 from app.api.routes.demand import run_incubation_maturation_pass
+from app.core.config import settings
 from app.db.base import AsyncSessionLocal
 from app.db.models.agent import Agent
 from app.db.models.demand import AgentDemand
+from app.db.models.governance import AuditEvent
 from app.db.models.notification import Notification
 
 
@@ -47,6 +49,10 @@ async def owner():
             await session.execute(
                 delete(Notification).where(Notification.event_key == f"incubation-due:{demand_id}")
             )
+        tasks = (await session.execute(select(AgentDemand.id).where(
+            AgentDemand.target_agent_id == agent_id, AgentDemand.origin_type == "task"))).scalars().all()
+        await session.execute(delete(AuditEvent).where(AuditEvent.entity_id.in_([*rows, *tasks])))
+        await session.execute(delete(AgentDemand).where(AgentDemand.id.in_(tasks)))
         await session.execute(delete(AgentDemand).where(AgentDemand.incubation_owner_id == agent_id))
         await session.execute(delete(Agent).where(Agent.id == agent_id))
         await session.commit()
@@ -138,3 +144,44 @@ async def test_an_already_decided_thought_is_never_reopened(owner):
     async with AsyncSessionLocal() as session:
         demand = await session.get(AgentDemand, demand_id)
         assert demand.incubation_state == "dropped"
+
+
+async def _decision_tasks(owner_id):
+    async with AsyncSessionLocal() as session:
+        return (await session.execute(select(AgentDemand).where(
+            AgentDemand.target_agent_id == owner_id, AgentDemand.origin_type == "task"))).scalars().all()
+
+
+async def test_matured_thought_sends_one_decision_task_to_its_owner(owner):
+    """2026-12-11: no agent pulls the queue by cron, so the decision also goes as a Task."""
+    demand_id = await _incubate(owner, matures_in=timedelta(minutes=-1))
+    async with AsyncSessionLocal() as session:
+        await run_incubation_maturation_pass(session)
+        number = (await session.get(AgentDemand, demand_id)).number
+
+    [task] = await _decision_tasks(owner)
+    assert task.from_agent_id == owner and task.target_agent_id == owner and task.fixed_agent
+    assert task.scheduled_at is not None and task.dispatch_status is None
+    assert f"receive_incubation(number={number})" in task.body
+    assert f"drop_incubation(number={number}" in task.body
+    assert task.working_path == settings.AGENT_RUNTIME_PATHS["claude"]
+
+    # The daily reminder never stacks a second run for the same thought.
+    async with AsyncSessionLocal() as session:
+        row = await session.get(AgentDemand, demand_id)
+        row.decision_reminded_at = datetime.now(timezone.utc) - timedelta(days=2)
+        await session.commit()
+        await run_incubation_maturation_pass(session)
+    assert len(await _decision_tasks(owner)) == 1
+
+
+async def test_owner_that_cannot_run_keeps_only_the_pull_queue(owner):
+    async with AsyncSessionLocal() as session:
+        agent = await session.get(Agent, owner)
+        agent.runtime_type = None
+        await session.commit()
+    demand_id = await _incubate(owner, matures_in=timedelta(minutes=-1))
+    async with AsyncSessionLocal() as session:
+        await run_incubation_maturation_pass(session)
+        assert (await session.get(AgentDemand, demand_id)).incubation_state == "decision_pending"
+    assert await _decision_tasks(owner) == []

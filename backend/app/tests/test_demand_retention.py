@@ -13,10 +13,12 @@ from datetime import datetime, timedelta, timezone
 import pytest_asyncio
 from sqlalchemy import delete, select, update
 
-from app.api.routes.demand import run_demand_retention_sweep
+from app.api.routes.demand import run_demand_retention_sweep, run_failed_idle_sweep
 from app.db.base import AsyncSessionLocal
 from app.db.models.agent import Agent
-from app.db.models.demand import DEMAND_RETENTION_DAYS, AgentDemand
+from app.db.models.demand import DEMAND_RETENTION_DAYS, FAILED_IDLE_ARCHIVE_DAYS, FAILED_IDLE_REMIND_DAYS, AgentDemand
+from app.db.models.governance import AuditEvent
+from app.db.models.notification import Notification
 
 
 @pytest_asyncio.fixture
@@ -34,6 +36,9 @@ async def agent():
     yield agent_id
 
     async with AsyncSessionLocal() as session:
+        ids = (await session.execute(select(AgentDemand.id).where(AgentDemand.target_agent_id == agent_id))).scalars().all()
+        await session.execute(delete(AuditEvent).where(AuditEvent.entity_id.in_(ids)))
+        await session.execute(delete(AgentDemand).where(AgentDemand.failure_check_source_id.in_(ids)))
         await session.execute(delete(AgentDemand).where(AgentDemand.target_agent_id == agent_id))
         await session.execute(delete(Agent).where(Agent.id == agent_id))
         await session.commit()
@@ -108,3 +113,46 @@ async def test_never_touches_active_mail_no_matter_how_old(agent):
             await session.execute(select(AgentDemand.status).where(AgentDemand.id == stale_running))
         ).scalar_one()
     assert status != "archived"
+
+
+async def test_idle_failure_is_reminded_then_archived_with_reason(agent):
+    """2026-12-11: a failure nobody touches leaves Execução (digest at 3 d, archive at 14 d)."""
+    old = await _demand(agent, dispatch_status="failed", age_days=FAILED_IDLE_ARCHIVE_DAYS + 1)
+    idle = await _demand(agent, dispatch_status="failed", age_days=FAILED_IDLE_REMIND_DAYS + 1)
+    fresh = await _demand(agent, dispatch_status="failed", age_days=1)
+    today = f"failed-idle-digest:{datetime.now(timezone.utc).date().isoformat()}"
+    async with AsyncSessionLocal() as session:
+        await session.execute(delete(Notification).where(Notification.event_key == today))
+        await session.commit()
+
+    async with AsyncSessionLocal() as db:
+        archived, reminded = await run_failed_idle_sweep(db)
+    assert archived >= 1 and reminded >= 1
+
+    async with AsyncSessionLocal() as session:
+        status = dict((await session.execute(select(AgentDemand.id, AgentDemand.status)
+            .where(AgentDemand.id.in_([old, idle, fresh])))).all())
+        notice = await session.scalar(select(Notification).where(Notification.event_key == today))
+        audit = (await session.scalars(select(AuditEvent).where(AuditEvent.entity_id == old))).all()
+    assert status[old] == "archived" and status[idle] != "archived" and status[fresh] != "archived"
+    assert notice is not None
+    assert any((e.payload or {}).get("source") == "failure_retention" for e in audit)
+
+    # Once a day only.
+    async with AsyncSessionLocal() as db:
+        assert (await run_failed_idle_sweep(db))[1] == 0
+    async with AsyncSessionLocal() as session:
+        await session.execute(delete(Notification).where(Notification.event_key == today))
+        await session.commit()
+
+
+async def test_failure_with_an_open_check_is_left_alone(agent):
+    source = await _demand(agent, dispatch_status="failed", age_days=FAILED_IDLE_ARCHIVE_DAYS + 5)
+    async with AsyncSessionLocal() as session:
+        session.add(AgentDemand(from_agent="tester", from_agent_id=agent, target_agent_id=agent,
+            subject="checagem", body="b", origin_type="task", failure_check_source_id=source))
+        await session.commit()
+    async with AsyncSessionLocal() as db:
+        await run_failed_idle_sweep(db)
+    async with AsyncSessionLocal() as session:
+        assert (await session.get(AgentDemand, source)).status != "archived"

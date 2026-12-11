@@ -77,6 +77,33 @@ def _agent(principal: ActorPrincipal):
     return principal.principal_id
 
 
+async def run_moodle_expiry_sweep(db: AsyncSession) -> int:
+    """Archives Moodle approval requests that expired with no decision (2026-12-11).
+
+    A proposal lives 24 h. Once it expires undecided, /authorize and /claim refuse it
+    for good, so no Moodle write can happen from it (MSG-065). Before this sweep the
+    message stayed in Entrada labeled "Precisa de correção" until someone archived it
+    by hand: twelve of the Maia's requests piled up between 2026-12-08 and 2026-12-09.
+    Only `pending` (never approved), never dispatched and never reserved: an approved
+    or claimed one keeps its own flow. The link keeps `pending`, so the history shows
+    that nobody decided it; the Messages archive records the reason."""
+    from app.core.demand_workflow import archive_with_reason
+    now = datetime.now(timezone.utc)
+    rows = (await db.execute(select(MoodleApproval, AgentDemand).join(AgentDemand, MoodleApproval.message_id == AgentDemand.id)
+        .where(MoodleApproval.state == "pending", MoodleApproval.claimed_at.is_(None), MoodleApproval.expires_at <= now,
+               AgentDemand.status != "archived", AgentDemand.dispatch_status.is_(None), AgentDemand.agent_run_id.is_(None),
+               AgentDemand.approval_status.is_distinct_from("approved"), AgentDemand.scheduled_at.is_(None))
+        .with_for_update(of=(MoodleApproval, AgentDemand), skip_locked=True))).all()
+    for link, demand in rows:
+        archive_with_reason(db, demand, actor="system:moodle-expiry", source="moodle_expiry",
+            reason="Solicitação Moodle expirou sem decisão; nada foi executado. Peça uma nova proposta se ainda for necessária.",
+            extra={"request_id": str(link.request_id), "expired_at": link.expires_at.isoformat()})
+    if rows:
+        await db.commit()
+        logger.info("Moodle expiry: archived %d undecided approval request(s)", len(rows))
+    return len(rows)
+
+
 @router.post("/register", status_code=201)
 async def register(payload: RegisterIn, principal: ActorPrincipal = Depends(get_actor_principal), db: AsyncSession = Depends(get_db)):
     _config()
