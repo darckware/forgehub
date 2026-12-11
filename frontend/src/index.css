@@ -26,6 +26,16 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Browser autofill paints its own background. Cover it while preserving the focus ring. */
+input.login-input:is(:autofill, :-webkit-autofill) {
+  -webkit-text-fill-color: hsl(var(--foreground));
+  caret-color: hsl(var(--foreground));
+  box-shadow:
+    var(--tw-ring-offset-shadow, 0 0 #0000),
+    var(--tw-ring-shadow, 0 0 #0000),
+    inset 0 0 0 1000px hsl(var(--background));
+}
+
 @layer base {
   /* Native <select> popups don't inherit our CSS custom properties (the
      browser renders the option list itself), so a select styled with

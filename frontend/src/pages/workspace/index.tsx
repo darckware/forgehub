@@ -1249,20 +1249,10 @@ export default function WorkspacePage() {
       ) : (
       <>
       <div className="flex shrink-0 flex-col border-b border-border">
-        {/* Toolbar: static actions, then SSH and the terminal's controls.
-            Wraps below md -- kept on one line, a phone clipped everything
-            past the SSH menu. Not
-            overflow-x-auto: that would also clip the dropdowns hanging off
-            these buttons. Those dropdowns (SSH, terminal controls, tabs,
-            sessions) are `max-md:fixed max-md:inset-x-2` on a phone: anchored
-            to a button that wrapped near either edge, a fixed-width menu ran
-            off the screen (2026-09-27). Their `top` comes from
-            usePhoneMenuStyle -- a fixed `top-full` is the viewport's bottom.
-            max-md: this is the page's first row since the Conversas/Canais
-            bar left (2026-12-11), so it makes room for the Sidebar's floating
-            mobile menu trigger (fixed, 36px at top/left 12px): pl-14 clears
-            it, py-3 lines the buttons up with it. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-1.5 xl:flex-nowrap max-md:py-3 max-md:pl-14">
+        {/* Wrap within the workspace width when a sidebar or drawer takes
+            space. Keep the overflow visible for the anchored dropdowns.
+            The mobile padding clears the floating sidebar trigger. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-1.5 max-md:py-3 max-md:pl-14">
           <Button
             type="button"
             variant="outline"

@@ -466,7 +466,7 @@ export default function LoginPage() {
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
                         placeholder={t("auth.enterUsername")}
-                        className="pl-9"
+                        className="login-input pl-9"
                       />
                     </div>
                   </div>
@@ -480,7 +480,7 @@ export default function LoginPage() {
                         autoComplete="current-password"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        className="pl-9 pr-9"
+                        className="login-input pl-9 pr-9"
                       />
                       <button
                         type="button"

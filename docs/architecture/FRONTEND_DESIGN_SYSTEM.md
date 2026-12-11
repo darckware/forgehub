@@ -1,6 +1,6 @@
 # Design system do ForgeHub
 
-A identidade visual usa o conceito 04 do kit de marketing ForgeHub. As versões do logotipo para fundo claro e escuro ficam em `frontend/public/brand/`. O símbolo também é usado no favicon, e os ícones de aplicativo fornecidos pelo kit são usados na PWA. As fontes Inter, Space Grotesk e JetBrains Mono são servidas pelo próprio frontend, com as respectivas licenças OFL.
+A identidade visual usa o conceito 04 do kit `docs/ForgeHub_Kit_Marketing_v2.0.zip`, com o símbolo corrigido na revisão 2.0. As versões do logotipo com a assinatura “AI SOFTWARE ORCHESTRATION” para fundo claro e escuro ficam em `frontend/public/brand/`. O símbolo também é usado no favicon, e os ícones de aplicativo fornecidos pelo kit são usados na PWA. As fontes Inter, Space Grotesk e JetBrains Mono são servidas pelo próprio frontend, com as respectivas licenças OFL.
 
 ## Padrão de busca na barra lateral das aplicações
 
