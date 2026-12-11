@@ -14,7 +14,7 @@ export function PwaInstallButton({ className, compact = false }: { className?: s
 
   async function install() {
     if (await promptPwaInstallation()) return;
-    if (guide.current && !guide.current.open) guide.current.showModal();
+    if (isAppleMobile && guide.current && !guide.current.open) guide.current.showModal();
   }
 
   return (

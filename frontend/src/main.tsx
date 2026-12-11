@@ -8,6 +8,17 @@ import { ThemeProvider } from "@/lib/theme";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import "@/index.css";
 
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  const registerServiceWorker = () => {
+    void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+  };
+  if (document.readyState === "complete") {
+    registerServiceWorker();
+  } else {
+    window.addEventListener("load", registerServiceWorker, { once: true });
+  }
+}
+
 const queryClient = new QueryClient({
   // MSG-052: a response that no longer fits a schema usually means this tab
   // predates a deploy -- check now instead of waiting for the next poll.

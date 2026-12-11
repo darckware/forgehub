@@ -28,7 +28,11 @@ const listeners = new Set<() => void>();
 
 function readState(): InstallState {
   return {
-    available: isInstallDevice() && !installed && !standalone.matches && !appleNavigator.standalone,
+    available: isInstallDevice()
+      && !installed
+      && !standalone.matches
+      && !appleNavigator.standalone
+      && (isAppleMobile || deferredPrompt !== null),
     installing,
   };
 }
@@ -45,11 +49,12 @@ function refresh() {
 // Register once when the app loads. The browser may offer installation before
 // the user opens the sidebar, and the same prompt can only be used once.
 window.addEventListener("beforeinstallprompt", (event) => {
-  if (!state.available || installing) return;
+  if (!isInstallDevice() || installed || standalone.matches || installing) return;
   const candidate = event as NativeInstallPrompt;
   if (typeof candidate.prompt !== "function") return;
   event.preventDefault();
   deferredPrompt = candidate;
+  refresh();
 });
 window.addEventListener("appinstalled", () => {
   installed = true;
@@ -68,7 +73,7 @@ export function usePwaInstall() {
   return useSyncExternalStore(subscribe, () => state);
 }
 
-/** Returns false when the browser needs the manual installation instructions. */
+/** Returns false when there is no native browser prompt available. */
 export async function promptPwaInstallation(): Promise<boolean> {
   const prompt = deferredPrompt;
   if (installing) return true;
