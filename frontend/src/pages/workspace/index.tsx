@@ -20,7 +20,6 @@ import {
   SquareTerminal,
   Trash2,
   Unplug,
-  Users,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -45,9 +44,8 @@ import { chatKeys, chatSessionsHostStatusKey, useChatSessionsHostStatus } from "
 import { useClickOutside } from "@/hooks/useClickOutside";
 import { usePhoneMenuStyle } from "@/hooks/usePhoneMenuStyle";
 import { ChatPane, clearChatTabStaging } from "@/components/chat/ChatPane";
-import { ChannelPane } from "@/components/channel/ChannelPane";
 import { TelegramPane } from "@/components/TelegramPane";
-import { useAgents, useChattableAgents } from "@/hooks/useAgent";
+import { useChattableAgents } from "@/hooks/useAgent";
 import { WebAppPane } from "@/components/WebAppPane";
 import { FileExplorerPane } from "@/components/explorer/FileExplorerPane";
 import type { QuickAccessItem } from "@/components/explorer/ExplorerTree";
@@ -64,7 +62,6 @@ import {
   type TabServer,
   type WebAppTarget,
   type WorkspaceTab,
-  type WorkspaceViewMode,
 } from "./workspaceState";
 
 // Tabs/active-tab are persisted (not just in-memory state) so that
@@ -73,12 +70,11 @@ import {
 // tmux session name, re-attaching to the still-running session instead of
 // losing it. See TerminalPane.tsx and host-bridge/app.py's terminal_ws.
 const DEFAULT_APP_URL = "http://localhost:5174";
-// Top-level Workspace mode: "conversas" is the existing tab system below,
-// completely unchanged; "canais" renders the new multi-agent ChatChannel
-// room instead. Deliberately NOT another WorkspaceTab kind -- ChatChannel
-// has its own participants/sidebar model (N agents + the human, shared
-// context), not a single agentId per tab, so folding it into the existing
-// tab persistence/reorder machinery would force an awkward shape onto both.
+// The Workspace is the conversations/tabs view and nothing else: the
+// "Conversas | Canais" top bar and the multi-agent ChatChannel room were
+// removed on 2026-12-11 (Marcelo: "remover Canais ... Com isso remove a aba
+// Conversas", "ficando ele como tela principal"). Agent-to-agent talk goes
+// through Messages.
 
 function WorkspaceTabItem({
   tab,
@@ -649,7 +645,6 @@ export default function WorkspacePage() {
   const { data: terminalMetadata, isSuccess: metadataLoaded } = useTerminalMetadata();
   const updateTerminalMetadata = useUpdateTerminalMetadata();
   const [notesOpen, setNotesOpen] = useState(false);
-  const { data: allAgents } = useAgents();
   const { data: products = [] } = useProducts();
   const { data: projects = [] } = useProjects();
   const { data: chatableAgentsData } = useChattableAgents();
@@ -658,11 +653,6 @@ export default function WorkspacePage() {
   const restoredStateRef = useRef<ReturnType<typeof restoreWorkspaceState> | null>(null);
   if (!restoredStateRef.current) restoredStateRef.current = restoreWorkspaceState(localStorage);
   const restoredState = restoredStateRef.current;
-
-  const [viewMode, setViewMode] = useState<WorkspaceViewMode>(restoredState.viewMode);
-  useEffect(() => {
-    localStorage.setItem(WORKSPACE_STORAGE_KEYS.viewMode, viewMode);
-  }, [viewMode]);
 
   const [tabs, setTabs] = useState<WorkspaceTab[]>(restoredState.tabs);
   const [activeTabId, setActiveTabId] = useState<string>(restoredState.activeTabId);
@@ -726,6 +716,7 @@ export default function WorkspacePage() {
 
   useEffect(() => {
     localStorage.removeItem(WORKSPACE_STORAGE_KEYS.workingDir);
+    localStorage.removeItem(WORKSPACE_STORAGE_KEYS.legacyViewMode);
   }, []);
 
 
@@ -1011,44 +1002,24 @@ export default function WorkspacePage() {
       ?.openChatSession;
     if (!openChatSession || openChatSessionHandledRef.current) return;
     openChatSessionHandledRef.current = true;
-    setViewMode("conversas");
     openChatSessionTab(openChatSession.agentId, openChatSession.sessionId);
     navigate(location.pathname, { replace: true, state: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state]);
 
-  // Same handoff pattern as openSsh/openTerminal above -- "open this
-  // project's channel" from the Project detail page's "Equipe & Canal"
-  // section (ProjectAutomationCard). Switches to Canais mode and hands
-  // ChannelPane the project so it can preselect (or offer to create) that
-  // project's channel instead of landing on an unrelated one.
-  const openChannelHandledRef = useRef(false);
-  const [channelDefaultProjectId, setChannelDefaultProjectId] = useState<string | undefined>(undefined);
+  // Old links to the removed Canais view (router state `openChannel`, or
+  // `?view=channels` from the former "Grupo de Trabalho" entry) just open the
+  // Workspace as usual: drop the stale state/query so a reload or Back
+  // doesn't carry it around.
   useEffect(() => {
-    const openChannel = (location.state as { openChannel?: { projectId: string } } | null)?.openChannel;
-    if (!openChannel || openChannelHandledRef.current) return;
-    openChannelHandledRef.current = true;
-    setViewMode("canais");
-    setChannelDefaultProjectId(openChannel.projectId);
-    navigate(location.pathname, { replace: true, state: null });
+    const hasStaleChannelState = Boolean(
+      (location.state as { openChannel?: unknown } | null)?.openChannel
+    );
+    const hasStaleViewQuery = new URLSearchParams(location.search).get("view") === "channels";
+    if (!hasStaleChannelState && !hasStaleViewQuery) return;
+    navigate(location.pathname, { replace: true, state: hasStaleChannelState ? null : location.state });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.state]);
-
-  // Same handoff idea as openChannel above, but via a bookmarkable query
-  // param instead of router state -- backs the sidebar's "Grupo de
-  // Trabalho" entry (navSections.ts, Software Factory section, 2026-08-05)
-  // so a plain link can jump straight to Canais instead of only landing on
-  // whichever mode localStorage last remembered.
-  const viewModeQueryHandledRef = useRef(false);
-  useEffect(() => {
-    if (viewModeQueryHandledRef.current) return;
-    const requestedView = new URLSearchParams(location.search).get("view");
-    if (requestedView !== "channels") return;
-    viewModeQueryHandledRef.current = true;
-    setViewMode("canais");
-    navigate(location.pathname, { replace: true, state: location.state });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.search]);
+  }, [location.state, location.search]);
 
   function closeTab(id: string) {
     const remaining = tabs.filter((t) => t.id !== id);
@@ -1245,54 +1216,8 @@ export default function WorkspacePage() {
     return activeChatTab?.agentId ?? chatableAgents[0]?.id ?? "";
   }
 
-  const modeToggle = (
-    // max-md: this row shares its line with the Sidebar's floating mobile
-    // menu trigger (fixed, 36px at top/left 12px) instead of AppLayout
-    // reserving a whole empty row above it -- pl-14 clears the trigger,
-    // h-[60px] centers the toggle on it.
-    <div className="flex items-center gap-1 border-b border-border px-2 py-1.5 max-md:h-[60px] max-md:pl-14">
-      <Button
-        variant={viewMode === "conversas" ? "secondary" : "ghost"}
-        size="sm"
-        className="h-7 gap-1.5"
-        onClick={() => setViewMode("conversas")}
-      >
-        <MessageSquare className="h-3.5 w-3.5" />
-        {t("viewMode.conversas")}
-      </Button>
-      <Button
-        variant={viewMode === "canais" ? "secondary" : "ghost"}
-        size="sm"
-        className="h-7 gap-1.5"
-        onClick={() => setViewMode("canais")}
-      >
-        <Users className="h-3.5 w-3.5" />
-        {t("viewMode.canais")}
-      </Button>
-    </div>
-  );
-
-  // Channels and Conversations both stay mounted, toggled via CSS
-  // `hidden` instead of a conditional-render/early-return swap -- an
-  // agent turn in flight (a channel dispatch, or a chat stream) used to
-  // die with zero trace the instant you switched away from its tab, since
-  // switching used to unmount the whole pane (2026-08-07, Marcelo: "ao
-  // sair da tela perdi o processamento da conversão com o agente. precisa
-  // se manter igual ao chat da conversation" -- "algumas telas não podem
-  // ser apagadas... precisam ter sessões e continuarem com o serviço").
-  // Mirrors the pattern ChatPane's own tabs already use below (`!active &&
-  // "hidden"`) rather than inventing a new one. This alone doesn't make a
-  // backend turn survive a dropped connection (see channel.py's
-  // _wake_agent_turn_streaming for that fix) -- it only stops the
-  // *frontend* from throwing away an otherwise-healthy in-flight request
-  // by destroying the component watching it.
   return (
     <div className="flex min-h-0 flex-1 flex-col md:pl-4">
-      {modeToggle}
-      <div className={cn("flex min-h-0 flex-1 flex-col", viewMode !== "canais" && "hidden")}>
-        <ChannelPane agents={allAgents ?? []} defaultProjectId={channelDefaultProjectId} />
-      </div>
-      <div className={cn("flex min-h-0 flex-1 flex-col", viewMode !== "conversas" && "hidden")}>
       {chatableAgents.length === 0 ? (
         <div className="flex h-[60vh] items-center justify-center text-center text-muted-foreground">
           <div>
@@ -1311,8 +1236,12 @@ export default function WorkspacePage() {
             sessions) are `max-md:fixed max-md:inset-x-2` on a phone: anchored
             to a button that wrapped near either edge, a fixed-width menu ran
             off the screen (2026-09-27). Their `top` comes from
-            usePhoneMenuStyle -- a fixed `top-full` is the viewport's bottom. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-1.5 xl:flex-nowrap">
+            usePhoneMenuStyle -- a fixed `top-full` is the viewport's bottom.
+            max-md: this is the page's first row since the Conversas/Canais
+            bar left (2026-12-11), so it makes room for the Sidebar's floating
+            mobile menu trigger (fixed, 36px at top/left 12px): pl-14 clears
+            it, py-3 lines the buttons up with it. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-1.5 xl:flex-nowrap max-md:py-3 max-md:pl-14">
           <Button
             variant={activeChatTab && !activeChatTab.historyCollapsed ? "secondary" : "outline"}
             size="icon"
@@ -1558,7 +1487,6 @@ export default function WorkspacePage() {
       </div>
       </>
       )}
-      </div>
     </div>
   );
 }

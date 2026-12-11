@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   AlertCircle,
@@ -75,7 +75,6 @@ const RISK_VARIANT: Record<
  * by one). Read-only: managing membership stays on the project page. */
 function AgentActiveProjectsCard({ agentId }: { agentId: string }) {
   const { t } = useTranslation("agent");
-  const navigate = useNavigate();
   const { data: memberships = [] } = useAgentMemberships(agentId);
   const { data: projects = [] } = useProjects();
   const projectById = new Map(projects.map((p) => [p.id, p]));
@@ -107,13 +106,6 @@ function AgentActiveProjectsCard({ agentId }: { agentId: string }) {
                     </Link>
                     <p className="text-xs capitalize text-muted-foreground">{m.role}</p>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => navigate("/workspace", { state: { openChannel: { projectId: m.project_id } } })}
-                  >
-                    {t("detail.openProjectChannel")}
-                  </Button>
                 </li>
               );
             })}

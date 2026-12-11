@@ -6,11 +6,11 @@ export const WORKSPACE_STORAGE_KEYS = {
   version: "forgehub-workspace-state-version",
   tabs: "forgehub-workspace-tabs",
   activeTab: "forgehub-workspace-active-tab",
-  viewMode: "forgehub-workspace-view-mode",
+  // The Conversas/Canais toggle's choice; only read to be cleared since the
+  // Canais view was removed (2026-12-11, Marcelo).
+  legacyViewMode: "forgehub-workspace-view-mode",
   workingDir: "forgehub-workspace-working-dir",
 } as const;
-
-export type WorkspaceViewMode = "conversas" | "canais";
 
 export type WebAppTarget =
   | { mode: "product"; id: string }
@@ -96,7 +96,6 @@ interface StorageReader {
 export interface RestoredWorkspaceState {
   tabs: WorkspaceTab[];
   activeTabId: string;
-  viewMode: WorkspaceViewMode;
   workingDir?: string;
 }
 
@@ -105,9 +104,6 @@ export function repairActiveTabId(tabs: WorkspaceTab[], requestedId: string): st
 }
 
 export function restoreWorkspaceState(storage: StorageReader): RestoredWorkspaceState {
-  const storedMode = storage.getItem(WORKSPACE_STORAGE_KEYS.viewMode);
-  const viewMode: WorkspaceViewMode = storedMode === "canais" || storedMode === "conversas" ? storedMode : "conversas";
-
   let tabs: WorkspaceTab[] = [];
   const rawTabs = storage.getItem(WORKSPACE_STORAGE_KEYS.tabs);
   if (rawTabs) {
@@ -123,7 +119,6 @@ export function restoreWorkspaceState(storage: StorageReader): RestoredWorkspace
   return {
     tabs,
     activeTabId: repairActiveTabId(tabs, requestedActiveTab),
-    viewMode,
     workingDir: undefined,
   };
 }
