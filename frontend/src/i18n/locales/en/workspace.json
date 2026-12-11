@@ -95,7 +95,8 @@
       "closeTabButton": "Close tab",
       "detach": "Detach the tab while its process keeps running"
     },
-    "touchInputPlaceholder": "Type here and tap send…",
+    "touchInputPlaceholder": "Type in the terminal…",
+    "touchInputLabel": "Terminal input",
     "touchInputSend": "Send to terminal",
     "touchInputOpen": "Open typing bar",
     "touchInputClose": "Close typing bar",
@@ -263,5 +264,66 @@
     "error": "Could not save. Try again.",
     "renameError": "Could not save the terminal name.",
     "conflict": "These notes changed on another device. Copy your text and reload before saving."
+  },
+  "cli": {
+    "closeDraft": "Close command",
+    "launch": "Open {{name}}",
+    "launchMenu": "Open agent",
+    "commands": "Commands",
+    "autonomy": "{{name}} · autonomy configured",
+    "editBeforeEnter": "Shortcuts fill the input. Finish the command and press Enter.",
+    "connecting": "Waiting for the terminal connection.",
+    "recent": "May require a recent version",
+    "insertCommand": "Insert {{command}}",
+    "insertExample": "Insert example",
+    "entries": {
+      "goal": {
+        "label": "Work toward a goal",
+        "description": "Describe the expected outcome and how to verify completion.",
+        "example": "Fix the Explorer layout and verify it at 390 and 1440 px."
+      },
+      "delegate": {
+        "label": "Delegate to subagents",
+        "description": "Insert a prompt that assigns parts of the task to subagents.",
+        "example": "Ask a subagent to review the layout. Consolidate its findings before editing."
+      },
+      "manageAgents": {
+        "label": "Manage subagents",
+        "description": "Learn how to view and manage subagent definitions in this version."
+      },
+      "agents": {
+        "label": "View subagents",
+        "description": "Open the picker for active subagent sessions."
+      },
+      "review": {
+        "label": "Review changes",
+        "description": "Review the changed code and list any findings."
+      },
+      "usage": {
+        "label": "Check usage",
+        "description": "View the session status or remaining quota."
+      },
+      "diff": {
+        "label": "Inspect changes",
+        "description": "Open the diff for the project."
+      },
+      "swarm": {
+        "label": "Delegate in parallel",
+        "description": "Distribute an investigation across multiple subagents.",
+        "example": "Check mobile navigation and desktop overflow in parallel."
+      },
+      "permissions": {
+        "label": "Check permissions",
+        "description": "Open the access and approval options for this session."
+      },
+      "compact": {
+        "label": "Summarize the conversation",
+        "description": "Reduce the context while retaining what you need to continue."
+      },
+      "model": {
+        "label": "Switch models",
+        "description": "Open the list of models available in this session."
+      }
+    }
   }
 }

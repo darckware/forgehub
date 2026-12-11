@@ -4385,7 +4385,13 @@ async def install_tool(req: ToolInstallRequest, x_bridge_token: str | None = Hea
 # terminal instead of needing special-cased error handling here.
 # ---------------------------------------------------------------------------
 
-LAUNCHER_COMMANDS = {"hermes --tui", "claude", "codex", "agy", "pi", "opencode"}
+LAUNCHER_COMMANDS = {
+    "hermes --tui", "claude", "codex", "agy", "pi", "opencode",
+    # Match the fixed presets in frontend/src/lib/terminalCli.ts.
+    "claude --permission-mode auto",
+    "codex --sandbox workspace-write --ask-for-approval never",
+    "agy --sandbox --mode auto",
+}
 
 # The Servers domain's "SSH" launcher (ForgeHub frontend's buildSshCommand)
 # sends a per-server command that can't be a fixed whitelist entry like the

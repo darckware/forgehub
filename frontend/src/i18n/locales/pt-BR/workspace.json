@@ -95,7 +95,8 @@
       "closeTabButton": "Fechar aba",
       "detach": "Desanexar a aba; o processo continua executando"
     },
-    "touchInputPlaceholder": "Digite aqui e toque em enviar…",
+    "touchInputPlaceholder": "Digite no terminal…",
+    "touchInputLabel": "Entrada do terminal",
     "touchInputSend": "Enviar ao terminal",
     "touchInputOpen": "Abrir barra de digitação",
     "touchInputClose": "Fechar barra de digitação",
@@ -263,5 +264,66 @@
     "error": "Não foi possível salvar. Tente novamente.",
     "renameError": "Não foi possível salvar o nome do terminal.",
     "conflict": "Esta anotação foi alterada em outro dispositivo. Copie seu texto e recarregue antes de salvar."
+  },
+  "cli": {
+    "closeDraft": "Fechar comando",
+    "launch": "Abrir {{name}}",
+    "launchMenu": "Abrir agente",
+    "commands": "Comandos",
+    "autonomy": "{{name}} · autonomia configurada",
+    "editBeforeEnter": "O atalho preenche a entrada. Complete o comando e pressione Enter.",
+    "connecting": "Aguardando a conexão do terminal.",
+    "recent": "Pode exigir versão recente",
+    "insertCommand": "Inserir {{command}}",
+    "insertExample": "Inserir exemplo",
+    "entries": {
+      "goal": {
+        "label": "Trabalhar até atingir uma meta",
+        "description": "Defina o resultado e como o agente deve verificar que terminou.",
+        "example": "Corrija o layout do Explorador e valide em 390 e 1440 px."
+      },
+      "delegate": {
+        "label": "Delegar a subagentes",
+        "description": "Insira um prompt para distribuir partes da tarefa entre subagentes.",
+        "example": "Delegue a revisão do layout a um subagente. Consolide os achados antes de editar."
+      },
+      "manageAgents": {
+        "label": "Gerenciar subagentes",
+        "description": "Veja como consultar e gerenciar as definições de subagentes nesta versão."
+      },
+      "agents": {
+        "label": "Acompanhar subagentes",
+        "description": "Abra a seleção das sessões de subagentes em andamento."
+      },
+      "review": {
+        "label": "Revisar alterações",
+        "description": "Peça uma revisão do código alterado e veja os problemas encontrados."
+      },
+      "usage": {
+        "label": "Consultar uso",
+        "description": "Veja o status da sessão ou a cota disponível."
+      },
+      "diff": {
+        "label": "Inspecionar mudanças",
+        "description": "Abra a comparação das alterações do projeto."
+      },
+      "swarm": {
+        "label": "Delegar em paralelo",
+        "description": "Distribua uma investigação entre vários subagentes.",
+        "example": "Analise a navegação no celular e a largura no desktop em paralelo."
+      },
+      "permissions": {
+        "label": "Consultar permissões",
+        "description": "Abra as opções de acesso e aprovação desta sessão."
+      },
+      "compact": {
+        "label": "Resumir a conversa",
+        "description": "Reduza o contexto mantendo os pontos necessários para continuar."
+      },
+      "model": {
+        "label": "Trocar de modelo",
+        "description": "Abra a lista de modelos disponíveis nesta sessão."
+      }
+    }
   }
 }

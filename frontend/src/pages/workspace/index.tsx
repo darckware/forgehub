@@ -25,6 +25,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { TerminalCliLaunchers } from "@/components/TerminalCliShortcuts";
+import { terminalCliLaunchers, type TerminalCli } from "@/lib/terminalCli";
+import { useAuthStore } from "@/store/authStore";
 import { TerminalPane } from "@/components/TerminalPane";
 import { TerminalNotes } from "@/components/TerminalNotes";
 import { ApiError, apiClient } from "@/lib/api";
@@ -636,6 +639,7 @@ function ChatSessionsMenu({
 export default function WorkspacePage() {
   const { t } = useTranslation("workspace");
   const { t: tExplorer } = useTranslation("explorer");
+  const isAdmin = useAuthStore((state) => state.user?.is_admin);
   const [terminalControlsSlot, setTerminalControlsSlot] = useState<HTMLDivElement | null>(null);
   const { data: terminalMetadata, isSuccess: metadataLoaded } = useTerminalMetadata();
   const updateTerminalMetadata = useUpdateTerminalMetadata();
@@ -774,6 +778,22 @@ export default function WorkspacePage() {
   function openTerminalTab(label: string, command?: string, cwdOverride?: string, server?: TabServer) {
     const id = crypto.randomUUID();
     setTabs((t) => [...t, { kind: "terminal", id, label, command, cwd: cwdOverride, server }]);
+    setActiveTabId(id);
+  }
+
+  function openCliTerminal(cli: TerminalCli) {
+    const current = tabs.find((tab) => tab.id === activeTabId);
+    const cwd = current?.kind === "terminal" && !current.server ? current.cwd
+      : current?.kind === "explorer" && !current.server ? current.path : undefined;
+    const directory = cwd ?? workingDir ?? "/root/project/forgehub";
+    const existing = tabs.find((tab) => tab.kind === "terminal" && tab.cli === cli && tab.cwd === directory && !tab.server);
+    if (existing) {
+      setActiveTabId(existing.id);
+      return;
+    }
+    const { label, command } = terminalCliLaunchers[cli];
+    const id = crypto.randomUUID();
+    setTabs((currentTabs) => [...currentTabs, { kind: "terminal", id, label, command, cwd: directory, cli }]);
     setActiveTabId(id);
   }
 
@@ -1250,7 +1270,7 @@ export default function WorkspacePage() {
             to a button that wrapped near either edge, a fixed-width menu ran
             off the screen (2026-09-27). Their `top` comes from
             usePhoneMenuStyle -- a fixed `top-full` is the viewport's bottom. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-1.5 md:flex-nowrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-1.5 xl:flex-nowrap">
           <Button
             variant={activeChatTab && !activeChatTab.historyCollapsed ? "secondary" : "outline"}
             size="icon"
@@ -1336,6 +1356,7 @@ export default function WorkspacePage() {
           {tabs.find((tab) => tab.id === activeTabId)?.kind === "terminal" && <Button variant={notesOpen ? "secondary" : "outline"} size="icon" className="h-8 w-8 shrink-0" title={t("terminalNotes.title")} aria-label={t("terminalNotes.title")} aria-pressed={notesOpen} onClick={() => setNotesOpen((open) => !open)}><NotebookPen className="h-4 w-4" /></Button>}
           {/* The active terminal portals its controls menu in here
               (TerminalPane's `controlsSlot`), right of SSH. */}
+          {isAdmin && <TerminalCliLaunchers onLaunch={openCliTerminal} />}
           <div ref={setTerminalControlsSlot} className="contents" />
         </div>
 
@@ -1430,7 +1451,7 @@ export default function WorkspacePage() {
             </div>
           ) : tab.kind === "terminal" ? (
             <div key={tab.id} id={`workspace-panel-${tab.id}`} role="tabpanel" className={cn("absolute inset-0 flex p-2", tab.id !== activeTabId && "hidden")}>
-              <div className="min-w-0 flex-1"><TerminalPane sessionId={tab.id} command={tab.command} cwd={tab.cwd} serverId={tab.server?.id} active={tab.id === activeTabId} controlsSlot={terminalControlsSlot} /></div>
+              <div className="min-w-0 flex-1"><TerminalPane sessionId={tab.id} command={tab.cli ? terminalCliLaunchers[tab.cli].command : tab.command} cli={tab.cli} cwd={tab.cwd} serverId={tab.server?.id} active={tab.id === activeTabId} controlsSlot={terminalControlsSlot} /></div>
               {metadataLoaded && <TerminalNotes sessionId={tab.id} label={terminalMetadata?.[tab.id]?.label ?? tab.label} notes={terminalMetadata?.[tab.id]?.notes ?? ""} open={notesOpen} onClose={() => setNotesOpen(false)} />}
             </div>
           ) : tab.kind === "telegram" ? (

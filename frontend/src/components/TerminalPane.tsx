@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { ArrowDownToLine, ImagePlus, Loader2, SendHorizontal } from "lucide-react";
+import { ArrowDownToLine, ImagePlus, Loader2, SendHorizontal, X } from "lucide-react";
 import "@xterm/xterm/css/xterm.css";
+import { TerminalCliShortcuts } from "@/components/TerminalCliShortcuts";
+import type { TerminalCli } from "@/lib/terminalCli";
 import { TerminalToolbar } from "@/components/TerminalToolbar";
 import { JumpToBottomButton } from "@/components/JumpToBottomButton";
 import { ApiError, apiClient, getToken } from "@/lib/api";
@@ -51,6 +53,7 @@ interface TerminalPaneProps {
    * undefined for a plain bash session. Only applied when the host-bridge
    * creates the session for the first time -- ignored on reattach. */
   command?: string;
+  cli?: TerminalCli;
   /** Host directory to `cd` into before the launcher (or the bare shell)
    * starts -- see WorkingDirPicker. */
   cwd?: string;
@@ -132,17 +135,22 @@ function terminalImagePath(file: File): string {
 
 function TerminalTouchInput({
   send,
+  sendLine,
   paste,
   scrollToEnd,
   serverId,
+  text,
+  setText,
 }: {
   send: (data: string) => void;
+  sendLine: (text: string) => boolean;
   paste: () => void;
   scrollToEnd: () => void;
   serverId?: string;
+  text: string;
+  setText: Dispatch<SetStateAction<string>>;
 }) {
   const { t } = useTranslation("workspace");
-  const [text, setText] = useState("");
   const [ctrlArmed, setCtrlArmed] = useState(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const [imageStatus, setImageStatus] = useState<"idle" | "uploading" | "error">("idle");
@@ -165,16 +173,7 @@ function TerminalTouchInput({
   }
 
   function submit() {
-    if (text) {
-      send(text);
-      // Enter goes out as its own write: a TUI such as Claude Code reads a
-      // single chunk of text + "\r" as a paste, where the "\r" becomes a
-      // newline inside the prompt instead of submitting it.
-      window.setTimeout(() => send("\r"), 60);
-    } else {
-      send("\r");
-    }
-    setText("");
+    if (sendLine(text)) setText("");
   }
 
   return (
@@ -248,7 +247,7 @@ function TerminalTouchInput({
           {t("terminal.touchImageError", { error: imageError })}
         </p>
       )}
-      <div className="flex items-end gap-1.5">
+      <div className="flex min-w-0 items-end gap-2">
         <textarea
           value={text}
           onChange={(e) => {
@@ -274,10 +273,11 @@ function TerminalTouchInput({
               submit();
             }
           }}
-          rows={1}
+          rows={2}
+          aria-label={t("terminal.touchInputLabel")}
           placeholder={t("terminal.touchInputPlaceholder")}
           // text-base: iOS zooms into inputs under 16px on focus.
-          className="max-h-32 min-h-[40px] flex-1 resize-none rounded-md border border-border bg-muted/40 px-3 py-2 text-base outline-none focus:border-primary"
+          className="min-w-0 flex-1 resize-none rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-6 outline-none focus:border-primary"
         />
         <button
           type="button"
@@ -285,16 +285,16 @@ function TerminalTouchInput({
           onClick={submit}
           aria-label={t("terminal.touchInputSend")}
           title={t("terminal.touchInputSend")}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground active:opacity-80"
+          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground active:opacity-80"
         >
-          <SendHorizontal className="h-4 w-4" />
+          <SendHorizontal className="h-5 w-5" />
         </button>
       </div>
     </div>
   );
 }
 
-export function TerminalPane({ sessionId, command, cwd, active, serverId, controlsSlot }: TerminalPaneProps) {
+export function TerminalPane({ sessionId, command, cli, cwd, active, serverId, controlsSlot }: TerminalPaneProps) {
   const { t } = useTranslation("workspace");
   const containerRef = useRef<HTMLDivElement>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -376,6 +376,23 @@ export function TerminalPane({ sessionId, command, cwd, active, serverId, contro
     const row = Math.max(1, Math.floor(term.rows / 2));
     socket.send(JSON.stringify({ type: "input", data: `\x1b[<65;${col};${row}M`.repeat(notches) }));
   };
+  const [touchDraft, setTouchDraft] = useState("");
+  const [cliDraftOpen, setCliDraftOpen] = useState(false);
+  const cliDraftRef = useRef<HTMLInputElement>(null);
+  const [connected, setConnected] = useState(false);
+
+  function insertCliText(text: string) {
+    if (!active || wsRef.current?.readyState !== WebSocket.OPEN || !termRef.current) return false;
+    if (touchInput) {
+      setTouchDraft((current) => current + text);
+    } else {
+      setCliDraftOpen(true);
+      setTouchDraft((current) => current + text);
+      requestAnimationFrame(() => cliDraftRef.current?.focus());
+    }
+    return true;
+  }
+
   const touchInputRef = useRef(touchInput);
   touchInputRef.current = touchInput;
   const sendToPty = (data: string) => {
@@ -385,6 +402,23 @@ export function TerminalPane({ sessionId, command, cwd, active, serverId, contro
     const socket = wsRef.current;
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "input", data }));
   };
+  function sendLine(text: string) {
+    const socket = wsRef.current;
+    if (!active || socket?.readyState !== WebSocket.OPEN) return false;
+    if (text) {
+      sendToPty(text);
+      // A CLI can interpret text and Enter in the same chunk as a multiline paste.
+      // Keep Enter on the same connection in case the terminal reconnects.
+      window.setTimeout(() => {
+        if (wsRef.current === socket && socket.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ type: "input", data: "\r" }));
+        }
+      }, 60);
+    } else {
+      sendToPty("\r");
+    }
+    return true;
+  }
   // Paste the browser's clipboard as a terminal paste: term.paste() wraps it
   // in bracketed-paste markers when the program asked for them, so a
   // multi-line text lands in Claude Code's prompt instead of submitting it
@@ -729,6 +763,8 @@ export function TerminalPane({ sessionId, command, cwd, active, serverId, contro
         term.write(data);
       };
       socket.onopen = () => {
+        if (cancelled || ws !== socket) return;
+        setConnected(true);
         const isReconnect = hasConnectedOnce;
         hasConnectedOnce = true;
         reconnectAttempt = 0;
@@ -754,6 +790,7 @@ export function TerminalPane({ sessionId, command, cwd, active, serverId, contro
       socket.onclose = () => {
         stopHeartbeat();
         if (ws === socket) {
+          if (!cancelled) setConnected(false);
           ws = null;
           wsRef.current = null;
         }
@@ -907,6 +944,7 @@ export function TerminalPane({ sessionId, command, cwd, active, serverId, contro
       {active &&
         controlsSlot &&
         createPortal(
+          <>
           <TerminalToolbar
             copied={copied}
             onCopy={() => void handleCopy()}
@@ -924,7 +962,9 @@ export function TerminalPane({ sessionId, command, cwd, active, serverId, contro
               }
               setTouchInput((v) => !v);
             }}
-          />,
+          />
+          {cli && <TerminalCliShortcuts cli={cli} cwd={cwd} connected={connected} onInsert={insertCliText} />}
+          </>,
           controlsSlot,
         )}
 
@@ -932,7 +972,26 @@ export function TerminalPane({ sessionId, command, cwd, active, serverId, contro
         <div ref={containerRef} className="h-full w-full" />
         {scrolledAway && <JumpToBottomButton onClick={jumpToBottom} />}
       </div>
-      {touchInput && <TerminalTouchInput send={sendToPty} paste={() => void pasteFromClipboard()} scrollToEnd={scrollToEnd} serverId={serverId} />}
+      {active && cliDraftOpen && !touchInput && (
+        <form className="flex items-center gap-2 border-t border-border bg-background p-2" onSubmit={(event) => {
+          event.preventDefault();
+          if (!touchDraft.trim() || !sendLine(touchDraft)) return;
+          setTouchDraft("");
+          setCliDraftOpen(false);
+          termRef.current?.focus();
+        }}>
+          <input ref={cliDraftRef} value={touchDraft} onChange={(event) => setTouchDraft(event.target.value)}
+            aria-label={t("cli.commands")} className="min-w-0 flex-1 rounded border border-border bg-muted/40 px-2 py-1 font-mono text-base" />
+          <button type="submit" disabled={!connected || !touchDraft.trim()} aria-label={t("terminal.touchInputSend")}
+            className="rounded border border-border p-2 disabled:opacity-50"><SendHorizontal className="h-4 w-4" /></button>
+          <button type="button" aria-label={t("cli.closeDraft")} className="rounded border border-border p-2" onClick={() => {
+            setTouchDraft("");
+            setCliDraftOpen(false);
+            termRef.current?.focus();
+          }}><X className="h-4 w-4" /></button>
+        </form>
+      )}
+      {touchInput && <TerminalTouchInput send={sendToPty} sendLine={sendLine} paste={() => void pasteFromClipboard()} scrollToEnd={scrollToEnd} serverId={serverId} text={touchDraft} setText={setTouchDraft} />}
     </div>
   );
 }

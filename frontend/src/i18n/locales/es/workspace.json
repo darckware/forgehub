@@ -95,7 +95,8 @@
       "closeTabButton": "Cerrar pestaña",
       "detach": "Desmarque la pestaña mientras su proceso sigue ejecutándose"
     },
-    "touchInputPlaceholder": "Escriba aquí y pulse enviar...",
+    "touchInputPlaceholder": "Escriba en el terminal…",
+    "touchInputLabel": "Entrada del terminal",
     "touchInputSend": "Enviar a terminal",
     "touchInputOpen": "Abrir la barra de mecanografía",
     "touchInputClose": "Cerrar la barra de mecanografía",
@@ -263,5 +264,66 @@
     "error": "No se pudo guardar. Inténtalo de nuevo.",
     "renameError": "No se pudo guardar el nombre del terminal.",
     "conflict": "Estas notas cambiaron en otro dispositivo. Copia tu texto y vuelve a cargar antes de guardar."
+  },
+  "cli": {
+    "closeDraft": "Cerrar comando",
+    "launch": "Abrir {{name}}",
+    "launchMenu": "Abrir agente",
+    "commands": "Comandos",
+    "autonomy": "{{name}} · autonomía configurada",
+    "editBeforeEnter": "El atajo rellena la entrada. Completa el comando y pulsa Enter.",
+    "connecting": "Esperando la conexión del terminal.",
+    "recent": "Puede requerir una versión reciente",
+    "insertCommand": "Insertar {{command}}",
+    "insertExample": "Insertar ejemplo",
+    "entries": {
+      "goal": {
+        "label": "Trabajar hasta lograr un objetivo",
+        "description": "Define el resultado esperado y cómo comprobar que se completó.",
+        "example": "Corrige el diseño del Explorador y compruébalo a 390 y 1440 px."
+      },
+      "delegate": {
+        "label": "Delegar en subagentes",
+        "description": "Inserta una instrucción que asigna partes de la tarea a subagentes.",
+        "example": "Pide a un subagente que revise el diseño. Consolida sus hallazgos antes de editar."
+      },
+      "manageAgents": {
+        "label": "Gestionar subagentes",
+        "description": "Consulta cómo ver y gestionar las definiciones de subagentes en esta versión."
+      },
+      "agents": {
+        "label": "Ver subagentes",
+        "description": "Abre el selector de sesiones de subagentes activas."
+      },
+      "review": {
+        "label": "Revisar cambios",
+        "description": "Revisa el código modificado y muestra los problemas encontrados."
+      },
+      "usage": {
+        "label": "Consultar el uso",
+        "description": "Consulta el estado de la sesión o la cuota restante."
+      },
+      "diff": {
+        "label": "Inspeccionar cambios",
+        "description": "Abre la vista de diferencias del proyecto."
+      },
+      "swarm": {
+        "label": "Delegar en paralelo",
+        "description": "Distribuye una investigación entre varios subagentes.",
+        "example": "Analiza la navegación móvil y el desbordamiento en escritorio en paralelo."
+      },
+      "permissions": {
+        "label": "Consultar permisos",
+        "description": "Abre las opciones de acceso y aprobación de esta sesión."
+      },
+      "compact": {
+        "label": "Resumir la conversación",
+        "description": "Reduce el contexto y conserva lo necesario para continuar."
+      },
+      "model": {
+        "label": "Cambiar de modelo",
+        "description": "Abre la lista de modelos disponibles en esta sesión."
+      }
+    }
   }
 }

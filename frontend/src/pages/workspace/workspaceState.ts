@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TerminalCli } from "@/lib/terminalCli";
 
 export const WORKSPACE_STORAGE_VERSION = 1;
 export const WORKSPACE_STORAGE_KEYS = {
@@ -35,7 +36,7 @@ export type WorkspaceTab =
       composerText?: string;
       sessionId?: string;
     }
-  | { kind: "terminal"; id: string; label: string; command?: string; cwd?: string; server?: TabServer }
+  | { kind: "terminal"; id: string; label: string; command?: string; cwd?: string; server?: TabServer; cli?: TerminalCli }
   | { kind: "telegram"; id: string; agentId: string }
   | { kind: "web"; id: string; label: string; url: string; target?: WebAppTarget }
   | { kind: "explorer"; id: string; label: string; path: string; server?: TabServer };
@@ -62,6 +63,7 @@ const workspaceTabSchema = z.discriminatedUnion("kind", [
     id: nonEmptyString,
     label: nonEmptyString,
     command: z.string().optional(),
+    cli: z.enum(["claude", "codex", "agy"]).optional(),
     cwd: nonEmptyString.optional(),
     server: tabServerSchema.optional(),
   }),
