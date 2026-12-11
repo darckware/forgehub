@@ -27,7 +27,7 @@ import { getRememberMe, setRememberMe } from "@/store/authStore";
 
 /**
  * Deterministic spark field (module-level so positions don't reshuffle on
- * re-render). Sparks echo the amber spark in the LogoMark: they rise from
+ * re-render). Sparks echo the gold traces in the ForgeHub symbol: they rise from
  * the bottom of the screen like embers off an anvil.
  */
 const SPARKS = Array.from({ length: 18 }, (_, i) => ({
@@ -159,7 +159,7 @@ function ForgeBackdrop() {
       {/* Pipeline DAG: stages, approval gates, work pulses */}
       <PipelineGraph />
 
-      {/* Drifting glow orbs in the brand colors (indigo anvil / amber spark) */}
+      {/* Drifting glow orbs in the ForgeHub palette */}
       <motion.div
         className="absolute h-[34rem] w-[34rem] rounded-full bg-indigo-600/25 blur-[110px]"
         style={{ top: "-10%", left: "-8%" }}
@@ -286,7 +286,7 @@ export default function LoginPage() {
       <div className="relative z-10 grid min-h-screen lg:grid-cols-[1.15fr_1fr]">
         {/* Left: branding / product panel (desktop only) */}
         <div className="hidden flex-col justify-between p-12 lg:flex">
-          <Logo />
+          <Logo className="w-56" />
 
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -338,8 +338,7 @@ export default function LoginPage() {
           >
             {/* Mobile-only brand header (left panel is hidden) */}
             <div className="mb-8 flex flex-col items-center gap-2 lg:hidden">
-              <LogoMark className="h-14 w-14 drop-shadow-[0_0_18px_rgba(99,102,241,0.45)]" />
-              <span className="text-xl font-semibold tracking-tight">ForgeHub</span>
+              <Logo className="w-48" />
             </div>
 
             <div className="rounded-xl border border-white/10 bg-card/60 p-8 shadow-2xl shadow-indigo-950/40 backdrop-blur-xl">

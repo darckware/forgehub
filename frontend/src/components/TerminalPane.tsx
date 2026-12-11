@@ -533,7 +533,7 @@ export function TerminalPane({ sessionId, command, draftHandle, cwd, active, ser
     const term = new Terminal({
       cursorBlink: true,
       fontSize: getStoredFontSize(),
-      theme: { background: "#0a0a0f" },
+      theme: { background: "#0b1020" },
       linkHandler: {
         activate: (_event, uri) => openLink(uri),
       },
@@ -664,6 +664,16 @@ export function TerminalPane({ sessionId, command, draftHandle, cwd, active, ser
     // /ws-ticket + /ws), and put only that short-lived ticket in the URL.
     let ws: WebSocket | null = null;
     let cancelled = false;
+    // Measure the font only after it has loaded, so xterm does not fit its
+    // columns using the fallback font and keep those stale cell dimensions.
+    void document.fonts?.load(`${term.options.fontSize}px "JetBrains Mono"`).then((fonts) => {
+      if (cancelled || fonts.length === 0) return;
+      term.options.fontFamily = '"JetBrains Mono", monospace';
+      if (isTerminalContainerVisible(container)) {
+        fitAddon.fit();
+        sendResize();
+      }
+    }).catch(() => { /* Keep xterm's system font if the web font is unavailable. */ });
     let hasConnectedOnce = false;
     let pingTimer: ReturnType<typeof setInterval> | undefined;
     const PING_INTERVAL_MS = 25_000;

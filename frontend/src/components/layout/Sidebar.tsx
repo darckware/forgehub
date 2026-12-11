@@ -234,6 +234,20 @@ export function Sidebar() {
     );
   };
 
+  const searchButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="h-8 w-8 shrink-0"
+      aria-label={t("sidebar.search")}
+      title={t("sidebar.searchHint")}
+      onClick={() => setPaletteOpen(true)}
+    >
+      <Search className="h-4 w-4" />
+    </Button>
+  );
+
   const renderEntry = (entry: NavLinkEntry | NavGroupEntry): React.ReactNode => {
     if (entry.type === "link") return renderLink(entry);
     return renderGroup(entry);
@@ -275,8 +289,8 @@ export function Sidebar() {
       >
         <div
           className={cn(
-            "flex h-16 items-center border-b border-border",
-            effectiveCollapsed ? "justify-center px-2" : "justify-between px-6"
+            "flex h-16 shrink-0 items-center border-b border-border",
+            effectiveCollapsed ? "justify-center px-2" : "justify-between gap-2 px-3"
           )}
         >
           {effectiveCollapsed && !isMobile ? (
@@ -298,39 +312,28 @@ export function Sidebar() {
           ) : (
             <Logo iconOnly={effectiveCollapsed} />
           )}
-          {!effectiveCollapsed && !isMobile && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t("sidebar.collapseSidebar")}
-              title={t("sidebar.collapseSidebar")}
-              onClick={toggleSidebar}
-            >
-              <PanelLeftClose className="h-4 w-4" />
-            </Button>
+          {!effectiveCollapsed && (
+            <div className="flex shrink-0 items-center gap-1">
+              {searchButton}
+              {!isMobile && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 shrink-0"
+                  aria-label={t("sidebar.collapseSidebar")}
+                  title={t("sidebar.collapseSidebar")}
+                  onClick={toggleSidebar}
+                >
+                  <PanelLeftClose className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
           )}
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-4">
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            title={t("sidebar.searchHint")}
-            className={cn(
-              "flex w-full items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
-              effectiveCollapsed && "justify-center px-2"
-            )}
-          >
-            <Search className="h-4 w-4 shrink-0" />
-            {!effectiveCollapsed && (
-              <>
-                <span className="flex-1 text-left">{t("sidebar.search")}</span>
-                <kbd className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px]">
-                  {navigator.platform.toLowerCase().includes("mac") ? "⌘K" : "Ctrl K"}
-                </kbd>
-              </>
-            )}
-          </button>
+        <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+          {effectiveCollapsed && <div className="flex justify-center">{searchButton}</div>}
           <PwaInstallButton compact={effectiveCollapsed} className="w-full" />
           {NAV_SECTIONS.map((section) => {
             // Icon-rail mode ignores section collapse -- there's no label to

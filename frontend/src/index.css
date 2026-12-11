@@ -1,3 +1,27 @@
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("/fonts/spacegrotesk-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrainsmono-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -40,59 +64,63 @@
   }
 
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222 47% 11%;
+    --background: 210.000 40.000% 98.039%;
+    --foreground: 225.714 48.837% 8.431%;
 
-    --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card: 0.000 0.000% 100.000%;
+    --card-foreground: 225.714 48.837% 8.431%;
 
-    --primary: 222 47% 11%;
-    --primary-foreground: 210 40% 98%;
+    --primary: 243.396 75.355% 58.627%;
+    --primary-foreground: 210.000 40.000% 98.039%;
 
     --secondary: 210 40% 96%;
-    --secondary-foreground: 222 47% 11%;
+    --secondary-foreground: 225.714 48.837% 8.431%;
 
     --muted: 210 40% 96%;
-    --muted-foreground: 215 16% 47%;
+    --muted-foreground: 215.294 19.318% 34.510%;
 
     --accent: 210 40% 96%;
-    --accent-foreground: 222 47% 11%;
+    --accent-foreground: 225.714 48.837% 8.431%;
 
     --destructive: 0 84% 60%;
     --destructive-foreground: 210 40% 98%;
 
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 222 47% 11%;
+    --border: 212.727 26.829% 83.922%;
+    --input: 212.727 26.829% 83.922%;
+    --ring: 243.396 75.355% 58.627%;
+
+    --font-ui: "Inter", system-ui, sans-serif;
+    --font-heading: "Space Grotesk", "Inter", system-ui, sans-serif;
+    --font-code: "JetBrains Mono", ui-monospace, monospace;
 
     --radius: 0.5rem;
   }
 
   .dark {
-    --background: 222 47% 8%;
-    --foreground: 210 40% 98%;
+    --background: 225.714 48.837% 8.431%;
+    --foreground: 210.000 40.000% 98.039%;
 
-    --card: 222 47% 11%;
-    --card-foreground: 210 40% 98%;
+    --card: 220.909 39.286% 10.980%;
+    --card-foreground: 210.000 40.000% 98.039%;
 
-    --primary: 210 40% 98%;
-    --primary-foreground: 222 47% 11%;
+    --primary: 255.135 91.736% 76.275%;
+    --primary-foreground: 225.714 48.837% 8.431%;
 
     --secondary: 217 33% 17%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary-foreground: 210.000 40.000% 98.039%;
 
     --muted: 217 33% 17%;
-    --muted-foreground: 215 20% 65%;
+    --muted-foreground: 215.000 20.225% 65.098%;
 
     --accent: 217 33% 17%;
-    --accent-foreground: 210 40% 98%;
+    --accent-foreground: 210.000 40.000% 98.039%;
 
     --destructive: 0 63% 31%;
     --destructive-foreground: 210 40% 98%;
 
-    --border: 217 33% 20%;
-    --input: 217 33% 20%;
-    --ring: 213 27% 84%;
+    --border: 215.294 25.000% 26.667%;
+    --input: 215.294 25.000% 26.667%;
+    --ring: 43.256 96.413% 56.275%;
   }
 
   * {
@@ -103,6 +131,11 @@
 
   body {
     @apply bg-background text-foreground antialiased;
+    font-family: var(--font-ui);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading);
   }
 }
 
