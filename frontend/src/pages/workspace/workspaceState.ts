@@ -6,6 +6,7 @@ export const WORKSPACE_STORAGE_KEYS = {
   version: "forgehub-workspace-state-version",
   tabs: "forgehub-workspace-tabs",
   activeTab: "forgehub-workspace-active-tab",
+  toolbarCollapsed: "forgehub-workspace-toolbar-collapsed",
   // The Conversas/Canais toggle's choice; only read to be cleared since the
   // Canais view was removed (2026-12-11, Marcelo).
   legacyViewMode: "forgehub-workspace-view-mode",

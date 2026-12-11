@@ -180,7 +180,7 @@ function TerminalTouchInput({
   }
 
   return (
-    <div className="shrink-0 space-y-1.5 border-t border-border bg-background p-1.5">
+    <div className="shrink-0 space-y-1.5 border-t border-border bg-background p-1.5 max-md:pb-[max(0.375rem,env(safe-area-inset-bottom))]">
       <div className="flex gap-1 overflow-x-auto">
         {TOUCH_KEYS.map((key) => {
           const armed = "action" in key && key.action === "ctrl" && ctrlArmed;
@@ -250,7 +250,7 @@ function TerminalTouchInput({
           {t("terminal.touchImageError", { error: imageError })}
         </p>
       )}
-      <div className="flex min-w-0 items-end gap-2">
+      <div className="flex min-w-0 items-stretch gap-2">
         <textarea
           value={text}
           onChange={(e) => {
@@ -288,7 +288,7 @@ function TerminalTouchInput({
           onClick={submit}
           aria-label={t("terminal.touchInputSend")}
           title={t("terminal.touchInputSend")}
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground active:opacity-80"
+          className="flex w-12 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground active:opacity-80"
         >
           <SendHorizontal className="h-5 w-5" />
         </button>

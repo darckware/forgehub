@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import {
   Bot,
   ChevronDown,
+  ChevronUp,
   FolderOpen,
   Globe2,
   Loader2,
@@ -43,6 +44,7 @@ import { useTerminalSessions, useTerminalMetadata, useUpdateTerminalMetadata } f
 import { chatKeys, chatSessionsHostStatusKey, useChatSessionsHostStatus } from "@/hooks/useChat";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import { usePhoneMenuStyle } from "@/hooks/usePhoneMenuStyle";
+import { useTerminalViewport } from "@/hooks/useTerminalViewport";
 import { ChatPane, clearChatTabStaging } from "@/components/chat/ChatPane";
 import { TelegramPane } from "@/components/TelegramPane";
 import { useChattableAgents } from "@/hooks/useAgent";
@@ -641,6 +643,24 @@ export default function WorkspacePage() {
     ? folderSelection?.userId === userId ? folderSelection.folders : readTerminalCliFolders(localStorage, userId)
     : {};
   const [terminalControlsSlot, setTerminalControlsSlot] = useState<HTMLDivElement | null>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const [toolbarCollapsed, setToolbarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(WORKSPACE_STORAGE_KEYS.toolbarCollapsed) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  function toggleToolbar() {
+    const collapsed = !toolbarCollapsed;
+    setToolbarCollapsed(collapsed);
+    try {
+      localStorage.setItem(WORKSPACE_STORAGE_KEYS.toolbarCollapsed, collapsed ? "1" : "0");
+    } catch {
+      // The toolbar still works when browser storage is unavailable.
+    }
+  }
   const activeTerminalDraft = useRef<TerminalDraftHandle | null>(null);
   const { data: terminalMetadata, isSuccess: metadataLoaded } = useTerminalMetadata();
   const updateTerminalMetadata = useUpdateTerminalMetadata();
@@ -778,6 +798,7 @@ export default function WorkspacePage() {
   }
 
   const directoryTab = tabs.find((tab) => tab.id === activeTabId);
+  useTerminalViewport(workspaceRef, directoryTab?.kind === "terminal");
   const activeLocalDirectory = directoryTab?.kind === "terminal" && !directoryTab.server ? directoryTab.cwd
     : directoryTab?.kind === "explorer" && !directoryTab.server ? directoryTab.path : undefined;
   const cliFallbackFolder = activeLocalDirectory ?? workingDir ?? "/root/project/forgehub";
@@ -1217,7 +1238,7 @@ export default function WorkspacePage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col md:pl-4">
+    <div ref={workspaceRef} className="flex min-h-0 flex-1 flex-col md:pl-4">
       {chatableAgents.length === 0 ? (
         <div className="flex h-[60vh] items-center justify-center text-center text-muted-foreground">
           <div>
@@ -1227,7 +1248,7 @@ export default function WorkspacePage() {
         </div>
       ) : (
       <>
-      <div className="flex flex-col border-b border-border">
+      <div className="flex shrink-0 flex-col border-b border-border">
         {/* Toolbar: static actions, then SSH and the terminal's controls.
             Wraps below md -- kept on one line, a phone clipped everything
             past the SSH menu. Not
@@ -1242,6 +1263,20 @@ export default function WorkspacePage() {
             mobile menu trigger (fixed, 36px at top/left 12px): pl-14 clears
             it, py-3 lines the buttons up with it. */}
         <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-1.5 xl:flex-nowrap max-md:py-3 max-md:pl-14">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 shrink-0 gap-1.5 md:hidden"
+            aria-expanded={!toolbarCollapsed}
+            aria-controls="workspace-toolbar-actions"
+            aria-label={t(toolbarCollapsed ? "toolbar.expand" : "toolbar.collapse")}
+            onClick={toggleToolbar}
+          >
+            {toolbarCollapsed ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
+            {t("toolbar.tools")}
+          </Button>
+          <div id="workspace-toolbar-actions" className={cn("contents", toolbarCollapsed && "max-md:hidden")}>
           <Button
             variant={activeChatTab && !activeChatTab.historyCollapsed ? "secondary" : "outline"}
             size="icon"
@@ -1337,6 +1372,7 @@ export default function WorkspacePage() {
             onInsert={insertCatalogDraft}
           />}
           <div ref={setTerminalControlsSlot} className="contents" />
+          </div>
         </div>
 
         {/* Dedicated tab strip: sortable (drag-and-drop) + horizontal scroll. */}
@@ -1409,7 +1445,7 @@ export default function WorkspacePage() {
         onCancel={() => setTerminateTarget(null)}
       />
 
-      <div className="relative flex-1">
+      <div className="relative min-h-0 flex-1">
         {tabs.map((tab) =>
           tab.kind === "chat" ? (
             <div key={tab.id} id={`workspace-panel-${tab.id}`} role="tabpanel" className={cn("absolute inset-0", tab.id !== activeTabId && "hidden")}>
@@ -1429,7 +1465,7 @@ export default function WorkspacePage() {
               />
             </div>
           ) : tab.kind === "terminal" ? (
-            <div key={tab.id} id={`workspace-panel-${tab.id}`} role="tabpanel" className={cn("absolute inset-0 flex p-2", tab.id !== activeTabId && "hidden")}>
+            <div key={tab.id} id={`workspace-panel-${tab.id}`} role="tabpanel" className={cn("absolute inset-0 flex p-2 max-md:pb-0", tab.id !== activeTabId && "hidden")}>
               <div className="min-w-0 flex-1">
                 <TerminalPane
                   sessionId={tab.id}

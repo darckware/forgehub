@@ -1,5 +1,8 @@
 {
   "toolbar": {
+    "tools": "Ferramentas",
+    "expand": "Expandir barra de ferramentas",
+    "collapse": "Recolher barra de ferramentas",
     "openAgentTelegram": "Abrir Telegram do agente",
     "vpsProduction": "VPS / Produção (Darckware)",
     "semedClient": "SEMED (Cliente / Cloudflare)",
