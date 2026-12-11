@@ -6,6 +6,33 @@ export const terminalCliLaunchers = {
 
 export type TerminalCli = keyof typeof terminalCliLaunchers;
 
+export type TerminalCliFolders = Partial<Record<TerminalCli, string>>;
+
+function folderPreferenceKey(userId: string): string {
+  return `forgehub-terminal-cli-folders:${userId}`;
+}
+
+export function readTerminalCliFolders(storage: Pick<Storage, "getItem">, userId: string): TerminalCliFolders {
+  try {
+    const saved: unknown = JSON.parse(storage.getItem(folderPreferenceKey(userId)) ?? "{}");
+    if (!saved || typeof saved !== "object") return {};
+    const folders: TerminalCliFolders = {};
+    for (const cli of Object.keys(terminalCliLaunchers) as TerminalCli[]) {
+      const path = (saved as Record<string, unknown>)[cli];
+      if (typeof path === "string" && path.startsWith("/") && !/[\u0000-\u001f\u007f]/.test(path)) {
+        folders[cli] = path;
+      }
+    }
+    return folders;
+  } catch {
+    return {};
+  }
+}
+
+export function writeTerminalCliFolders(storage: Pick<Storage, "setItem">, userId: string, folders: TerminalCliFolders) {
+  storage.setItem(folderPreferenceKey(userId), JSON.stringify(folders));
+}
+
 type Shortcut = {
   id: string;
   input?: string;

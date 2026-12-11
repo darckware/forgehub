@@ -266,6 +266,11 @@
     "conflict": "Estas notas cambiaron en otro dispositivo. Copia tu texto y vuelve a cargar antes de guardar."
   },
   "cli": {
+    "defaultFolder": "Carpeta predeterminada de {{name}}",
+    "defaultFolderHelp": "Elige la carpeta para abrir este CLI. Puedes cambiarla en cualquier momento.",
+    "closeFolder": "Cerrar selector de carpetas",
+    "clearDefaultFolder": "Quitar carpeta predeterminada",
+    "defaultFolderSaveError": "La carpeta se aplica en esta página, pero el navegador no pudo guardar la preferencia.",
     "closeDraft": "Cerrar comando",
     "launch": "Abrir {{name}}",
     "launchMenu": "Abrir agente",

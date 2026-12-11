@@ -266,6 +266,11 @@
     "conflict": "Esta anotação foi alterada em outro dispositivo. Copie seu texto e recarregue antes de salvar."
   },
   "cli": {
+    "defaultFolder": "Pasta padrão do {{name}}",
+    "defaultFolderHelp": "Escolha a pasta usada ao abrir este CLI. Você pode trocá-la quando quiser.",
+    "closeFolder": "Fechar seletor de pasta",
+    "clearDefaultFolder": "Remover pasta padrão",
+    "defaultFolderSaveError": "A pasta vale nesta página, mas o navegador não conseguiu salvar a preferência.",
     "closeDraft": "Fechar comando",
     "launch": "Abrir {{name}}",
     "launchMenu": "Abrir agente",

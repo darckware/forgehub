@@ -26,7 +26,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TerminalCliLaunchers } from "@/components/TerminalCliShortcuts";
-import { terminalCliLaunchers, type TerminalCli } from "@/lib/terminalCli";
+import { readTerminalCliFolders, terminalCliLaunchers, writeTerminalCliFolders, type TerminalCli, type TerminalCliFolders } from "@/lib/terminalCli";
 import { useAuthStore } from "@/store/authStore";
 import { TerminalPane } from "@/components/TerminalPane";
 import { TerminalNotes } from "@/components/TerminalNotes";
@@ -640,6 +640,11 @@ export default function WorkspacePage() {
   const { t } = useTranslation("workspace");
   const { t: tExplorer } = useTranslation("explorer");
   const isAdmin = useAuthStore((state) => state.user?.is_admin);
+  const userId = useAuthStore((state) => state.user?.id);
+  const [folderSelection, setFolderSelection] = useState<{ userId: string; folders: TerminalCliFolders }>();
+  const cliFolders = userId
+    ? folderSelection?.userId === userId ? folderSelection.folders : readTerminalCliFolders(localStorage, userId)
+    : {};
   const [terminalControlsSlot, setTerminalControlsSlot] = useState<HTMLDivElement | null>(null);
   const { data: terminalMetadata, isSuccess: metadataLoaded } = useTerminalMetadata();
   const updateTerminalMetadata = useUpdateTerminalMetadata();
@@ -781,11 +786,26 @@ export default function WorkspacePage() {
     setActiveTabId(id);
   }
 
+  const directoryTab = tabs.find((tab) => tab.id === activeTabId);
+  const activeLocalDirectory = directoryTab?.kind === "terminal" && !directoryTab.server ? directoryTab.cwd
+    : directoryTab?.kind === "explorer" && !directoryTab.server ? directoryTab.path : undefined;
+  const cliFallbackFolder = activeLocalDirectory ?? workingDir ?? "/root/project/forgehub";
+
+  function changeCliFolder(cli: TerminalCli, path?: string) {
+    if (!userId) return;
+    const updated = { ...cliFolders };
+    if (path) updated[cli] = path;
+    else delete updated[cli];
+    setFolderSelection({ userId, folders: updated });
+    try {
+      writeTerminalCliFolders(localStorage, userId, updated);
+    } catch {
+      setWorkspaceActionError(t("cli.defaultFolderSaveError"));
+    }
+  }
+
   function openCliTerminal(cli: TerminalCli) {
-    const current = tabs.find((tab) => tab.id === activeTabId);
-    const cwd = current?.kind === "terminal" && !current.server ? current.cwd
-      : current?.kind === "explorer" && !current.server ? current.path : undefined;
-    const directory = cwd ?? workingDir ?? "/root/project/forgehub";
+    const directory = cliFolders[cli] ?? cliFallbackFolder;
     const existing = tabs.find((tab) => tab.kind === "terminal" && tab.cli === cli && tab.cwd === directory && !tab.server);
     if (existing) {
       setActiveTabId(existing.id);
@@ -1356,7 +1376,7 @@ export default function WorkspacePage() {
           {tabs.find((tab) => tab.id === activeTabId)?.kind === "terminal" && <Button variant={notesOpen ? "secondary" : "outline"} size="icon" className="h-8 w-8 shrink-0" title={t("terminalNotes.title")} aria-label={t("terminalNotes.title")} aria-pressed={notesOpen} onClick={() => setNotesOpen((open) => !open)}><NotebookPen className="h-4 w-4" /></Button>}
           {/* The active terminal portals its controls menu in here
               (TerminalPane's `controlsSlot`), right of SSH. */}
-          {isAdmin && <TerminalCliLaunchers onLaunch={openCliTerminal} />}
+          {isAdmin && <TerminalCliLaunchers onLaunch={openCliTerminal} folders={cliFolders} fallbackFolder={cliFallbackFolder} onFolderChange={changeCliFolder} />}
           <div ref={setTerminalControlsSlot} className="contents" />
         </div>
 

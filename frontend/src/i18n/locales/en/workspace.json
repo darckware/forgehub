@@ -266,6 +266,11 @@
     "conflict": "These notes changed on another device. Copy your text and reload before saving."
   },
   "cli": {
+    "defaultFolder": "Default folder for {{name}}",
+    "defaultFolderHelp": "Choose the folder used to open this CLI. You can change it at any time.",
+    "closeFolder": "Close folder picker",
+    "clearDefaultFolder": "Remove default folder",
+    "defaultFolderSaveError": "The folder applies on this page, but the browser could not save the preference.",
     "closeDraft": "Close command",
     "launch": "Open {{name}}",
     "launchMenu": "Open agent",

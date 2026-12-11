@@ -1,47 +1,105 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronDown } from "lucide-react";
+import { Bot, ChevronDown, FolderCog, X } from "lucide-react";
 import claudeIcon from "@lobehub/icons-static-png/dark/claude-color.png";
 import codexIcon from "@lobehub/icons-static-png/dark/codex-color.png";
 import agyIcon from "@lobehub/icons-static-png/dark/antigravity-color.png";
+import { WorkingDirBrowser } from "@/components/WorkingDirPicker";
 import { Button } from "@/components/ui/button";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import { usePhoneMenuStyle } from "@/hooks/usePhoneMenuStyle";
-import { terminalCliLaunchers, terminalCliShortcuts, type TerminalCli } from "@/lib/terminalCli";
+import { terminalCliLaunchers, terminalCliShortcuts, type TerminalCliFolders, type TerminalCli } from "@/lib/terminalCli";
 
 const icons = { claude: claudeIcon, codex: codexIcon, agy: agyIcon };
 const runtimes: TerminalCli[] = ["claude", "codex", "agy"];
 
-export function TerminalCliLaunchers({ onLaunch }: { onLaunch: (cli: TerminalCli) => void }) {
+export function TerminalCliLaunchers({ onLaunch, folders, fallbackFolder, onFolderChange }: {
+  onLaunch: (cli: TerminalCli) => void;
+  folders: TerminalCliFolders;
+  fallbackFolder: string;
+  onFolderChange: (cli: TerminalCli, path?: string) => void;
+}) {
   const { t } = useTranslation("workspace");
   const anchor = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<TerminalCli | null>(null);
+  const [browseFrom, setBrowseFrom] = useState<string | undefined>();
+  const dialog = useRef<HTMLDialogElement>(null);
   useClickOutside(anchor, () => setOpen(false), open);
   const style = usePhoneMenuStyle(anchor, open);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (editing && element && !element.open) element.showModal();
+  }, [editing]);
+
+  function openFolder(cli: TerminalCli) {
+    setOpen(false);
+    setBrowseFrom(folders[cli] ?? fallbackFolder);
+    setEditing(cli);
+  }
+
+  function folderButton(cli: TerminalCli, className: string) {
+    const name = terminalCliLaunchers[cli].label;
+    const label = t("cli.defaultFolder", { name });
+    return <Button type="button" variant="outline" size="icon" className={className}
+      aria-label={label} title={folders[cli] ? `${label}: ${folders[cli]}` : label} onClick={() => openFolder(cli)}>
+      <FolderCog className="h-4 w-4" />
+    </Button>;
+  }
+
   return (
     <div ref={anchor} className="relative flex shrink-0 gap-1" onKeyDown={(e) => {
       if (e.key === "Escape") setOpen(false);
     }}>
       {runtimes.map((cli) => {
-        const icon = icons[cli];
-        const label = t("cli.launch", { name: terminalCliLaunchers[cli].label });
-        return (
-          <Button key={cli} type="button" variant="outline" size="icon" className="hidden h-8 w-8 md:inline-flex" aria-label={label} title={label} onClick={() => onLaunch(cli)}>
-            <img src={icon} alt="" className="h-4 w-4" />
+        const name = terminalCliLaunchers[cli].label;
+        const label = t("cli.launch", { name });
+        return <div key={cli} className="hidden md:inline-flex">
+          <Button type="button" variant="outline" size="icon" className="h-8 w-8 rounded-r-none"
+            aria-label={label} title={`${label}: ${folders[cli] ?? fallbackFolder}`} onClick={() => onLaunch(cli)}>
+            <img src={icons[cli]} alt="" className="h-4 w-4" />
           </Button>
-        );
+          {folderButton(cli, "h-8 w-6 rounded-l-none border-l-0")}
+        </div>;
       })}
       <Button type="button" variant="outline" size="sm" className="h-8 gap-1 md:hidden" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Bot className="h-4 w-4" /> {t("cli.launchMenu")}
       </Button>
       {open && <div style={style} className="fixed inset-x-2 z-30 rounded-md border bg-card p-1 shadow-md md:hidden">
-        {runtimes.map((cli) => {
-          const icon = icons[cli];
-          return <Button key={cli} type="button" variant="ghost" className="w-full justify-start gap-2" onClick={() => { setOpen(false); onLaunch(cli); }}>
-            <img src={icon} alt="" className="h-4 w-4" /> {terminalCliLaunchers[cli].label}
-          </Button>;
-        })}
+        {runtimes.map((cli) => (
+          <div className="flex items-center gap-1" key={cli}>
+            <Button type="button" variant="ghost" className="min-w-0 flex-1 justify-start gap-2"
+              onClick={() => { setOpen(false); onLaunch(cli); }}>
+              <img src={icons[cli]} alt="" className="h-4 w-4 shrink-0" />
+              <span>{terminalCliLaunchers[cli].label}</span>
+              <span className="min-w-0 truncate text-xs text-muted-foreground">{folders[cli] ?? fallbackFolder}</span>
+            </Button>
+            {folderButton(cli, "h-8 w-8 shrink-0")}
+          </div>
+        ))}
       </div>}
+      {editing && <dialog ref={dialog} onClose={() => setEditing(null)} aria-labelledby="cli-folder-title"
+        className="m-auto max-h-[85dvh] w-[calc(100%-1rem)] max-w-md overflow-auto rounded-lg border border-border bg-card text-card-foreground shadow-md backdrop:bg-black/60">
+        <header className="flex items-start gap-2 border-b border-border p-3">
+          <div className="min-w-0 flex-1">
+            <h2 id="cli-folder-title" className="font-semibold">{t("cli.defaultFolder", { name: terminalCliLaunchers[editing].label })}</h2>
+            <p className="text-sm text-muted-foreground">{t("cli.defaultFolderHelp")}</p>
+          </div>
+          <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={t("cli.closeFolder")}
+            onClick={() => dialog.current?.close()}><X className="h-4 w-4" /></Button>
+        </header>
+        <WorkingDirBrowser initialPath={browseFrom} onSelect={(path) => {
+          onFolderChange(editing, path);
+          dialog.current?.close();
+        }} />
+        {folders[editing] && <footer className="border-t border-border p-2">
+          <Button size="sm" type="button" variant="ghost" onClick={() => {
+            onFolderChange(editing);
+            dialog.current?.close();
+          }}>{t("cli.clearDefaultFolder")}</Button>
+        </footer>}
+      </dialog>}
     </div>
   );
 }
