@@ -26,7 +26,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TerminalCliLaunchers } from "@/components/TerminalCliShortcuts";
-import { detectTerminalCli, readTerminalCliFolders, terminalCliLaunchers, terminalCliTabLabel, TERMINAL_TAB_LABEL_MAX, writeTerminalCliFolders, type TerminalCli, type TerminalCliFolders } from "@/lib/terminalCli";
+import { detectTerminalCli, readTerminalCliFolders, terminalCliCommandForTab, terminalCliLaunchers, terminalCliTabLabel, TERMINAL_TAB_LABEL_MAX, writeTerminalCliFolders, type TerminalCli, type TerminalCliFolders } from "@/lib/terminalCli";
 import { useAuthStore } from "@/store/authStore";
 import { TerminalPane, type TerminalDraftHandle } from "@/components/TerminalPane";
 import { TerminalNotes } from "@/components/TerminalNotes";
@@ -839,12 +839,12 @@ export default function WorkspacePage() {
 
   function openCliTerminal(cli: TerminalCli) {
     const directory = cliFolders[cli] ?? cliFallbackFolder;
-    const existing = tabs.find((tab) => tab.kind === "terminal" && tab.cli === cli && tab.cwd === directory && !tab.server);
+    const { command } = terminalCliLaunchers[cli];
+    const existing = tabs.find((tab) => tab.kind === "terminal" && tab.cli === cli && tab.command === command && tab.cwd === directory && !tab.server);
     if (existing) {
       setActiveTabId(existing.id);
       return;
     }
-    const { command } = terminalCliLaunchers[cli];
     const label = terminalCliTabLabel(cli, directory);
     const id = crypto.randomUUID();
     setTabs((currentTabs) => [...currentTabs, { kind: "terminal", id, label, command, cwd: directory, cli }]);
@@ -1459,7 +1459,7 @@ export default function WorkspacePage() {
               <div className="min-w-0 flex-1">
                 <TerminalPane
                   sessionId={tab.id}
-                  command={tab.cli ? terminalCliLaunchers[tab.cli].command : tab.command}
+                  command={terminalCliCommandForTab(tab)}
                   draftHandle={tab.id === activeTabId ? activeTerminalDraft : undefined}
                   cwd={tab.cwd}
                   serverId={tab.server?.id}

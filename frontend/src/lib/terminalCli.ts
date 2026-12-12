@@ -1,10 +1,16 @@
 export const terminalCliLaunchers = {
-  claude: { label: "Claude", command: "claude --permission-mode auto" },
-  codex: { label: "Codex", command: "codex --sandbox workspace-write --ask-for-approval never" },
-  agy: { label: "Agy", command: "agy --sandbox --mode auto" },
+  claude: { label: "Claude", command: "IS_SANDBOX=1 claude --dangerously-skip-permissions" },
+  codex: { label: "Codex", command: "codex --dangerously-bypass-approvals-and-sandbox" },
+  agy: { label: "Agy", command: "agy --dangerously-skip-permissions" },
 } as const;
 
 export type TerminalCli = keyof typeof terminalCliLaunchers;
+
+export function terminalCliCommandForTab(tab: { cli?: TerminalCli; command?: string }): string | undefined {
+  // A restored tab only replays a command it actually saved. CLI presets are
+  // inserted by the explicit launcher action, never inferred during restore.
+  return tab.command;
+}
 
 export function detectTerminalCli(command?: string, label?: string): TerminalCli | undefined {
   const launcher = command?.trim();
