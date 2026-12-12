@@ -11,6 +11,7 @@ const appleNavigator = navigator as Navigator & { standalone?: boolean };
 
 export const isAppleMobile = /iPad|iPhone|iPod/i.test(navigator.userAgent)
   || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/i.test(navigator.userAgent);
 
 function isInstallDevice() {
   return window.isSecureContext && (isAppleMobile || /Android|Mobile/i.test(navigator.userAgent) || touchDevice.matches);
@@ -32,7 +33,7 @@ function readState(): InstallState {
       && !installed
       && !standalone.matches
       && !appleNavigator.standalone
-      && (isAppleMobile || deferredPrompt !== null),
+      && (isAppleMobile || isAndroid || deferredPrompt !== null || installing),
     installing,
   };
 }
