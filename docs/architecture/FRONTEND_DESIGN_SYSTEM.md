@@ -1,6 +1,12 @@
 # Design system do ForgeHub
 
-A identidade visual usa o conceito 04 do kit `docs/ForgeHub_Kit_Marketing_v2.0.zip`, com o símbolo corrigido na revisão 2.0. As versões do logotipo com a assinatura “AI SOFTWARE ORCHESTRATION” para fundo claro e escuro ficam em `frontend/public/brand/`. O símbolo também é usado no favicon, e os ícones de aplicativo fornecidos pelo kit são usados na PWA. As fontes Inter, Space Grotesk e JetBrains Mono são servidas pelo próprio frontend, com as respectivas licenças OFL.
+A identidade visual usa o conceito 04 do kit `docs/ForgeHub_Kit_Marketing_v2.2.zip`. Os SVGs horizontais com a assinatura “AI SOFTWARE ORCHESTRATION” para fundos claro e escuro ficam em `frontend/public/brand/`; o símbolo e os ícones PWA também correspondem aos arquivos do kit. As fontes Inter, Space Grotesk e JetBrains Mono são servidas pelo próprio frontend, com as respectivas licenças OFL.
+
+## Fundos de login
+
+O kit v2.2 inclui fundos SVG e PNG separados para os temas claro e escuro. Os SVGs não incluem formulário nem imagem raster incorporada; quando usados, devem preencher a área com `background-size: cover` e `background-position: center`. Em telas pequenas, o kit recomenda usar uma cor sólida. A tela atual ainda usa o fundo animado `ForgeBackdrop` de `frontend/src/pages/auth/LoginPage.tsx`.
+
+O pacote também fornece tokens de cor, tipografia, espaçamento e componentes. As telas existentes continuam usando os tokens Tailwind/CSS já definidos em `frontend/src/index.css`; consulte o kit como referência visual, sem substituir esses tokens globalmente durante uma correção localizada.
 
 ## Padrão de busca na barra lateral das aplicações
 
