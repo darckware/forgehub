@@ -6,6 +6,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => cache.add(APP_SHELL))
+      .catch(() => undefined)
       .then(() => self.skipWaiting())
   );
 });
@@ -31,21 +32,36 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request).catch(async () => (await caches.match(APP_SHELL)) || Response.error())
+      fetch(request).catch(async () => {
+        try {
+          return (await caches.match(APP_SHELL)) || Response.error();
+        } catch {
+          return Response.error();
+        }
+      })
     );
     return;
   }
 
   if (!STATIC_PATHS.some((path) => url.pathname.startsWith(path))) return;
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request).then(async (response) => {
-        const contentType = response.headers.get("Content-Type") || "";
-        if (!response.ok || response.redirected || contentType.includes("text/html")) return response;
-        await (await caches.open(CACHE_NAME)).put(request, response.clone());
-        return response;
-      });
-    })
-  );
+  event.respondWith((async () => {
+    let cached;
+    try {
+      cached = await caches.match(request);
+    } catch {
+      // CacheStorage read failures should not block an online asset request.
+    }
+    if (cached) return cached;
+
+    const response = await fetch(request);
+    const contentType = response.headers.get("Content-Type") || "";
+    const vary = response.headers.get("Vary") || "";
+    if (response.status !== 200 || response.redirected || contentType.includes("text/html") || vary.trim() === "*") return response;
+    try {
+      await (await caches.open(CACHE_NAME)).put(request, response.clone());
+    } catch {
+      // A CacheStorage/quota failure must not turn a successful network asset into a failed request.
+    }
+    return response;
+  })());
 });
