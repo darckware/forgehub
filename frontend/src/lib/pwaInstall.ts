@@ -5,7 +5,7 @@ interface NativeInstallPrompt extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-const standalone = window.matchMedia("(display-mode: standalone)");
+const installedDisplay = window.matchMedia("(display-mode: fullscreen), (display-mode: standalone), (display-mode: minimal-ui)");
 const touchDevice = window.matchMedia("(pointer: coarse)");
 const appleNavigator = navigator as Navigator & { standalone?: boolean };
 
@@ -31,7 +31,7 @@ function readState(): InstallState {
   return {
     available: isInstallDevice()
       && !installed
-      && !standalone.matches
+      && !installedDisplay.matches
       && !appleNavigator.standalone
       && (isAppleMobile || isAndroid || deferredPrompt !== null || installing),
     installing,
@@ -50,7 +50,7 @@ function refresh() {
 // Register once when the app loads. The browser may offer installation before
 // the user opens the sidebar, and the same prompt can only be used once.
 window.addEventListener("beforeinstallprompt", (event) => {
-  if (!isInstallDevice() || installed || standalone.matches || installing) return;
+  if (!isInstallDevice() || installed || installedDisplay.matches || installing) return;
   const candidate = event as NativeInstallPrompt;
   if (typeof candidate.prompt !== "function") return;
   event.preventDefault();
@@ -62,7 +62,7 @@ window.addEventListener("appinstalled", () => {
   deferredPrompt = null;
   refresh();
 });
-standalone.addEventListener("change", refresh);
+installedDisplay.addEventListener("change", refresh);
 touchDevice.addEventListener("change", refresh);
 
 const subscribe = (listener: () => void) => {

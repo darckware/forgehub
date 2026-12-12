@@ -5,8 +5,7 @@
   "description": "Workspace ForgeHub para operação e desenvolvimento.",
   "start_url": "/",
   "scope": "/",
-  "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display": "fullscreen",
   "background_color": "#0b1020",
   "theme_color": "#0b1020",
   "icons": [
