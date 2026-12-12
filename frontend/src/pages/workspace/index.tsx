@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import {
   Bot,
   ChevronDown,
+  ChevronUp,
   FolderOpen,
   Globe2,
   Loader2,
@@ -25,9 +26,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TerminalCliLaunchers } from "@/components/TerminalCliShortcuts";
-import { terminalCliLaunchers, type TerminalCli } from "@/lib/terminalCli";
+import { detectTerminalCli, readTerminalCliFolders, terminalCliCommandForTab, terminalCliLaunchers, terminalCliTabLabel, TERMINAL_TAB_LABEL_MAX, writeTerminalCliFolders, type TerminalCli, type TerminalCliFolders } from "@/lib/terminalCli";
 import { useAuthStore } from "@/store/authStore";
-import { TerminalPane } from "@/components/TerminalPane";
+import { TerminalPane, type TerminalDraftHandle } from "@/components/TerminalPane";
 import { TerminalNotes } from "@/components/TerminalNotes";
 import { ApiError, apiClient } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -43,6 +44,7 @@ import { useTerminalSessions, useTerminalMetadata, useUpdateTerminalMetadata } f
 import { chatKeys, chatSessionsHostStatusKey, useChatSessionsHostStatus } from "@/hooks/useChat";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import { usePhoneMenuStyle } from "@/hooks/usePhoneMenuStyle";
+import { useTerminalViewport } from "@/hooks/useTerminalViewport";
 import { ChatPane, clearChatTabStaging } from "@/components/chat/ChatPane";
 import { TelegramPane } from "@/components/TelegramPane";
 import { useChattableAgents } from "@/hooks/useAgent";
@@ -75,8 +77,6 @@ const DEFAULT_APP_URL = "http://localhost:5174";
 // removed on 2026-12-11 (Marcelo: "remover Canais ... Com isso remove a aba
 // Conversas", "ficando ele como tela principal"). Agent-to-agent talk goes
 // through Messages.
-const TAB_LABEL_MAX = 40;
-
 function WorkspaceTabItem({
   tab,
   label,
@@ -118,7 +118,7 @@ function WorkspaceTabItem({
   };
   const finishEditing = (save: boolean) => {
     setEditing(false);
-    const next = draft.trim().slice(0, TAB_LABEL_MAX);
+    const next = draft.trim().slice(0, TERMINAL_TAB_LABEL_MAX);
     if (save && next && next !== label) onRename?.(next);
   };
 
@@ -129,7 +129,7 @@ function WorkspaceTabItem({
         <input
           autoFocus
           value={draft}
-          maxLength={TAB_LABEL_MAX}
+          maxLength={TERMINAL_TAB_LABEL_MAX}
           aria-label={renameLabel}
           className="w-36 rounded border border-border bg-background px-1 text-sm outline-none focus:border-primary max-md:text-base"
           onFocus={(event) => event.target.select()}
@@ -636,7 +636,31 @@ export default function WorkspacePage() {
   const { t } = useTranslation("workspace");
   const { t: tExplorer } = useTranslation("explorer");
   const isAdmin = useAuthStore((state) => state.user?.is_admin);
+  const userId = useAuthStore((state) => state.user?.id);
+  const [folderSelection, setFolderSelection] = useState<{ userId: string; folders: TerminalCliFolders }>();
+  const cliFolders = userId
+    ? folderSelection?.userId === userId ? folderSelection.folders : readTerminalCliFolders(localStorage, userId)
+    : {};
   const [terminalControlsSlot, setTerminalControlsSlot] = useState<HTMLDivElement | null>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const [toolbarCollapsed, setToolbarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(WORKSPACE_STORAGE_KEYS.toolbarCollapsed) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  function toggleToolbar() {
+    const collapsed = !toolbarCollapsed;
+    setToolbarCollapsed(collapsed);
+    try {
+      localStorage.setItem(WORKSPACE_STORAGE_KEYS.toolbarCollapsed, collapsed ? "1" : "0");
+    } catch {
+      // The toolbar still works when browser storage is unavailable.
+    }
+  }
+  const activeTerminalDraft = useRef<TerminalDraftHandle | null>(null);
   const { data: terminalMetadata, isSuccess: metadataLoaded } = useTerminalMetadata();
   const updateTerminalMetadata = useUpdateTerminalMetadata();
   const [notesOpen, setNotesOpen] = useState(false);
@@ -772,17 +796,55 @@ export default function WorkspacePage() {
     setActiveTabId(id);
   }
 
+  const directoryTab = tabs.find((tab) => tab.id === activeTabId);
+  useTerminalViewport(workspaceRef, directoryTab?.kind === "terminal");
+  const activeLocalDirectory = directoryTab?.kind === "terminal" && !directoryTab.server ? directoryTab.cwd
+    : directoryTab?.kind === "explorer" && !directoryTab.server ? directoryTab.path : undefined;
+  const cliFallbackFolder = activeLocalDirectory ?? workingDir ?? "/root/project/forgehub";
+
+  function cliForTerminal(tab: WorkspaceTab & { kind: "terminal" }) {
+    return tab.cli ?? detectTerminalCli(tab.command, terminalMetadata?.[tab.id]?.label ?? tab.label);
+  }
+
+  const activeCli = directoryTab?.kind === "terminal" ? cliForTerminal(directoryTab) : undefined;
+
+  function openCatalogTerminal(cli: TerminalCli) {
+    const directory = cliFolders[cli] ?? cliFallbackFolder;
+    const matchingTabs = tabs.filter(
+      (tab): tab is WorkspaceTab & { kind: "terminal" } => tab.kind === "terminal" && cliForTerminal(tab) === cli,
+    );
+    const existing = matchingTabs.find((tab) => !tab.server && tab.cwd === directory) ?? matchingTabs[0];
+    if (existing) setActiveTabId(existing.id);
+    else openCliTerminal(cli);
+  }
+
+  function insertCatalogDraft(cli: TerminalCli, text: string) {
+    const target = activeTerminalDraft.current;
+    return activeCli === cli && target?.sessionId === activeTabId ? target.insert(text) : false;
+  }
+
+  function changeCliFolder(cli: TerminalCli, path?: string) {
+    if (!userId) return;
+    const updated = { ...cliFolders };
+    if (path) updated[cli] = path;
+    else delete updated[cli];
+    setFolderSelection({ userId, folders: updated });
+    try {
+      writeTerminalCliFolders(localStorage, userId, updated);
+    } catch {
+      setWorkspaceActionError(t("cli.defaultFolderSaveError"));
+    }
+  }
+
   function openCliTerminal(cli: TerminalCli) {
-    const current = tabs.find((tab) => tab.id === activeTabId);
-    const cwd = current?.kind === "terminal" && !current.server ? current.cwd
-      : current?.kind === "explorer" && !current.server ? current.path : undefined;
-    const directory = cwd ?? workingDir ?? "/root/project/forgehub";
-    const existing = tabs.find((tab) => tab.kind === "terminal" && tab.cli === cli && tab.cwd === directory && !tab.server);
+    const directory = cliFolders[cli] ?? cliFallbackFolder;
+    const { command } = terminalCliLaunchers[cli];
+    const existing = tabs.find((tab) => tab.kind === "terminal" && tab.cli === cli && tab.command === command && tab.cwd === directory && !tab.server);
     if (existing) {
       setActiveTabId(existing.id);
       return;
     }
-    const { label, command } = terminalCliLaunchers[cli];
+    const label = terminalCliTabLabel(cli, directory);
     const id = crypto.randomUUID();
     setTabs((currentTabs) => [...currentTabs, { kind: "terminal", id, label, command, cwd: directory, cli }]);
     setActiveTabId(id);
@@ -1175,7 +1237,7 @@ export default function WorkspacePage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col md:pl-4">
+    <div ref={workspaceRef} className="flex min-h-0 flex-1 flex-col md:pl-4">
       {chatableAgents.length === 0 ? (
         <div className="flex h-[60vh] items-center justify-center text-center text-muted-foreground">
           <div>
@@ -1185,21 +1247,26 @@ export default function WorkspacePage() {
         </div>
       ) : (
       <>
-      <div className="flex flex-col border-b border-border">
-        {/* Toolbar: static actions, then SSH and the terminal's controls.
-            Wraps below md -- kept on one line, a phone clipped everything
-            past the SSH menu. Not
-            overflow-x-auto: that would also clip the dropdowns hanging off
-            these buttons. Those dropdowns (SSH, terminal controls, tabs,
-            sessions) are `max-md:fixed max-md:inset-x-2` on a phone: anchored
-            to a button that wrapped near either edge, a fixed-width menu ran
-            off the screen (2026-09-27). Their `top` comes from
-            usePhoneMenuStyle -- a fixed `top-full` is the viewport's bottom.
-            max-md: this is the page's first row since the Conversas/Canais
-            bar left (2026-12-11), so it makes room for the Sidebar's floating
-            mobile menu trigger (fixed, 36px at top/left 12px): pl-14 clears
-            it, py-3 lines the buttons up with it. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-1.5 xl:flex-nowrap max-md:py-3 max-md:pl-14">
+      <div className="flex shrink-0 flex-col border-b border-border">
+        {/* Toolbar: static actions, then SSH and terminal controls. It wraps
+            to fit the workspace and keeps anchored dropdowns visible. On
+            phones, the padding clears the floating sidebar trigger; menus
+            use viewport-aware positioning from usePhoneMenuStyle. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-1.5 max-md:py-3 max-md:pl-14">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 shrink-0 gap-1.5 md:hidden"
+            aria-expanded={!toolbarCollapsed}
+            aria-controls="workspace-toolbar-actions"
+            aria-label={t(toolbarCollapsed ? "toolbar.expand" : "toolbar.collapse")}
+            onClick={toggleToolbar}
+          >
+            {toolbarCollapsed ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
+            {t("toolbar.tools")}
+          </Button>
+          <div id="workspace-toolbar-actions" className={cn("contents", toolbarCollapsed && "max-md:hidden")}>
           <Button
             variant={activeChatTab && !activeChatTab.historyCollapsed ? "secondary" : "outline"}
             size="icon"
@@ -1285,8 +1352,17 @@ export default function WorkspacePage() {
           {tabs.find((tab) => tab.id === activeTabId)?.kind === "terminal" && <Button variant={notesOpen ? "secondary" : "outline"} size="icon" className="h-8 w-8 shrink-0" title={t("terminalNotes.title")} aria-label={t("terminalNotes.title")} aria-pressed={notesOpen} onClick={() => setNotesOpen((open) => !open)}><NotebookPen className="h-4 w-4" /></Button>}
           {/* The active terminal portals its controls menu in here
               (TerminalPane's `controlsSlot`), right of SSH. */}
-          {isAdmin && <TerminalCliLaunchers onLaunch={openCliTerminal} />}
+          {isAdmin && <TerminalCliLaunchers
+            onLaunch={openCliTerminal}
+            folders={cliFolders}
+            fallbackFolder={cliFallbackFolder}
+            onFolderChange={changeCliFolder}
+            activeCli={activeCli}
+            onOpenCatalogTerminal={openCatalogTerminal}
+            onInsert={insertCatalogDraft}
+          />}
           <div ref={setTerminalControlsSlot} className="contents" />
+          </div>
         </div>
 
         {/* Dedicated tab strip: sortable (drag-and-drop) + horizontal scroll. */}
@@ -1359,7 +1435,7 @@ export default function WorkspacePage() {
         onCancel={() => setTerminateTarget(null)}
       />
 
-      <div className="relative flex-1">
+      <div className="relative min-h-0 flex-1">
         {tabs.map((tab) =>
           tab.kind === "chat" ? (
             <div key={tab.id} id={`workspace-panel-${tab.id}`} role="tabpanel" className={cn("absolute inset-0", tab.id !== activeTabId && "hidden")}>
@@ -1379,8 +1455,18 @@ export default function WorkspacePage() {
               />
             </div>
           ) : tab.kind === "terminal" ? (
-            <div key={tab.id} id={`workspace-panel-${tab.id}`} role="tabpanel" className={cn("absolute inset-0 flex p-2", tab.id !== activeTabId && "hidden")}>
-              <div className="min-w-0 flex-1"><TerminalPane sessionId={tab.id} command={tab.cli ? terminalCliLaunchers[tab.cli].command : tab.command} cli={tab.cli} cwd={tab.cwd} serverId={tab.server?.id} active={tab.id === activeTabId} controlsSlot={terminalControlsSlot} /></div>
+            <div key={tab.id} id={`workspace-panel-${tab.id}`} role="tabpanel" className={cn("absolute inset-0 flex p-2 max-md:pb-0", tab.id !== activeTabId && "hidden")}>
+              <div className="min-w-0 flex-1">
+                <TerminalPane
+                  sessionId={tab.id}
+                  command={terminalCliCommandForTab(tab)}
+                  draftHandle={tab.id === activeTabId ? activeTerminalDraft : undefined}
+                  cwd={tab.cwd}
+                  serverId={tab.server?.id}
+                  active={tab.id === activeTabId}
+                  controlsSlot={terminalControlsSlot}
+                />
+              </div>
               {metadataLoaded && <TerminalNotes sessionId={tab.id} label={terminalMetadata?.[tab.id]?.label ?? tab.label} notes={terminalMetadata?.[tab.id]?.notes ?? ""} open={notesOpen} onClose={() => setNotesOpen(false)} />}
             </div>
           ) : tab.kind === "telegram" ? (

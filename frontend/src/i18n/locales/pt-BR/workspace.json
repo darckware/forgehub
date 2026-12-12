@@ -1,5 +1,8 @@
 {
   "toolbar": {
+    "tools": "Tools",
+    "expand": "Expandir barra de ferramentas",
+    "collapse": "Recolher barra de ferramentas",
     "openAgentTelegram": "Abrir Telegram do agente",
     "vpsProduction": "VPS / Produção (Darckware)",
     "semedClient": "SEMED (Cliente / Cloudflare)",
@@ -185,11 +188,17 @@
     "conflict": "Esta anotação foi alterada em outro dispositivo. Copie seu texto e recarregue antes de salvar."
   },
   "cli": {
+    "defaultFolder": "Pasta padrão do {{name}}",
+    "defaultFolderHelp": "Escolha a pasta usada ao abrir este CLI. Você pode trocá-la quando quiser.",
+    "closeFolder": "Fechar seletor de pasta",
+    "clearDefaultFolder": "Remover pasta padrão",
+    "defaultFolderSaveError": "A pasta vale nesta página, mas o navegador não conseguiu salvar a preferência.",
     "closeDraft": "Fechar comando",
     "launch": "Abrir {{name}}",
     "launchMenu": "Abrir agente",
     "commands": "Comandos",
-    "autonomy": "{{name}} · autonomia configurada",
+    "commandsFor": "Comandos do {{name}}",
+    "openCatalogTerminal": "Abrir aba do {{name}}",
     "editBeforeEnter": "O atalho preenche a entrada. Complete o comando e pressione Enter.",
     "connecting": "Aguardando a conexão do terminal.",
     "recent": "Pode exigir versão recente",

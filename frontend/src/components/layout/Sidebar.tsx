@@ -15,8 +15,9 @@ import { UserSettingsMenu } from "@/components/layout/UserSettingsMenu";
 import { NotificationBell } from "@/components/layout/NotificationBell";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import { NAV_SECTIONS, isNavEntryVisible, type NavGroupEntry, type NavLinkEntry } from "@/components/layout/navSections";
-import { Logo, LogoMark } from "@/components/Logo";
+import { LogoMark, SidebarLogo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
+import { PwaInstallButton } from "@/components/PwaInstallButton";
 import { useAuthStore } from "@/store/authStore";
 import { usePermission } from "@/hooks/usePermission";
 import { computeInboxTotalCount, useDemands } from "@/hooks/useDemands";
@@ -233,6 +234,20 @@ export function Sidebar() {
     );
   };
 
+  const searchButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="h-8 w-8 shrink-0"
+      aria-label={t("sidebar.search")}
+      title={t("sidebar.searchHint")}
+      onClick={() => setPaletteOpen(true)}
+    >
+      <Search className="h-4 w-4" />
+    </Button>
+  );
+
   const renderEntry = (entry: NavLinkEntry | NavGroupEntry): React.ReactNode => {
     if (entry.type === "link") return renderLink(entry);
     return renderGroup(entry);
@@ -261,7 +276,7 @@ export function Sidebar() {
 
       <aside
         className={cn(
-          "flex h-screen flex-col border-r border-border bg-card transition-[width] duration-200",
+          "flex h-full shrink-0 flex-col border-r border-border bg-card transition-[width] duration-200",
           isMobile
             ? cn(
                 "fixed inset-y-0 left-0 z-40 w-64 transition-transform duration-200",
@@ -269,13 +284,13 @@ export function Sidebar() {
               )
             : effectiveCollapsed
             ? "w-16"
-            : "w-60"
+            : "w-64"
         )}
       >
         <div
           className={cn(
-            "flex h-16 items-center border-b border-border",
-            effectiveCollapsed ? "justify-center px-2" : "justify-between px-6"
+            "flex h-16 shrink-0 items-center border-b border-border",
+            effectiveCollapsed ? "justify-center px-2" : "justify-between gap-2 px-3"
           )}
         >
           {effectiveCollapsed && !isMobile ? (
@@ -295,41 +310,31 @@ export function Sidebar() {
               </span>
             </button>
           ) : (
-            <Logo iconOnly={effectiveCollapsed} />
+            <SidebarLogo />
           )}
-          {!effectiveCollapsed && !isMobile && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t("sidebar.collapseSidebar")}
-              title={t("sidebar.collapseSidebar")}
-              onClick={toggleSidebar}
-            >
-              <PanelLeftClose className="h-4 w-4" />
-            </Button>
+          {!effectiveCollapsed && (
+            <div className="flex shrink-0 items-center gap-1">
+              {searchButton}
+              {!isMobile && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 shrink-0"
+                  aria-label={t("sidebar.collapseSidebar")}
+                  title={t("sidebar.collapseSidebar")}
+                  onClick={toggleSidebar}
+                >
+                  <PanelLeftClose className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
           )}
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-4">
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            title={t("sidebar.searchHint")}
-            className={cn(
-              "flex w-full items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
-              effectiveCollapsed && "justify-center px-2"
-            )}
-          >
-            <Search className="h-4 w-4 shrink-0" />
-            {!effectiveCollapsed && (
-              <>
-                <span className="flex-1 text-left">{t("sidebar.search")}</span>
-                <kbd className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px]">
-                  {navigator.platform.toLowerCase().includes("mac") ? "⌘K" : "Ctrl K"}
-                </kbd>
-              </>
-            )}
-          </button>
+        <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-4">
+          {effectiveCollapsed && <div className="flex justify-center">{searchButton}</div>}
+          <PwaInstallButton compact={effectiveCollapsed} className="w-full" />
           {NAV_SECTIONS.map((section) => {
             // Icon-rail mode ignores section collapse -- there's no label to
             // click there, so items always render as bare icons.
@@ -369,7 +374,7 @@ export function Sidebar() {
           })}
         </nav>
 
-        <div className="space-y-1 border-t border-border p-3">
+        <div className="shrink-0 space-y-1 border-t border-border p-3">
           {user && !effectiveCollapsed && (
             <div className="flex items-center gap-1 rounded-md px-3 py-2 mb-1">
               <UserSettingsMenu

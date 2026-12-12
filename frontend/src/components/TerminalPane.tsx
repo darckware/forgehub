@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Dispatch, type Ref, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Terminal } from "@xterm/xterm";
@@ -6,8 +6,6 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { ArrowDownToLine, ImagePlus, Loader2, SendHorizontal, X } from "lucide-react";
 import "@xterm/xterm/css/xterm.css";
-import { TerminalCliShortcuts } from "@/components/TerminalCliShortcuts";
-import type { TerminalCli } from "@/lib/terminalCli";
 import { TerminalToolbar } from "@/components/TerminalToolbar";
 import { JumpToBottomButton } from "@/components/JumpToBottomButton";
 import { ApiError, apiClient, getToken } from "@/lib/api";
@@ -43,6 +41,11 @@ function getStoredFontSize(): number {
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || window.location.origin;
 const WS_BASE = API_BASE.replace(/^http/, "ws");
 
+export interface TerminalDraftHandle {
+  sessionId: string;
+  insert: (text: string) => boolean;
+}
+
 interface TerminalPaneProps {
   /** Stable id for this tab (the tmux session name on the host) -- reusing
    * the same id across reconnects (e.g. after navigating away and back) is
@@ -53,7 +56,7 @@ interface TerminalPaneProps {
    * undefined for a plain bash session. Only applied when the host-bridge
    * creates the session for the first time -- ignored on reattach. */
   command?: string;
-  cli?: TerminalCli;
+  draftHandle?: Ref<TerminalDraftHandle>;
   /** Host directory to `cd` into before the launcher (or the bare shell)
    * starts -- see WorkingDirPicker. */
   cwd?: string;
@@ -177,7 +180,7 @@ function TerminalTouchInput({
   }
 
   return (
-    <div className="shrink-0 space-y-1.5 border-t border-border bg-background p-1.5">
+    <div className="shrink-0 space-y-1.5 border-t border-border bg-background p-1.5 max-md:pb-[max(0.375rem,env(safe-area-inset-bottom))]">
       <div className="flex gap-1 overflow-x-auto">
         {TOUCH_KEYS.map((key) => {
           const armed = "action" in key && key.action === "ctrl" && ctrlArmed;
@@ -247,7 +250,7 @@ function TerminalTouchInput({
           {t("terminal.touchImageError", { error: imageError })}
         </p>
       )}
-      <div className="flex min-w-0 items-end gap-2">
+      <div className="flex min-w-0 items-stretch gap-2">
         <textarea
           value={text}
           onChange={(e) => {
@@ -285,7 +288,7 @@ function TerminalTouchInput({
           onClick={submit}
           aria-label={t("terminal.touchInputSend")}
           title={t("terminal.touchInputSend")}
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground active:opacity-80"
+          className="flex w-12 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground active:opacity-80"
         >
           <SendHorizontal className="h-5 w-5" />
         </button>
@@ -294,7 +297,7 @@ function TerminalTouchInput({
   );
 }
 
-export function TerminalPane({ sessionId, command, cli, cwd, active, serverId, controlsSlot }: TerminalPaneProps) {
+export function TerminalPane({ sessionId, command, draftHandle, cwd, active, serverId, controlsSlot }: TerminalPaneProps) {
   const { t } = useTranslation("workspace");
   const containerRef = useRef<HTMLDivElement>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -392,6 +395,8 @@ export function TerminalPane({ sessionId, command, cli, cwd, active, serverId, c
     }
     return true;
   }
+
+  useImperativeHandle(draftHandle, () => ({ sessionId, insert: insertCliText }));
 
   const touchInputRef = useRef(touchInput);
   touchInputRef.current = touchInput;
@@ -528,7 +533,7 @@ export function TerminalPane({ sessionId, command, cli, cwd, active, serverId, c
     const term = new Terminal({
       cursorBlink: true,
       fontSize: getStoredFontSize(),
-      theme: { background: "#0a0a0f" },
+      theme: { background: "#0b1020" },
       linkHandler: {
         activate: (_event, uri) => openLink(uri),
       },
@@ -659,6 +664,16 @@ export function TerminalPane({ sessionId, command, cli, cwd, active, serverId, c
     // /ws-ticket + /ws), and put only that short-lived ticket in the URL.
     let ws: WebSocket | null = null;
     let cancelled = false;
+    // Measure the font only after it has loaded, so xterm does not fit its
+    // columns using the fallback font and keep those stale cell dimensions.
+    void document.fonts?.load(`${term.options.fontSize}px "JetBrains Mono"`).then((fonts) => {
+      if (cancelled || fonts.length === 0) return;
+      term.options.fontFamily = '"JetBrains Mono", monospace';
+      if (isTerminalContainerVisible(container)) {
+        fitAddon.fit();
+        sendResize();
+      }
+    }).catch(() => { /* Keep xterm's system font if the web font is unavailable. */ });
     let hasConnectedOnce = false;
     let pingTimer: ReturnType<typeof setInterval> | undefined;
     const PING_INTERVAL_MS = 25_000;
@@ -944,7 +959,6 @@ export function TerminalPane({ sessionId, command, cli, cwd, active, serverId, c
       {active &&
         controlsSlot &&
         createPortal(
-          <>
           <TerminalToolbar
             copied={copied}
             onCopy={() => void handleCopy()}
@@ -962,9 +976,7 @@ export function TerminalPane({ sessionId, command, cli, cwd, active, serverId, c
               }
               setTouchInput((v) => !v);
             }}
-          />
-          {cli && <TerminalCliShortcuts cli={cli} cwd={cwd} connected={connected} onInsert={insertCliText} />}
-          </>,
+          />,
           controlsSlot,
         )}
 

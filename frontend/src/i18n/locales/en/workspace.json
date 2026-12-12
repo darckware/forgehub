@@ -1,5 +1,8 @@
 {
   "toolbar": {
+    "tools": "Tools",
+    "expand": "Expand toolbar",
+    "collapse": "Collapse toolbar",
     "openAgentTelegram": "Open agent Telegram",
     "vpsProduction": "VPS / Production (Darckware)",
     "semedClient": "SEMED (Client / Cloudflare)",
@@ -185,11 +188,17 @@
     "conflict": "These notes changed on another device. Copy your text and reload before saving."
   },
   "cli": {
+    "defaultFolder": "Default folder for {{name}}",
+    "defaultFolderHelp": "Choose the folder used to open this CLI. You can change it at any time.",
+    "closeFolder": "Close folder picker",
+    "clearDefaultFolder": "Remove default folder",
+    "defaultFolderSaveError": "The folder applies on this page, but the browser could not save the preference.",
     "closeDraft": "Close command",
     "launch": "Open {{name}}",
     "launchMenu": "Open agent",
     "commands": "Commands",
-    "autonomy": "{{name}} · autonomy configured",
+    "commandsFor": "{{name}} commands",
+    "openCatalogTerminal": "Open {{name}} tab",
     "editBeforeEnter": "Shortcuts fill the input. Finish the command and press Enter.",
     "connecting": "Waiting for the terminal connection.",
     "recent": "May require a recent version",

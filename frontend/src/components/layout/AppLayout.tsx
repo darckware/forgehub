@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Sidebar } from "@/components/layout/Sidebar";
@@ -19,11 +20,46 @@ export function AppLayout() {
   // standard page padding) -- every other page still gets the normal p-8
   // gutter.
   const pathname = useLocation().pathname;
+  const isWorkspace = pathname.startsWith("/workspace");
+  const shellRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const shell = shellRef.current;
+    const viewport = window.visualViewport;
+    if (!isWorkspace || !shell || !viewport) return;
+
+    const touch = window.matchMedia("(pointer: coarse), (max-width: 767px)");
+    const clearSize = () => {
+      shell.style.removeProperty("max-width");
+      shell.style.removeProperty("max-height");
+    };
+    const fitDesktopViewport = () => {
+      if (touch.matches) {
+        clearSize();
+        return;
+      }
+      // Trackpad zoom can shrink the visible desktop viewport without
+      // triggering a layout resize. The terminal fits inside this shell.
+      shell.style.maxWidth = `${viewport.width}px`;
+      shell.style.maxHeight = `${viewport.height}px`;
+    };
+
+    fitDesktopViewport();
+    viewport.addEventListener("resize", fitDesktopViewport);
+    window.addEventListener("resize", fitDesktopViewport);
+    touch.addEventListener("change", fitDesktopViewport);
+    return () => {
+      viewport.removeEventListener("resize", fitDesktopViewport);
+      window.removeEventListener("resize", fitDesktopViewport);
+      touch.removeEventListener("change", fitDesktopViewport);
+      clearSize();
+    };
+  }, [isWorkspace]);
   // Pages that manage their own full-bleed layout (terminal fills viewport,
   // database/diagram needs height-constrained flex columns, tools scrolls
   // inside its own grid, etc.)
   const isFullBleed =
-    pathname.startsWith("/workspace") ||
+    isWorkspace ||
     pathname.startsWith("/database") ||
     pathname.startsWith("/tools") ||
     pathname.startsWith("/skills") ||
@@ -35,17 +71,9 @@ export function AppLayout() {
     pathname.startsWith("/demands");
 
   return (
-    <div className="flex min-h-screen w-full bg-background">
+    <div ref={shellRef} className="flex h-screen w-full bg-background supports-[height:100dvh]:h-dvh">
       <Sidebar />
-      {/* h-screen (not min-h-screen like the outer row): both <main>'s
-          overflow-y-auto and AssistantDrawer's h-full need a definite
-          ancestor height to actually contain their own scrolling instead
-          of growing the page. */}
-      {/* h-dvh after h-screen: on mobile browsers 100vh includes the area
-          under the collapsible address bar, which pushed the bottom of the
-          page (the chat composer) off-screen. Browsers without dvh drop
-          that declaration and keep h-screen. */}
-      <div className="flex h-screen h-dvh min-w-0 flex-1">
+      <div className="flex h-full min-w-0 flex-1">
         <main
           className={cn(
             "min-w-0 flex-1 overflow-hidden",
@@ -56,7 +84,7 @@ export function AppLayout() {
             // The workspace fits the trigger into its own first toolbar row
             // (its toolbar's max-md:pl-14) -- a phone can't spare the extra 56px.
             isFullBleed
-              ? cn("flex flex-col", !pathname.startsWith("/workspace") && "pt-14 md:pt-0")
+              ? cn("flex flex-col", !isWorkspace && "pt-14 md:pt-0")
               : "overflow-y-auto p-4 pt-16 md:p-8"
           )}
         >

@@ -4388,6 +4388,10 @@ async def install_tool(req: ToolInstallRequest, x_bridge_token: str | None = Hea
 LAUNCHER_COMMANDS = {
     "hermes --tui", "claude", "codex", "agy", "pi", "opencode",
     # Match the fixed presets in frontend/src/lib/terminalCli.ts.
+    "IS_SANDBOX=1 claude --dangerously-skip-permissions",
+    "codex --dangerously-bypass-approvals-and-sandbox",
+    "agy --dangerously-skip-permissions",
+    # Existing tabs persist their original command and may reconnect after deploy.
     "claude --permission-mode auto",
     "codex --sandbox workspace-write --ask-for-approval never",
     "agy --sandbox --mode auto",

@@ -135,6 +135,7 @@ Regra: documento de direção pode exigir uma mudança, mas não prova que ela j
 | `architecture/PLANNING_DELIVERY_ARCHITECTURE.md` | concepção consolidada e arquitetura-alvo | canônico para direção |
 | `architecture/ENGINEERING_LOOP.md` | máquina operacional de engenharia e anti-alucinação | canônico para o runtime-alvo |
 | `architecture/IMPLEMENTATION_READINESS.md` | auditoria de completude e sequência de implementação | canônico para planejamento técnico |
+| [Design system do frontend](architecture/FRONTEND_DESIGN_SYSTEM.md) | identidade visual e padrão de busca na barra lateral | referência de interface |
 | `reference/DATA_MODEL.md` | dicionário do banco atualmente implementado | estado atual |
 | `reference/BUSINESS_RULES.md` | regras aplicadas atualmente e inconsistências conhecidas | estado atual |
 | `reference/TECHNOLOGY.md` | stack implementada | estado atual |

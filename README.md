@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/assets/forgehub-logo.svg" width="260" height="64" alt="ForgeHub" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/brand/forgehub-wordmark-dark.svg" />
+    <img src="docs/assets/forgehub-logo.svg" width="260" alt="ForgeHub" />
+  </picture>
 </p>
 
 <p align="center">
