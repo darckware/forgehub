@@ -19,6 +19,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { Check, Copy, KeyRound, Loader2, Lock, Power, PowerOff, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -319,7 +320,7 @@ export function ServerForm({ initial, onClose }: { initial: Server | null; onClo
     handleSubmit,
     watch,
     formState: { errors },
-  } = useForm<ServerFormValues>({
+  } = useForm<z.input<ReturnType<typeof buildServerFormSchema>>, unknown, ServerFormValues>({
     resolver: zodResolver(buildServerFormSchema(initial)),
     defaultValues: {
       name: initial?.name ?? "",

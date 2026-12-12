@@ -80,7 +80,7 @@ export const productInputSchema = z.object({
   // a de desenvolvimento.
   application_url: z.string().url("Enter a valid http(s) URL").optional().or(z.literal("")),
   application_url_dev: z.string().url("Enter a valid http(s) URL").optional().or(z.literal("")),
-  darckware_client_id: z.string().uuid().nullable().optional().or(z.literal("")),
+  darckware_client_id: z.guid().nullable().optional().or(z.literal("")),
   darckware_client_name: z.string().max(200).nullable().optional().or(z.literal("")),
   initial_version: initialProductVersionSchema.optional().nullable(),
 });

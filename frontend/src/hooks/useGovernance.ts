@@ -65,7 +65,7 @@ export const auditEventSchema = z.object({
   entity_id: z.string(),
   event_type: z.string(),
   actor: z.string(),
-  payload: z.record(z.unknown()).nullable().optional(),
+  payload: z.record(z.string(), z.unknown()).nullable().optional(),
   created_at: z.string().optional(),
   updated_at: z.string().optional(),
 });
@@ -77,7 +77,7 @@ export const policySchema = z.object({
   name: z.string(),
   description: z.string().nullable().optional(),
   policy_type: z.string(),
-  rules: z.record(z.unknown()).nullable().optional(),
+  rules: z.record(z.string(), z.unknown()).nullable().optional(),
   is_active: z.boolean().default(true),
   entity_type: z.string().nullable().optional(),
   entity_id: z.string().nullable().optional(),

@@ -251,7 +251,7 @@ export const projectCreateSchema = z.object({
   github_repo_url: z.string().max(500, "URL is too long").optional().or(z.literal("")),
   backup_enabled: z.boolean().default(false),
   backup_location: z.string().max(1024, "Path is too long").optional().or(z.literal("")),
-  darckware_client_id: z.string().uuid().nullable().optional().or(z.literal("")),
+  darckware_client_id: z.guid().nullable().optional().or(z.literal("")),
 });
 
 export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;

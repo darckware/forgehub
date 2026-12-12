@@ -21,7 +21,7 @@ export const mcpCatalogServerSchema = z.object({
   transport: z.string(),
   command: z.string().nullable().optional(),
   args: z.array(z.string()).default([]),
-  env: z.record(z.string()).default({}),
+  env: z.record(z.string(), z.string()).default({}),
   url: z.string().nullable().optional(),
   is_builtin: z.boolean().default(false),
   apply_to_all_agents: z.boolean().default(false),

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { useTranslation } from "react-i18next";
 import {
   AlertCircle,
@@ -348,7 +349,7 @@ function AddStageForm({
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<StageCreateInput>({
+  } = useForm<z.input<typeof stageCreateSchema>, unknown, StageCreateInput>({
     resolver: zodResolver(stageCreateSchema),
     defaultValues: {
       name: "",

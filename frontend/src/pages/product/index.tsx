@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useForm, type UseFormRegister } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { ArrowLeft, Plus, Loader2, PackageSearch, Trash2, Pencil, Download, Upload, Database, FolderOpen, Building2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,7 +45,7 @@ import { apiClient } from "@/lib/api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 export function ProductClassification({ register, clientId, prefix }: {
-  register: UseFormRegister<ProductInput>; clientId?: string | null; prefix: string;
+  register: UseFormRegister<z.input<typeof productInputSchema>>; clientId?: string | null; prefix: string;
 }) {
   const { t } = useTranslation("product");
   return <div className="space-y-3">
@@ -92,7 +93,7 @@ function EditProductForm({ product, clients, onClose }: EditFormProps) {
     },
   });
 
-  const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<ProductInput>({
+  const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<z.input<typeof productInputSchema>, unknown, ProductInput>({
     resolver: zodResolver(productInputSchema),
     defaultValues: {
       kind: product.kind ?? "software",
@@ -285,7 +286,7 @@ export default function ProductPage() {
   const pendingDeleteProduct = products?.find((p) => p.id === pendingDeleteId);
   const editingProduct = products?.find((p) => p.id === editingId);
 
-  const { register, handleSubmit, reset, watch, formState: { errors, isSubmitting } } = useForm<ProductInput>({
+  const { register, handleSubmit, reset, watch, formState: { errors, isSubmitting } } = useForm<z.input<typeof productInputSchema>, unknown, ProductInput>({
     resolver: zodResolver(productInputSchema),
     defaultValues: {
       name: "",

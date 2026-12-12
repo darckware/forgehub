@@ -1,5 +1,6 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,7 @@ export function PipelineForm({
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<PipelineCreateInput>({
+  } = useForm<z.input<typeof pipelineCreateSchema>, unknown, PipelineCreateInput>({
     resolver: zodResolver(pipelineCreateSchema),
     defaultValues: {
       name: "",

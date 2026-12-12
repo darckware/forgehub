@@ -2,11 +2,12 @@ import { render, screen } from "@testing-library/react";
 import { useForm } from "react-hook-form";
 import { expect, it } from "vitest";
 import "@/i18n";
-import type { ProductInput } from "@/hooks/useProduct";
+import type { z } from "zod";
+import type { productInputSchema } from "@/hooks/useProduct";
 import { ProductClassification } from "./index";
 
 function Fields({ clientId }: { clientId?: string }) {
-  const { register } = useForm<ProductInput>({ defaultValues: { kind: "software", sellable: false } });
+  const { register } = useForm<z.input<typeof productInputSchema>>({ defaultValues: { kind: "software", sellable: false } });
   return <ProductClassification register={register} clientId={clientId} prefix="test" />;
 }
 

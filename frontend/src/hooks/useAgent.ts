@@ -722,7 +722,7 @@ export const agentMcpServerSchema = z.object({
   /** null for an HTTP server, which carries `url` instead. */
   command: z.string().nullable().optional(),
   args: z.array(z.string()).default([]),
-  env: z.record(z.string()).default({}),
+  env: z.record(z.string(), z.string()).default({}),
   url: z.string().nullable().optional(),
   enabled: z.boolean().default(true),
 });

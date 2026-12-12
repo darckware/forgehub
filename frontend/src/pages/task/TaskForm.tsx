@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,7 +38,7 @@ export function TaskForm({
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<TaskCreateInput>({
+  } = useForm<z.input<typeof taskCreateSchema>, unknown, TaskCreateInput>({
     resolver: zodResolver(taskCreateSchema),
     defaultValues: {
       title: "",

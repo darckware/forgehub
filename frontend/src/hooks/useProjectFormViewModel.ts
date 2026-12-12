@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { projectCreateSchema, type ProjectCreateInput } from "@/hooks/useProject";
 import { useServiceLines } from "@/hooks/useServiceLines";
 import { useProducts, useProductVersion, useProductVersions } from "@/hooks/useProduct";
@@ -18,7 +19,7 @@ import { useProducts, useProductVersion, useProductVersions } from "@/hooks/useP
 export function useProjectFormViewModel(defaultValues?: Partial<ProjectCreateInput>) {
   const { data: serviceLines } = useServiceLines();
   const { data: products, isLoading: isLoadingProducts } = useProducts();
-  const form = useForm<ProjectCreateInput>({
+  const form = useForm<z.input<typeof projectCreateSchema>, unknown, ProjectCreateInput>({
     resolver: zodResolver(projectCreateSchema),
     defaultValues: {
       name: "",

@@ -7,7 +7,7 @@ export const PROMPT_TECHNIQUE_CATEGORIES = [
 ] as const;
 
 const promptTechniqueSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   code: z.string(),
   category: z.enum(PROMPT_TECHNIQUE_CATEGORIES),
   name: z.string(),

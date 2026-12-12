@@ -1,5 +1,6 @@
 import { FormProvider, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { ContractFields, DialogShell } from "./ContractFields";
 export function ContractDialog({ vm }: { vm: ClientAccountViewModel }) {
   const { t } = useTranslation("clientOps");
   const dialog = vm.contractDialog!;
-  const form = useForm<ContractInput>({
+  const form = useForm<z.input<typeof contractSchema>, unknown, ContractInput>({
     resolver: zodResolver(contractSchema),
     defaultValues: contractDefaults(dialog.mode === "edit" ? dialog.contract : undefined),
   });

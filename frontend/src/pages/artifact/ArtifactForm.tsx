@@ -1,5 +1,6 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -37,7 +38,7 @@ export function ArtifactForm({
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<ArtifactCreateInput>({
+  } = useForm<z.input<typeof artifactCreateSchema>, unknown, ArtifactCreateInput>({
     resolver: zodResolver(artifactCreateSchema),
     defaultValues: {
       name: "",

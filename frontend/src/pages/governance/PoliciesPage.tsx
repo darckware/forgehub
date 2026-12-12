@@ -67,7 +67,7 @@ function PolicyForm({
   const effectiveSubmitLabel = submitLabel ?? t("policies.form.save");
   const { data: artifacts } = useArtifacts();
 
-  const { register, handleSubmit, control, formState: { errors } } = useForm<PolicyFormValues>({
+  const { register, handleSubmit, control, formState: { errors } } = useForm<z.input<ReturnType<typeof makePolicyFormSchema>>, unknown, PolicyFormValues>({
     resolver: zodResolver(makePolicyFormSchema(t)),
     defaultValues: { name: "", description: "", policy_type: "", is_active: true, entity_id: "", ...defaultValues },
   });

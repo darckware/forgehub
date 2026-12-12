@@ -1,5 +1,6 @@
 import { FormProvider, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,7 @@ export function ConversionDialog({ vm }: { vm: ClientConversionsViewModel }) {
   const { t } = useTranslation("clientOps");
   const dialog = vm.dialog!;
   const clients = useDarckwareClients();
-  const form = useForm<ConversionInput>({
+  const form = useForm<z.input<typeof conversionSchema>, unknown, ConversionInput>({
     resolver: zodResolver(conversionSchema),
     defaultValues: conversionDefaults(dialog),
   });

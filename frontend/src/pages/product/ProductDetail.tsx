@@ -78,7 +78,7 @@ export default function ProductDetail() {
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm<ProductVersionInput>({
+  } = useForm<z.input<typeof productVersionInputSchema>, unknown, ProductVersionInput>({
     resolver: zodResolver(productVersionInputSchema),
     defaultValues: { version: "", status: "planned", release_notes: "" },
   });

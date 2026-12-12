@@ -3,7 +3,7 @@ import { z } from "zod";
 import { apiClient } from "@/lib/api";
 import { agentLiveSnapshotSchema } from "./useAgentActivity";
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 const timestampSchema = z.string().datetime({ offset: true, local: true });
 
 export const timelineToolSchema = z.object({

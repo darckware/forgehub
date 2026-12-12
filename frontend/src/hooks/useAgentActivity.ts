@@ -4,7 +4,7 @@ import { apiClient } from "@/lib/api";
 import { demandKeys } from "./useDemands";
 import { notificationKeys } from "./useNotifications";
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 // Pydantic's `datetime` contract permits both timezone-aware and naive ISO
 // strings, so accept either serialization without changing the raw value.
 const timestampSchema = z.string().datetime({ offset: true, local: true });

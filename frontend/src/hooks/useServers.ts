@@ -161,7 +161,7 @@ export const serverFormSchema = z.object({
   // below) -- no z.coerce, which would leave input and output types different
   // and force a three-generic useForm.
   ssh_port: z
-    .number({ invalid_type_error: "Port must be a number between 1 and 65535" })
+    .number({ error: ({ input }) => input === undefined ? "Required" : "Port must be a number between 1 and 65535" })
     .int()
     .min(1, "Port must be between 1 and 65535")
     .max(65535, "Port must be between 1 and 65535"),

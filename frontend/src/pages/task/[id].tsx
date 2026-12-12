@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import {
   AlertCircle,
   History,
@@ -102,7 +103,7 @@ function StartExecutionForm({
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<ExecutionCreateInput>({
+  } = useForm<z.input<typeof executionCreateSchema>, unknown, ExecutionCreateInput>({
     resolver: zodResolver(executionCreateSchema),
     defaultValues: { executor_type: "agent", status: "running" },
   });

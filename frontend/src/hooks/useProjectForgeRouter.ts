@@ -26,7 +26,7 @@ export type ProjectForgeRouterConfig = z.infer<typeof projectForgeRouterConfigSc
 
 export const forgeRouterGlobalAuditSchema = z.object({
   clean: z.boolean(),
-  findings: z.array(z.record(z.string())),
+  findings: z.array(z.record(z.string(), z.string())),
 });
 export type ForgeRouterGlobalAudit = z.infer<typeof forgeRouterGlobalAuditSchema>;
 

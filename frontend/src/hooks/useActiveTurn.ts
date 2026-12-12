@@ -40,10 +40,10 @@ const activeTurnSchema = z.object({
   steps: z.array(activeTurnStepSchema).default([]),
   live_text: z.string().default(""),
   /** Channel replies are concurrent; keep each agent's partial text apart. */
-  live_text_by_agent: z.record(z.string()).default({}),
+  live_text_by_agent: z.record(z.string(), z.string()).default({}),
   /** Só o chat pausa no meio esperando um sim/não. Sem isto, quem reconecta
    * durante a pausa não vê o pedido e o turno espera para sempre. */
-  pending_approval: z.record(z.unknown()).nullable().default(null),
+  pending_approval: z.record(z.string(), z.unknown()).nullable().default(null),
   started_at: z.string(),
   deadline_at: z.string().nullable(),
 });

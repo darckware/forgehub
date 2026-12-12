@@ -290,7 +290,7 @@ export function useSettleWorkItemMaintenance() {
 
 export const workItemCreateSchema = z.object({
   kind: z.enum(["ticket", "demand"]),
-  client_account_id: z.string().uuid({ message: "required" }),
+  client_account_id: z.guid({ message: "required" }),
   title: z.string().trim().min(1, "required").max(200),
   description: z.string().trim().min(1, "required").max(4000),
   tipo: z.enum(["desenvolvimento", "servico"]),

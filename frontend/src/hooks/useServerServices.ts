@@ -50,7 +50,7 @@ export interface ServerPortScanResult {
 export const serverServiceSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(120),
   port: z
-    .number({ invalid_type_error: "Port must be a number between 1 and 65535" })
+    .number({ error: ({ input }) => input === undefined ? "Required" : "Port must be a number between 1 and 65535" })
     .int()
     .min(1, "Port must be between 1 and 65535")
     .max(65535, "Port must be between 1 and 65535"),
