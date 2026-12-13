@@ -12,9 +12,12 @@ const appleNavigator = navigator as Navigator & { standalone?: boolean };
 export const isAppleMobile = /iPad|iPhone|iPod/i.test(navigator.userAgent)
   || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const isAndroid = /Android/i.test(navigator.userAgent);
+const isForgeHubAndroid = /\bForgeHubAndroid\//.test(navigator.userAgent);
+export const isAndroidBrowser = isAndroid && !isForgeHubAndroid;
 
 function isInstallDevice() {
-  return window.isSecureContext && (isAppleMobile || /Android|Mobile/i.test(navigator.userAgent) || touchDevice.matches);
+  return !isForgeHubAndroid && window.isSecureContext
+    && (isAppleMobile || /Android|Mobile/i.test(navigator.userAgent) || touchDevice.matches);
 }
 
 type InstallState = {

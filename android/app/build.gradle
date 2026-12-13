@@ -1,0 +1,27 @@
+plugins {
+    id 'com.android.application' version '8.7.2'
+}
+
+android {
+    namespace 'net.darckware.forgehub'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'net.darckware.forgehub'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.preview'
+            versionNameSuffix '-preview'
+            resValue 'string', 'app_name', 'ForgeHub Preview'
+        }
+        release {
+            resValue 'string', 'app_name', 'ForgeHub'
+        }
+    }
+}

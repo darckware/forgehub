@@ -14,7 +14,8 @@ COPY . .
 # forgehub.darckware.net.
 ARG VITE_RECAPTCHA_SITE_KEY=""
 ENV VITE_RECAPTCHA_SITE_KEY=$VITE_RECAPTCHA_SITE_KEY
-RUN npm run build
+RUN if [ -f public/downloads/forgehub.apk ]; then export VITE_FORGEHUB_APK_AVAILABLE=true; fi \
+    && npm run build
 
 # --- Serve stage ---
 # nginx instead of a plain static server (`serve`) so the API/websocket can

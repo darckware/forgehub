@@ -1,9 +1,9 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2, Smartphone } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Download, Loader2, Smartphone } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { isAppleMobile, promptPwaInstallation, usePwaInstall } from "@/lib/pwaInstall";
+import { isAndroidBrowser, isAppleMobile, promptPwaInstallation, usePwaInstall } from "@/lib/pwaInstall";
 
 export function PwaInstallButton({ className, compact = false }: { className?: string; compact?: boolean }) {
   const { t } = useTranslation();
@@ -48,6 +48,21 @@ export function PwaInstallButton({ className, compact = false }: { className?: s
           ))}
         </ol>
       </div>
+      {isAndroidBrowser && import.meta.env.VITE_FORGEHUB_APK_AVAILABLE === "true" && (
+        <a
+          href="/downloads/forgehub.apk"
+          download="forgehub.apk"
+          aria-label={t("pwa.downloadApk")}
+          title={t("pwa.downloadApk")}
+          className={cn(
+            buttonVariants({ variant: "outline", size: compact ? "icon" : "sm" }),
+            className, "mt-2 gap-2",
+          )}
+        >
+          <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {!compact && t("pwa.downloadApk")}
+        </a>
+      )}
     </>
   );
 }

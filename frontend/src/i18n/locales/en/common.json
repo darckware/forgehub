@@ -1,6 +1,7 @@
 {
   "pwa": {
     "install": "Install ForgeHub",
+    "downloadApk": "Download Android APK",
     "appleOpen": "Open ForgeHub in Safari.",
     "appleShare": "Tap Share and choose Add to Home Screen.",
     "appleAdd": "Turn on Open as Web App if available, then tap Add.",
