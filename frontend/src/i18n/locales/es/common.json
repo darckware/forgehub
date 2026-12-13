@@ -1,6 +1,7 @@
 {
   "pwa": {
     "install": "Instalar ForgeHub",
+    "installGuide": "Cómo instalar la PWA",
     "downloadApk": "Descargar APK de Android",
     "appleOpen": "Abre ForgeHub en Safari.",
     "appleShare": "Toca Compartir y elige Añadir a pantalla de inicio.",

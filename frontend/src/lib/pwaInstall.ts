@@ -23,6 +23,7 @@ function isInstallDevice() {
 type InstallState = {
   available: boolean;
   installing: boolean;
+  hasNativePrompt: boolean;
 };
 
 let installed = false;
@@ -38,6 +39,7 @@ function readState(): InstallState {
       && !appleNavigator.standalone
       && (isAppleMobile || isAndroid || deferredPrompt !== null || installing),
     installing,
+    hasNativePrompt: deferredPrompt !== null,
   };
 }
 
@@ -45,7 +47,8 @@ let state = readState();
 
 function refresh() {
   const next = readState();
-  if (next.available === state.available && next.installing === state.installing) return;
+  if (next.available === state.available && next.installing === state.installing
+    && next.hasNativePrompt === state.hasNativePrompt) return;
   state = next;
   for (const listener of listeners) listener();
 }
