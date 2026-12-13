@@ -21,7 +21,7 @@ import { PwaInstallButton } from "@/components/PwaInstallButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { OtpInput, OTP_LENGTH } from "@/components/ui/otp-input";
-import { Logo, LogoMark } from "@/components/Logo";
+import { LoginLogo, LogoMark } from "@/components/Logo";
 import { useLogin, useVerifyTotp } from "@/hooks/useAuth";
 import { getRememberMe, setRememberMe } from "@/store/authStore";
 
@@ -286,7 +286,13 @@ export default function LoginPage() {
       <div className="relative z-10 grid min-h-screen lg:grid-cols-[1.15fr_1fr]">
         {/* Left: branding / product panel (desktop only) */}
         <div className="hidden flex-col justify-between p-12 lg:flex">
-          <Logo className="w-56" />
+          <div className="flex flex-col items-start gap-3.5">
+            <LoginLogo />
+            <p className="inline-flex items-center gap-2 rounded-full border border-indigo-400/25 bg-indigo-500/10 px-3 py-1 text-xs font-medium tracking-wide text-indigo-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              {t("auth.tagline")}
+            </p>
+          </div>
 
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -294,10 +300,6 @@ export default function LoginPage() {
             transition={{ duration: 0.6, ease: "easeOut" }}
             className="max-w-lg"
           >
-            <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-indigo-400/25 bg-indigo-500/10 px-3 py-1 text-xs font-medium tracking-wide text-indigo-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-              {t("auth.tagline")}
-            </p>
             <h1 className="text-4xl font-semibold leading-tight tracking-tight">
               {t("auth.heroTitle")}
             </h1>
@@ -338,7 +340,7 @@ export default function LoginPage() {
           >
             {/* Mobile-only brand header (left panel is hidden) */}
             <div className="mb-8 flex flex-col items-center gap-2 lg:hidden">
-              <Logo className="w-48" />
+              <LoginLogo />
             </div>
 
             <div className="rounded-xl border border-white/10 bg-card/60 p-8 shadow-2xl shadow-indigo-950/40 backdrop-blur-xl">
