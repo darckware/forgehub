@@ -33,6 +33,7 @@ __pycache__/
 node_modules/
 dist/
 *.tsbuildinfo
+/frontend/public/downloads/forgehub.apk
 
 # OS / editor
 .DS_Store

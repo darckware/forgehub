@@ -1,15 +1,16 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2, Smartphone } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Download, Loader2, Smartphone } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { isAppleMobile, promptPwaInstallation, usePwaInstall } from "@/lib/pwaInstall";
+import { isAndroidBrowser, isAppleMobile, promptPwaInstallation, usePwaInstall } from "@/lib/pwaInstall";
 
 export function PwaInstallButton({ className, compact = false }: { className?: string; compact?: boolean }) {
   const { t } = useTranslation();
-  const { available, installing } = usePwaInstall();
+  const { available, installing, hasNativePrompt } = usePwaInstall();
   const [showGuide, setShowGuide] = useState(false);
   const guideId = useId();
+  const installLabel = t(hasNativePrompt || installing ? "pwa.install" : "pwa.installGuide");
   if (!available) return null;
 
   async function install() {
@@ -27,8 +28,8 @@ export function PwaInstallButton({ className, compact = false }: { className?: s
         variant="outline"
         size={compact ? "icon" : "sm"}
         className={cn("gap-2", className)}
-        title={t("pwa.install")}
-        aria-label={t("pwa.install")}
+        title={installLabel}
+        aria-label={installLabel}
         aria-busy={installing}
         aria-expanded={showGuide}
         aria-controls={guideId}
@@ -38,7 +39,7 @@ export function PwaInstallButton({ className, compact = false }: { className?: s
         {installing
           ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
           : <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />}
-        {!compact && t("pwa.install")}
+        {!compact && installLabel}
       </Button>
       <div id={guideId} hidden={!showGuide}
         className="mt-2 rounded-lg border border-border bg-card p-3 text-xs leading-relaxed text-muted-foreground">
@@ -48,6 +49,21 @@ export function PwaInstallButton({ className, compact = false }: { className?: s
           ))}
         </ol>
       </div>
+      {isAndroidBrowser && import.meta.env.VITE_FORGEHUB_APK_AVAILABLE === "true" && (
+        <a
+          href="/downloads/forgehub.apk"
+          download="forgehub.apk"
+          aria-label={t("pwa.downloadApk")}
+          title={t("pwa.downloadApk")}
+          className={cn(
+            buttonVariants({ variant: "outline", size: compact ? "icon" : "sm" }),
+            className, "mt-2 gap-2",
+          )}
+        >
+          <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {!compact && t("pwa.downloadApk")}
+        </a>
+      )}
     </>
   );
 }
