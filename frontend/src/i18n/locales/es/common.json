@@ -17,7 +17,17 @@
   },
   "confirmDialog": {
     "defaultTitle": "Confirmar eliminación",
-    "defaultConfirm": "Eliminar"
+    "defaultConfirm": "Eliminar",
+    "typeToConfirm": "Escriba \"{{text}}\" para confirmar"
+  },
+  "avatarPicker": {
+    "addPhoto": "Agregar foto",
+    "changePhoto": "Cambiar foto",
+    "removePhoto": "Quitar foto",
+    "dropHint": "o arrastre una imagen aquí",
+    "dropActive": "Suelte para usar esta foto",
+    "notAnImage": "Ese archivo no es una imagen.",
+    "readError": "No se pudo leer la imagen."
   },
   "nav": {
     "home": "Inicio",

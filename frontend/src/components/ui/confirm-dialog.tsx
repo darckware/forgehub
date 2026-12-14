@@ -4,6 +4,8 @@ import { AlertTriangle, Loader2, Trash2, Wrench, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
+import { Input } from "./input";
+import { Label } from "./label";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -20,6 +22,8 @@ interface ConfirmDialogProps {
   loading?: boolean;
   confirmDisabled?: boolean;
   dismissDisabled?: boolean;
+  /** When set, operator must type this exact text to enable the confirm button. */
+  expectedText?: string;
   error?: string | null;
   children?: React.ReactNode;
   onConfirm: () => void;
@@ -40,6 +44,7 @@ export function ConfirmDialog({
   loading = false,
   confirmDisabled = false,
   dismissDisabled = false,
+  expectedText,
   error,
   children,
   onConfirm,
@@ -51,6 +56,14 @@ export function ConfirmDialog({
   const openerRef = React.useRef<HTMLElement | null>(null);
   const titleId = React.useId();
   const descriptionId = React.useId();
+  const expectedInputId = React.useId();
+  const [typed, setTyped] = React.useState("");
+
+  React.useEffect(() => {
+    setTyped("");
+  }, [open, expectedText]);
+
+  const expectedMismatch = Boolean(expectedText) && typed !== expectedText;
 
   title ??= t("confirmDialog.defaultTitle");
   confirmLabel ??= t("confirmDialog.defaultConfirm");
@@ -184,6 +197,22 @@ export function ConfirmDialog({
 
           {children && <div className={cn("mt-4", placement === "right" && "min-h-0 flex-1 overflow-y-auto pr-1")}>{children}</div>}
 
+          {expectedText && (
+            <div className="mt-4 space-y-1.5">
+              <Label htmlFor={expectedInputId} className="text-xs text-muted-foreground">
+                {t("confirmDialog.typeToConfirm", { text: expectedText })}
+              </Label>
+              <Input
+                id={expectedInputId}
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                placeholder={expectedText}
+                autoComplete="off"
+                className="font-mono text-sm"
+              />
+            </div>
+          )}
+
           {error && (
             <p role="alert" className="mt-4 whitespace-pre-line break-words rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}
@@ -205,7 +234,7 @@ export function ConfirmDialog({
               type="button"
               variant={variant}
               onClick={onConfirm}
-              disabled={loading || confirmDisabled}
+              disabled={loading || confirmDisabled || expectedMismatch}
               aria-busy={loading}
               className="min-w-[88px] cursor-pointer"
             >

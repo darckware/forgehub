@@ -17,7 +17,17 @@
   },
   "confirmDialog": {
     "defaultTitle": "Confirm deletion",
-    "defaultConfirm": "Delete"
+    "defaultConfirm": "Delete",
+    "typeToConfirm": "Type \"{{text}}\" to confirm"
+  },
+  "avatarPicker": {
+    "addPhoto": "Add photo",
+    "changePhoto": "Change photo",
+    "removePhoto": "Remove photo",
+    "dropHint": "or drag an image here",
+    "dropActive": "Drop to use this photo",
+    "notAnImage": "That file is not an image.",
+    "readError": "Could not read the image."
   },
   "nav": {
     "home": "Home",
