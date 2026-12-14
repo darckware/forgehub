@@ -113,9 +113,35 @@ WORKSPACE_BROWSER_PROFILE_DIR = Path(
     os.environ.get("FORGEHUB_BROWSER_PROFILE_DIR", "/root/.forgehub/browser/athos")
 )
 WORKSPACE_BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-WORKSPACE_BROWSER_BINARY = os.environ.get(
-    "FORGEHUB_BROWSER_BINARY", "/root/.cache/ms-playwright/chromium-1223/chrome-linux64/chrome"
-)
+def _resolve_browser_binary() -> str:
+    """Resolve the Chromium/Chrome binary without breaking across Playwright upgrades."""
+    explicit = os.environ.get("FORGEHUB_BROWSER_BINARY", "").strip()
+    if explicit and Path(explicit).is_file():
+        return explicit
+
+    cache_root = Path("/root/.cache/ms-playwright")
+    if cache_root.is_dir():
+        candidates: list[tuple[int, Path]] = []
+        for entry in cache_root.glob("chromium-*"):
+            m = re.match(r"^chromium-(\d+)$", entry.name)
+            build_num = int(m.group(1)) if m else 0
+            for rel in ("chrome-linux64/chrome", "chrome-linux/chrome"):
+                bin_path = entry / rel
+                if bin_path.is_file():
+                    candidates.append((build_num, bin_path))
+        if candidates:
+            candidates.sort(key=lambda item: item[0], reverse=True)
+            return str(candidates[0][1])
+
+    for name in ("google-chrome", "chromium", "chromium-browser"):
+        found = shutil.which(name)
+        if found:
+            return found
+
+    return explicit or "/root/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome"
+
+
+WORKSPACE_BROWSER_BINARY = _resolve_browser_binary()
 _workspace_browser_process: subprocess.Popen | None = None
 _workspace_browser_lock = threading.Lock()
 # Last known pointer position in viewport coordinates, set by either a human
