@@ -117,6 +117,8 @@
   "webAppPane": {
     "back": "Atrás",
     "reload": "Recargar",
+    "stop": "Detener la carga",
+    "startFailed": "No se pudo iniciar el navegador compartido. Pulsa Recargar para reintentar.",
     "product": "Producto",
     "standaloneApp": "Aplicación autónoma",
     "selectedProduct": "Aplicación de producto seleccionada",
@@ -125,6 +127,7 @@
     "noStandaloneAppsRegistered": "No hay aplicaciones independientes registradas",
     "addStandaloneApp": "Añadir aplicación independiente",
     "configureApplicationUrl": "Configure la aplicación URL para {{name}} en Productos.",
+    "addressPlaceholder": "Escribe una dirección, como https://google.com",
     "sharedBrowserUrl": "Navegador compartido URL",
     "automations": "Automatización",
     "macro": "Macro",

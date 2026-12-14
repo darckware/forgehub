@@ -113,8 +113,12 @@ WORKSPACE_BROWSER_PROFILE_DIR = Path(
     os.environ.get("FORGEHUB_BROWSER_PROFILE_DIR", "/root/.forgehub/browser/athos")
 )
 WORKSPACE_BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-WORKSPACE_BROWSER_BINARY = os.environ.get(
-    "FORGEHUB_BROWSER_BINARY", "/root/.cache/ms-playwright/chromium-1223/chrome-linux64/chrome"
+_DEFAULT_BROWSER_BINARY = "/root/.cache/ms-playwright/chromium-1223/chrome-linux64/chrome"
+_configured_browser_binary = os.environ.get("FORGEHUB_BROWSER_BINARY")
+WORKSPACE_BROWSER_BINARY = _configured_browser_binary or (
+    _DEFAULT_BROWSER_BINARY
+    if os.access(_DEFAULT_BROWSER_BINARY, os.X_OK)
+    else shutil.which("chromium") or shutil.which("google-chrome") or _DEFAULT_BROWSER_BINARY
 )
 _workspace_browser_process: subprocess.Popen | None = None
 _workspace_browser_lock = threading.Lock()
@@ -536,6 +540,13 @@ async def reload_workspace_browser(x_bridge_token: str | None = Header(default=N
     await _workspace_browser_cdp("Page.reload", {"ignoreCache": True})
     await asyncio.sleep(0.6)
     return await _workspace_browser_state()
+
+
+@app.post("/v1/workspace-browser/stop", status_code=204)
+async def stop_workspace_browser(x_bridge_token: str | None = Header(default=None)) -> None:
+    _check_token(x_bridge_token)
+    _mark_control("user")
+    await _workspace_browser_cdp("Page.stopLoading")
 
 
 @app.post("/v1/workspace-browser/back")

@@ -117,6 +117,8 @@
   "webAppPane": {
     "back": "Back",
     "reload": "Reload",
+    "stop": "Stop loading",
+    "startFailed": "Could not start the shared browser. Click Reload to try again.",
     "product": "Product",
     "standaloneApp": "Standalone app",
     "selectedProduct": "Selected product application",
@@ -125,6 +127,7 @@
     "noStandaloneAppsRegistered": "No standalone apps registered",
     "addStandaloneApp": "Add standalone app",
     "configureApplicationUrl": "Configure the application URL for {{name}} in Products.",
+    "addressPlaceholder": "Enter an address, like https://google.com",
     "sharedBrowserUrl": "Shared browser URL",
     "automations": "Automations",
     "macro": "Macro",

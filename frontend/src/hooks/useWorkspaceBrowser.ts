@@ -176,6 +176,14 @@ export function useReloadWorkspaceBrowser() {
   return useBrowserCommand<Record<string, never>>("/api/v1/workspace-browser/reload");
 }
 
+export function useStopWorkspaceBrowser() {
+  const queryClient = useQueryClient();
+  return useMutation<void, Error>({
+    mutationFn: () => apiClient.post("/api/v1/workspace-browser/stop", {}),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: browserKey, exact: true }); },
+  });
+}
+
 export function useBackWorkspaceBrowser() {
   return useBrowserCommand<Record<string, never>>("/api/v1/workspace-browser/back");
 }

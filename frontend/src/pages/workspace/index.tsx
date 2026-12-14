@@ -56,6 +56,7 @@ import { useAssistantContext } from "@/hooks/useAssistant";
 import { useAssistantStore } from "@/store/assistantStore";
 import { useProducts } from "@/hooks/useProduct";
 import {
+  DEFAULT_WEB_APP_URL,
   WORKSPACE_STORAGE_KEYS,
   WORKSPACE_STORAGE_VERSION,
   explorerServerFor,
@@ -71,7 +72,6 @@ import {
 // with the same ids -- TerminalPane then reconnects using those ids as its
 // tmux session name, re-attaching to the still-running session instead of
 // losing it. See TerminalPane.tsx and host-bridge/app.py's terminal_ws.
-const DEFAULT_APP_URL = "http://localhost:5174";
 // The Workspace is the conversations/tabs view and nothing else: the
 // "Conversas | Canais" top bar and the multi-agent ChatChannel room were
 // removed on 2026-12-11 (Marcelo: "remover Canais ... Com isso remove a aba
@@ -877,14 +877,8 @@ export default function WorkspacePage() {
     setActiveTabId(sessionId);
   }
 
-  function defaultWebTarget(): { url: string; target: WebAppTarget } {
-    const product = products.find((item) => item.name.trim().toLowerCase() === "forgehub") ?? products[0];
-    const url = product?.application_url || product?.application_url_dev;
-    return product && url ? { url, target: { mode: "product", id: product.id } } : { url: DEFAULT_APP_URL, target: { mode: "url" } };
-  }
-
-  function openWebTab(label = "Web App", initial?: { url: string; target: WebAppTarget }) {
-    const web = initial ?? defaultWebTarget();
+  function openWebTab(label = "Web App") {
+    const web = { url: DEFAULT_WEB_APP_URL, target: { mode: "url" } as const };
     const id = crypto.randomUUID();
     setTabs((current) => [...current, { kind: "web", id, label, ...web }]);
     setActiveTabId(id);

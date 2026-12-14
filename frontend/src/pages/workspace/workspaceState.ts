@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { TerminalCli } from "@/lib/terminalCli";
 
+export const DEFAULT_WEB_APP_URL = "https://google.com";
 export const WORKSPACE_STORAGE_VERSION = 1;
 export const WORKSPACE_STORAGE_KEYS = {
   version: "forgehub-workspace-state-version",

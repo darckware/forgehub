@@ -70,7 +70,7 @@ from app.api.routes.task_browser import router as task_browser_router
 router.include_router(task_browser_router)
 
 
-async def _bridge(method: str, path: str, payload: dict | None = None) -> WorkspaceBrowserStateOut:
+async def _bridge_request(method: str, path: str, payload: dict | None = None) -> httpx.Response:
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.request(
@@ -81,8 +81,13 @@ async def _bridge(method: str, path: str, payload: dict | None = None) -> Worksp
             )
     except httpx.HTTPError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Workspace browser unavailable: {exc}") from exc
-    if response.status_code != 200:
+    if not response.is_success:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Workspace browser error: {response.text[:500]}")
+    return response
+
+
+async def _bridge(method: str, path: str, payload: dict | None = None) -> WorkspaceBrowserStateOut:
+    response = await _bridge_request(method, path, payload)
     return WorkspaceBrowserStateOut.model_validate(response.json())
 
 
@@ -104,6 +109,11 @@ async def navigate_browser(payload: WorkspaceBrowserNavigate) -> WorkspaceBrowse
 @router.post("/reload", response_model=WorkspaceBrowserStateOut)
 async def reload_browser() -> WorkspaceBrowserStateOut:
     return await _bridge("POST", "/reload")
+
+
+@router.post("/stop", status_code=204)
+async def stop_browser() -> None:
+    await _bridge_request("POST", "/stop")
 
 
 @router.post("/back", response_model=WorkspaceBrowserStateOut)

@@ -117,6 +117,8 @@
   "webAppPane": {
     "back": "Voltar",
     "reload": "Recarregar",
+    "stop": "Parar carregamento",
+    "startFailed": "Não foi possível iniciar o navegador compartilhado. Clique em Recarregar para tentar novamente.",
     "product": "Produto",
     "standaloneApp": "App avulso",
     "selectedProduct": "Aplicação do produto selecionada",
@@ -125,6 +127,7 @@
     "noStandaloneAppsRegistered": "Nenhum app avulso registrado",
     "addStandaloneApp": "Adicionar app avulso",
     "configureApplicationUrl": "Configure a URL da aplicação de {{name}} em Produtos.",
+    "addressPlaceholder": "Digite um endereço, como https://google.com",
     "sharedBrowserUrl": "URL do navegador compartilhado",
     "automations": "Automações",
     "macro": "Macro",

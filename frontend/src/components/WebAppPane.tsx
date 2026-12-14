@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ExternalLink,
   Globe,
+  Link2,
   Loader2,
   MousePointer2,
   Package,
@@ -21,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { MacroInstructionsPanel } from "@/components/MacroInstructionsPanel";
 import { WebAutomationPanel } from "@/components/WebAutomationPanel";
 import type { Product } from "@/hooks/useProduct";
-import type { WebAppTarget } from "@/pages/workspace/workspaceState";
+import { DEFAULT_WEB_APP_URL, type WebAppTarget } from "@/pages/workspace/workspaceState";
 import {
   type AutomationTarget,
   useBackWorkspaceBrowser,
@@ -31,6 +32,7 @@ import {
   useResizeWorkspaceBrowser,
   useStandaloneApps,
   useStartWorkspaceBrowser,
+  useStopWorkspaceBrowser,
   useWorkspaceBrowserPointer,
   useWorkspaceBrowserScroll,
   useWorkspaceBrowserState,
@@ -81,6 +83,8 @@ export function WebAppPane({ url, target: selectedTarget, products, onUrlChange,
   const pointer = useWorkspaceBrowserPointer();
   const scroll = useWorkspaceBrowserScroll();
   const reload = useReloadWorkspaceBrowser();
+  const stop = useStopWorkspaceBrowser();
+  const startupAttempted = useRef(false);
   const back = useBackWorkspaceBrowser();
   const resize = useResizeWorkspaceBrowser();
   const { data: standaloneApps = [] } = useStandaloneApps();
@@ -135,10 +139,14 @@ export function WebAppPane({ url, target: selectedTarget, products, onUrlChange,
   }, []);
 
   const [targetMode, setTargetMode] = useState<"product" | "app">(
-    selectedTarget?.mode === "app" ? "app" : "product"
+    selectedTarget?.mode === "product" ? "product" : "app"
   );
   const targetProductId = selectedTarget?.mode === "product" ? selectedTarget.id : "";
-  const targetAppId = selectedTarget?.mode === "app" ? selectedTarget.id : "";
+  const googleApp = standaloneApps.find((app) => {
+    const url = normalizeUrl(app.url);
+    return url === "https://google.com/" || url === "https://www.google.com/";
+  });
+  const targetAppId = selectedTarget?.mode === "app" ? selectedTarget.id : googleApp?.id ?? "";
 
   useLayoutEffect(() => {
     const image = imageRef.current;
@@ -156,23 +164,22 @@ export function WebAppPane({ url, target: selectedTarget, products, onUrlChange,
   }, [lastPointer, state.data]);
 
   useEffect(() => {
-    if (!state.data && !state.isFetching && !start.isPending) start.mutate({ url });
-    if (state.data?.url === "about:blank" && url !== "about:blank" && !start.isPending) {
-      start.mutate({ url });
-    }
+    if (startupAttempted.current || state.isFetching) return;
+    if (state.data && state.data.url !== "about:blank") return;
+    startupAttempted.current = true;
+    start.mutate({ url });
   }, [start, state.data, state.isFetching, url]);
 
+  const browserUrl = state.data?.url;
   useEffect(() => {
-    if (!state.data?.url) return;
-    setDraftUrl(state.data.url);
-    if (state.data.url !== url) onUrlChange(state.data.url);
-  }, [onUrlChange, state.data?.url, url]);
+    if (browserUrl && browserUrl !== "about:blank") setDraftUrl(browserUrl);
+  }, [browserUrl]);
 
   useEffect(() => {
-    if (products.length === 0 || selectedTarget?.mode === "product" || selectedTarget?.mode === "app") return;
-    const fallback = products.find((product) => product.name.trim().toLowerCase() === "forgehub") ?? products[0];
-    onTargetChange({ mode: "product", id: fallback.id });
-  }, [onTargetChange, products, selectedTarget?.mode]);
+    if (browserUrl && browserUrl !== "about:blank" && browserUrl !== url) {
+      onUrlChange(browserUrl);
+    }
+  }, [browserUrl, onUrlChange, url]);
 
   function downloadScreenshot() {
     if (!state.data?.image_base64) return;
@@ -240,8 +247,19 @@ export function WebAppPane({ url, target: selectedTarget, products, onUrlChange,
     );
   }
 
-  const busy = start.isPending || navigate.isPending || pointer.isPending || reload.isPending || back.isPending;
-  const error = state.error ?? start.error ?? navigate.error ?? pointer.error ?? scroll.error ?? reload.error ?? back.error ?? resize.error ?? createApp.error;
+  const busy = start.isPending || navigate.isPending || pointer.isPending || reload.isPending || back.isPending || stop.isPending;
+  const startupError = (!state.data || state.data.url === "about:blank") && (start.error ?? state.error);
+  const canReload = !start.isPending && !reload.isPending && !navigate.isPending && !stop.isPending;
+
+  function reloadPage() {
+    if (state.isError || !state.data || state.data.url === "about:blank") {
+      startupAttempted.current = true;
+      start.mutate({ url });
+      return;
+    }
+    reload.mutate({});
+  }
+  const error = start.error ?? state.error ?? stop.error ?? navigate.error ?? pointer.error ?? scroll.error ?? reload.error ?? back.error ?? resize.error ?? createApp.error;
   const currentUrl = state.data?.url ?? url;
 
   // Shows the most recent auto-resolved alert/confirm/prompt as a transient
@@ -266,7 +284,12 @@ export function WebAppPane({ url, target: selectedTarget, products, onUrlChange,
             <Button size="icon" variant="outline" className="h-8 w-8" title={t("webAppPane.back")} disabled={busy} onClick={() => back.mutate({})}>
               <ArrowLeft className="h-3.5 w-3.5" />
             </Button>
-            <Button size="icon" variant="outline" className="h-8 w-8" title={t("webAppPane.reload")} disabled={busy} onClick={() => reload.mutate({})}>
+            <Button size="icon" variant="outline" className="h-8 w-8" title={t("webAppPane.stop")} aria-label={t("webAppPane.stop")}
+              disabled={stop.isPending || (!state.data && !start.isPending && !navigate.isPending)} onClick={() => stop.mutate()}>
+              <X className="h-3.5 w-3.5" />
+            </Button>
+            <Button size="icon" variant="outline" className="h-8 w-8" title={t("webAppPane.reload")} aria-label={t("webAppPane.reload")}
+              disabled={!canReload} onClick={reloadPage}>
               <RefreshCw className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -286,7 +309,12 @@ export function WebAppPane({ url, target: selectedTarget, products, onUrlChange,
               size="icon" variant={targetMode === "app" ? "default" : "ghost"} className="h-7 w-7"
               title={t("webAppPane.standaloneApp")} onClick={() => {
                 setTargetMode("app");
-                if (standaloneApps[0]) selectApp(standaloneApps[0].id);
+                if (googleApp) selectApp(googleApp.id);
+                else {
+                  onTargetChange({ mode: "url" });
+                  setMissingTargetUrl(false);
+                  go(DEFAULT_WEB_APP_URL);
+                }
               }}
             >
               <Globe className="h-3.5 w-3.5" />
@@ -313,9 +341,15 @@ export function WebAppPane({ url, target: selectedTarget, products, onUrlChange,
                   aria-label={t("webAppPane.selectedApp")}
                   value={targetAppId}
                   className="h-8 max-w-56 appearance-none rounded-md border border-input bg-background py-1 pl-3 pr-8 text-sm font-medium"
-                  onChange={(event) => selectApp(event.target.value)}
+                  onChange={(event) => {
+                    if (event.target.value) selectApp(event.target.value);
+                    else {
+                      onTargetChange({ mode: "url" });
+                      go(DEFAULT_WEB_APP_URL);
+                    }
+                  }}
                 >
-                  {standaloneApps.length === 0 && <option value="">{t("webAppPane.noStandaloneAppsRegistered")}</option>}
+                  {!googleApp && <option value="">Google</option>}
                   {standaloneApps.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
                 </select>
                 <ChevronDown className="pointer-events-none absolute right-2 top-2 h-4 w-4 text-muted-foreground" />
@@ -329,11 +363,18 @@ export function WebAppPane({ url, target: selectedTarget, products, onUrlChange,
             <span className="text-xs text-destructive">{t("webAppPane.configureApplicationUrl", { name: selectedProduct.name })}</span>
           )}
 
-          <form noValidate className="flex min-w-56 flex-1" onSubmit={(event) => { event.preventDefault(); go(draftUrl); }}>
+          <form noValidate className="relative flex min-w-56 flex-1" onSubmit={(event) => { event.preventDefault(); go(draftUrl); }}>
+            <Link2 aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               value={draftUrl}
               aria-label={t("webAppPane.sharedBrowserUrl")}
-              className={`h-8 w-full rounded-md border bg-background px-2 font-mono text-xs outline-none focus:ring-1 focus:ring-ring ${invalidUrl ? "border-destructive" : "border-input"}`}
+              title={t("webAppPane.sharedBrowserUrl")}
+              placeholder={t("webAppPane.addressPlaceholder")}
+              inputMode="url"
+              enterKeyHint="go"
+              autoCapitalize="none"
+              spellCheck={false}
+              className={`h-8 w-full rounded-md border bg-background pl-9 pr-2 font-mono text-xs outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring ${invalidUrl ? "border-destructive" : "border-input"}`}
               onChange={(event) => setDraftUrl(event.target.value)}
             />
           </form>
@@ -435,8 +476,12 @@ export function WebAppPane({ url, target: selectedTarget, products, onUrlChange,
               onPointerCancel={() => { pointerStart.current = null; }}
             />
           ) : (
-            <div className="flex h-full items-center justify-center text-sm text-zinc-400">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t("webAppPane.startingSharedBrowser")}
+            <div className="flex h-full items-center justify-center px-4 text-center text-sm text-zinc-400">
+              {startupError && !start.isPending ? (
+                <p role="alert">{t("webAppPane.startFailed")}</p>
+              ) : (
+                <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t("webAppPane.startingSharedBrowser")}</>
+              )}
             </div>
           )}
           {busy && <Loader2 className="absolute right-3 top-3 h-4 w-4 animate-spin text-white" />}
