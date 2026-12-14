@@ -12,6 +12,7 @@ import { useAuthStore } from "@/store/authStore";
 import { useUpdateMe, useChangeMyPassword, useClearQueryCacheOnLogout } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { AvatarPicker } from "@/components/ui/avatar-picker";
+import { SidebarLogo } from "@/components/Logo";
 import { TwoFactorModal } from "./TwoFactorModal";
 import UserConnections from "@/pages/users/UserConnections";
 
@@ -58,10 +59,11 @@ interface SystemVersion {
   build_date: string;
   postgres_version: string | null;
   latest_migration_bundled: string | null;
+  current_db_migration?: string | null;
   github_repo_url: string;
 }
 
-function AboutModal({ onClose }: { onClose: () => void }) {
+function AboutModal({ onClose, onOpenVersionControl }: { onClose: () => void; onOpenVersionControl?: () => void }) {
   const { t } = useTranslation("common");
   const version = useQuery({
     queryKey: ["system-version"],
@@ -70,6 +72,9 @@ function AboutModal({ onClose }: { onClose: () => void }) {
 
   return (
     <ModalShell title={t("userMenu.about")} onClose={onClose}>
+      <div className="mb-4 flex items-center gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5">
+        <SidebarLogo />
+      </div>
       {version.isPending && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -98,7 +103,9 @@ function AboutModal({ onClose }: { onClose: () => void }) {
           <dt className="text-muted-foreground">PostgreSQL</dt>
           <dd className="break-words text-xs">{version.data.postgres_version ?? t("userMenu.unavailable")}</dd>
           <dt className="text-muted-foreground">{t("userMenu.migration")}</dt>
-          <dd className="break-all font-mono text-xs">{version.data.latest_migration_bundled ?? t("userMenu.unavailable")}</dd>
+          <dd className="break-all font-mono text-xs">
+            {version.data.current_db_migration ?? version.data.latest_migration_bundled ?? t("userMenu.unavailable")}
+          </dd>
           <dt className="text-muted-foreground">{t("userMenu.repository")}</dt>
           <dd>
             <a className="inline-flex items-center gap-1 text-primary hover:underline" href={version.data.github_repo_url} target="_blank" rel="noreferrer">
@@ -107,8 +114,13 @@ function AboutModal({ onClose }: { onClose: () => void }) {
           </dd>
         </dl>
       )}
-      <div className="mt-5 flex justify-end">
+      <div className="mt-5 flex flex-row-reverse items-center justify-start gap-2">
         <Button variant="outline" size="sm" onClick={onClose}>{t("userMenu.close")}</Button>
+        {onOpenVersionControl && (
+          <Button variant="secondary" size="sm" onClick={onOpenVersionControl}>
+            {t("nav.versionControl")}
+          </Button>
+        )}
       </div>
     </ModalShell>
   );
@@ -496,7 +508,19 @@ export function UserSettingsMenu({
       {modal === "account" && <AccountModal onClose={() => setModal(null)} />}
       {modal === "password" && <ChangePasswordModal onClose={() => setModal(null)} />}
       {modal === "twofactor" && <TwoFactorModal onClose={() => setModal(null)} />}
-      {modal === "about" && <AboutModal onClose={() => setModal(null)} />}
+      {modal === "about" && (
+        <AboutModal
+          onClose={() => setModal(null)}
+          onOpenVersionControl={
+            user?.is_admin
+              ? () => {
+                  setModal(null);
+                  navigate("/version-control");
+                }
+              : undefined
+          }
+        />
+      )}
     </>
   );
 }
