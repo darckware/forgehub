@@ -125,7 +125,7 @@ async def get_controlled_browser_policy(
             {
                 "id": str(a.id),
                 "name": a.name,
-                "role": a.role,
+                "role": a.default_role or a.agent_type or "agent",
                 "status": a.status,
             }
             for a in agents
