@@ -4,6 +4,8 @@ import UsersPage from "./index";
 
 const deleteMutate = vi.fn();
 const deleteReset = vi.fn();
+const reset2faMutate = vi.fn();
+const reset2faReset = vi.fn();
 const createMutateAsync = vi.fn();
 const updateMutateAsync = vi.fn();
 
@@ -28,7 +30,7 @@ const mockUsers = [
     email: "alice@example.com",
     full_name: "Alice Silva",
     avatar_data_url: null,
-    totp_enabled: false,
+    totp_enabled: true,
     is_active: true,
     is_admin: false,
     must_change_password: true,
@@ -44,6 +46,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useCreateUser: () => ({ mutateAsync: createMutateAsync, isPending: false, error: null }),
   useUpdateUser: () => ({ mutateAsync: updateMutateAsync, isPending: false, error: null }),
   useDeleteUser: () => ({ mutate: deleteMutate, reset: deleteReset, isPending: false, error: null }),
+  useAdminReset2FA: () => ({ mutate: reset2faMutate, reset: reset2faReset, isPending: false, error: null }),
 }));
 
 vi.mock("@/store/authStore", () => ({
@@ -57,6 +60,8 @@ describe("UsersPage ForgeRouter parity", () => {
   beforeEach(() => {
     deleteMutate.mockReset();
     deleteReset.mockReset();
+    reset2faMutate.mockReset();
+    reset2faReset.mockReset();
     createMutateAsync.mockReset();
     updateMutateAsync.mockReset();
   });
@@ -71,6 +76,11 @@ describe("UsersPage ForgeRouter parity", () => {
     // Table is replaced by editor and Back button appears
     expect(screen.queryByText("Alice Silva")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /users\.list\.back|voltar/i })).toBeInTheDocument();
+
+    // Phone, job_title, and department fields are excluded from the standard form
+    expect(screen.queryByLabelText(/phone|telefone/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/job_title|cargo/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/department|departamento/i)).not.toBeInTheDocument();
 
     // must_change_password checkbox defaults to checked
     const mcpCheckbox = screen.getByRole("checkbox", { name: /mustChangePassword|próximo login|next login/i });
@@ -99,5 +109,24 @@ describe("UsersPage ForgeRouter parity", () => {
 
     fireEvent.click(confirmBtn);
     expect(deleteMutate).toHaveBeenCalledWith("u-alice", expect.any(Object));
+  });
+
+  it("requires audit justification before admin 2FA reset", () => {
+    render(<UsersPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "users.action.reset2fa" }));
+    const dialog = screen.getByRole("dialog");
+    const confirmBtn = within(dialog).getByRole("button", { name: "users.reset2fa.confirm" });
+    expect(confirmBtn).toBeDisabled();
+
+    const reasonInput = within(dialog).getByRole("textbox");
+    fireEvent.change(reasonInput, { target: { value: "Lost phone - ticket #42" } });
+    expect(confirmBtn).not.toBeDisabled();
+
+    fireEvent.click(confirmBtn);
+    expect(reset2faMutate).toHaveBeenCalledWith(
+      { id: "u-alice", justification: "Lost phone - ticket #42" },
+      expect.any(Object),
+    );
   });
 });

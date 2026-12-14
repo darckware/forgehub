@@ -95,7 +95,16 @@
         "governance_approval_decide": "Decidir aprovações governadas",
         "governance_delegation_manage": "Gerenciar delegações do Athos",
         "planning_delivery_generate_artifacts": "Gerar artefatos da entrega"
-      }
+      },
+      "selectAll": "Marcar todas",
+      "clearAll": "Desmarcar todas"
+    },
+    "tabs": {
+      "list": "Perfis Cadastrados",
+      "matrix": "Matriz Geral de Acessos"
+    },
+    "matrix": {
+      "legend": "V = Ver · Q = Consultar · W = Escrever · D = Excluir"
     }
   }
 }

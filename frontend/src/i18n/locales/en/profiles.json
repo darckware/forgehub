@@ -95,7 +95,16 @@
         "governance_approval_decide": "Decide governed approvals",
         "governance_delegation_manage": "Manage Athos delegations",
         "planning_delivery_generate_artifacts": "Generate delivery artifacts"
-      }
+      },
+      "selectAll": "Select all",
+      "clearAll": "Clear all"
+    },
+    "tabs": {
+      "list": "Registered Profiles",
+      "matrix": "General Access Matrix"
+    },
+    "matrix": {
+      "legend": "V = View · Q = Query · W = Write · D = Delete"
     }
   }
 }

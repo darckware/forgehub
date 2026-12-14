@@ -36,7 +36,7 @@
     "currentPassword": "Contraseña actual",
     "newPassword": "Nueva contraseña",
     "confirmPassword": "Confirmar nueva contraseña",
-    "minLength": "La nueva contraseña debe tener al menos 4 caracteres.",
+    "minLength": "La contraseña debe cumplir todos los requisitos (mín. 12 caracteres, mayúscula, minúscula, número y símbolo).",
     "mismatch": "Las contraseñas no coinciden.",
     "submit": "Guardar nueva contraseña",
     "logout": "Cerrar sesión"
@@ -173,7 +173,7 @@
     "currentPassword": "Contraseña actual",
     "newPassword": "Nueva contraseña",
     "confirmNewPassword": "Confirmar nueva contraseña",
-    "passwordTooShort": "La nueva contraseña debe tener al menos 8 caracteres.",
+    "passwordTooShort": "La contraseña debe cumplir todos los requisitos (mín. 12 caracteres, mayúscula, minúscula, número y símbolo).",
     "passwordsDoNotMatch": "Las contraseñas no coinciden.",
     "currentPasswordIncorrect": "La contraseña actual es incorrecta.",
     "twoFactor": "Autenticación de dos factores",
@@ -197,7 +197,14 @@
     "twoFactorDisableError": "No se pudo desactivar el 2FA. Verifique su contraseña y código.",
     "phone": "Teléfono",
     "jobTitle": "Cargo",
-    "department": "Departamento"
+    "department": "Departamento",
+    "twoFactorRecoveryRemaining_one": "{{count}} código restante",
+    "twoFactorRecoveryRemaining_other": "{{count}} códigos restantes",
+    "twoFactorRecoveryLowWarning": "Quedan pocos códigos de recuperación. Regenere nuevos códigos para no perder acceso.",
+    "twoFactorRegenerate": "Regenerar códigos",
+    "twoFactorRegenerateWarning": "Los códigos de recuperación anteriores serán invalidados. Confirme su contraseña actual para generar nuevos códigos.",
+    "twoFactorDownloadTxt": "Descargar .txt",
+    "twoFactorSavedCodes": "Ya guardé mis códigos"
   },
   "auth": {
     "tagline": "Centro de control de entregas con IA",
@@ -248,5 +255,21 @@
     "message": "Hay una nueva versión de ForgeHub. Recargue la página para seguir con los datos actualizados.",
     "reload": "Recargar",
     "dismiss": "Ahora no"
+  },
+  "password": {
+    "show": "Mostrar contraseña",
+    "hide": "Ocultar contraseña",
+    "strength": {
+      "weak": "Débil",
+      "medium": "Media",
+      "strong": "Fuerte"
+    },
+    "rule": {
+      "minLength": "Mínimo de 12 caracteres",
+      "upper": "Letra mayúscula (A–Z)",
+      "lower": "Letra minúscula (a–z)",
+      "digit": "Número (0–9)",
+      "symbol": "Carácter especial (!@#…)"
+    }
   }
 }

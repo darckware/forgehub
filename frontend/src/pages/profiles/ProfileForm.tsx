@@ -7,12 +7,13 @@ import { Label } from "@/components/ui/label";
 import type { Profile, ProfilePermission } from "@/hooks/useAuth";
 import { useCreateProfile, useUpdateProfile } from "@/hooks/useAuth";
 
-const MODULES = [
+export const PROFILE_MODULES = [
   "product", "projects", "pipeline", "backlog", "tasks", "agents",
   "artifacts", "governance", "forgerouter", "obsidian",
   "foundation", "crons", "deploy", "servers", "database", "users", "profiles",
   "demands", "docs", "auditor", "system_control",
 ];
+const MODULES = PROFILE_MODULES;
 
 const SENSITIVE_ACTIONS = [
   "planning.concept.view", "planning.concept.edit", "planning.concept.submit",
@@ -116,6 +117,27 @@ export default function ProfileForm({ profile, onClose }: Props) {
   };
 
   const OPS: PermOp[] = ["can_view", "can_query", "can_write", "can_delete"];
+  const totalModulePerms = MODULES.length * OPS.length;
+  const selectedModulePerms = MODULES.reduce(
+    (acc, m) => acc + OPS.filter((op) => perms[m][op]).length,
+    0,
+  );
+  const selectedSensitiveCount = SENSITIVE_ACTIONS.filter((k) => actions[k]).length;
+
+  const setAllModules = (enabled: boolean) => {
+    setPerms(
+      Object.fromEntries(
+        MODULES.map((m) => [
+          m,
+          { can_view: enabled, can_query: enabled, can_write: enabled, can_delete: enabled },
+        ]),
+      ),
+    );
+  };
+
+  const setAllSensitive = (enabled: boolean) => {
+    setActions(Object.fromEntries(SENSITIVE_ACTIONS.map((k) => [k, enabled])));
+  };
 
   return (
     <form noValidate onSubmit={handleSubmit} className="space-y-4">
@@ -131,7 +153,22 @@ export default function ProfileForm({ profile, onClose }: Props) {
       </div>
 
       <div className="rounded-md border border-border p-3">
-        <p className="mb-2 text-sm font-medium">{t("profiles.form.sensitiveTitle")}</p>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-medium">
+            {t("profiles.form.sensitiveTitle")}{" "}
+            <span className="text-xs font-normal text-muted-foreground">
+              ({selectedSensitiveCount}/{SENSITIVE_ACTIONS.length})
+            </span>
+          </p>
+          <div className="flex items-center gap-1.5">
+            <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setAllSensitive(true)}>
+              {t("profiles.form.selectAll")}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setAllSensitive(false)}>
+              {t("profiles.form.clearAll")}
+            </Button>
+          </div>
+        </div>
         <p className="mb-3 text-xs text-muted-foreground">{t("profiles.form.sensitiveHelp")}</p>
         <div className="grid gap-2 md:grid-cols-2">
           {SENSITIVE_ACTIONS.map((key) => <label key={key} className="flex items-start gap-2 rounded border p-2 text-xs">
@@ -143,6 +180,19 @@ export default function ProfileForm({ profile, onClose }: Props) {
 
       {/* Permissions matrix */}
       <div className="rounded-md border border-border overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-2">
+          <span className="text-xs font-medium text-muted-foreground">
+            {t("profiles.permissions.column.module")} ({selectedModulePerms}/{totalModulePerms})
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setAllModules(true)}>
+              {t("profiles.form.selectAll")}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setAllModules(false)}>
+              {t("profiles.form.clearAll")}
+            </Button>
+          </div>
+        </div>
         <table className="w-full text-xs">
           <thead>
             <tr className="bg-muted/50">

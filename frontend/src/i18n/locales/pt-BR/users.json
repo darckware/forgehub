@@ -18,7 +18,8 @@
       "role": "Função",
       "profile": "Perfil",
       "status": "Status",
-      "created": "Criado em"
+      "created": "Criado em",
+      "twoFactor": "2FA"
     },
     "badge": {
       "admin": "Admin",
@@ -31,11 +32,13 @@
     },
     "status": {
       "active": "Ativo",
-      "inactive": "Inativo"
+      "inactive": "Inativo",
+      "mustChangePassword": "Troca de senha"
     },
     "action": {
       "edit": "Editar",
-      "delete": "Excluir"
+      "delete": "Excluir",
+      "reset2fa": "Resetar 2FA"
     },
     "delete": {
       "confirm": "Excluir usuário \"{{username}}\"?",
@@ -46,7 +49,7 @@
       "usernamePlaceholder": "jdoe",
       "newPassword": "Nova senha (em branco = manter atual)",
       "passwordLabel": "Senha *",
-      "passwordMinHint": "mín. 4 caracteres",
+      "passwordMinHint": "mín. 12 caracteres (maiúscula, minúscula, número e símbolo)",
       "showPassword": "Mostrar senha",
       "hidePassword": "Ocultar senha",
       "generatePassword": "Gerar",
@@ -100,7 +103,9 @@
         "profile_changed": "Perfil alterado",
         "password_changed": "Senha alterada",
         "two_factor_enabled": "2FA ativado",
-        "two_factor_disabled": "2FA desativado"
+        "two_factor_disabled": "2FA desativado",
+        "two_factor_recovery_codes_regenerated": "Códigos 2FA regenerados",
+        "two_factor_admin_reset": "2FA resetado por admin"
       }
     },
     "connections": {
@@ -116,6 +121,19 @@
       "end": "Encerrar",
       "confirmAll": "Encerrar todas as conexões?",
       "confirmOne": "Encerrar esta conexão?"
+    },
+    "filter": {
+      "searchPlaceholder": "Buscar por login, nome ou e-mail…",
+      "allStatuses": "Todos os status",
+      "allProfiles": "Todos os perfis",
+      "empty": "Nenhum usuário corresponde aos filtros selecionados."
+    },
+    "reset2fa": {
+      "title": "Resetar 2FA de \"{{username}}\"?",
+      "description": "O segundo fator será desativado e todas as sessões ativas deste usuário serão encerradas imediatamente.",
+      "confirm": "Resetar 2FA",
+      "reasonLabel": "Justificativa (registrada na auditoria)",
+      "reasonPlaceholder": "Ex.: Usuário perdeu o celular e solicitou recuperação via chamado #123"
     }
   }
 }

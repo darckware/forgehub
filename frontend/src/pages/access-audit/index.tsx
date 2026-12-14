@@ -13,7 +13,7 @@ type AuditEventRow = {
   event: string;
   actor: string;
   created_at: string;
-  details: { ip_address?: string; user_agent?: string };
+  details: { ip_address?: string; user_agent?: string; justification?: string };
 };
 
 const EVENT_KINDS = [
@@ -26,6 +26,8 @@ const EVENT_KINDS = [
   "password_changed",
   "two_factor_enabled",
   "two_factor_disabled",
+  "two_factor_recovery_codes_regenerated",
+  "two_factor_admin_reset",
 ] as const;
 
 export default function AccessAuditPage() {
@@ -145,6 +147,11 @@ export default function AccessAuditPage() {
                         {row.details?.ip_address || "—"}
                       </td>
                       <td className="px-4 py-2.5 text-xs text-muted-foreground break-all max-w-md">
+                        {row.details?.justification && (
+                          <div className="mb-0.5 font-medium text-foreground break-words">
+                            {row.details.justification}
+                          </div>
+                        )}
                         {row.details?.user_agent || "—"}
                       </td>
                     </tr>

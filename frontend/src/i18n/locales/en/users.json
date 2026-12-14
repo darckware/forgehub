@@ -18,7 +18,8 @@
       "role": "Role",
       "profile": "Profile",
       "status": "Status",
-      "created": "Created"
+      "created": "Created",
+      "twoFactor": "2FA"
     },
     "badge": {
       "admin": "Admin",
@@ -31,11 +32,13 @@
     },
     "status": {
       "active": "Active",
-      "inactive": "Inactive"
+      "inactive": "Inactive",
+      "mustChangePassword": "Password change"
     },
     "action": {
       "edit": "Edit",
-      "delete": "Delete"
+      "delete": "Delete",
+      "reset2fa": "Reset 2FA"
     },
     "delete": {
       "confirm": "Delete user \"{{username}}\"?",
@@ -46,7 +49,7 @@
       "usernamePlaceholder": "jdoe",
       "newPassword": "New password (blank = keep current)",
       "passwordLabel": "Password *",
-      "passwordMinHint": "min. 4 characters",
+      "passwordMinHint": "min. 12 chars (uppercase, lowercase, number & symbol)",
       "showPassword": "Show password",
       "hidePassword": "Hide password",
       "generatePassword": "Generate",
@@ -100,7 +103,9 @@
         "profile_changed": "Profile changed",
         "password_changed": "Password changed",
         "two_factor_enabled": "Two-factor enabled",
-        "two_factor_disabled": "Two-factor disabled"
+        "two_factor_disabled": "Two-factor disabled",
+        "two_factor_recovery_codes_regenerated": "2FA recovery codes regenerated",
+        "two_factor_admin_reset": "2FA reset by admin"
       }
     },
     "connections": {
@@ -116,6 +121,19 @@
       "end": "End",
       "confirmAll": "End all connections?",
       "confirmOne": "End this connection?"
+    },
+    "filter": {
+      "searchPlaceholder": "Search by login, name, or email…",
+      "allStatuses": "All statuses",
+      "allProfiles": "All profiles",
+      "empty": "No users match the selected filters."
+    },
+    "reset2fa": {
+      "title": "Reset 2FA for \"{{username}}\"?",
+      "description": "Two-factor authentication will be disabled and all active sessions for this user will be revoked immediately.",
+      "confirm": "Reset 2FA",
+      "reasonLabel": "Justification (recorded in audit log)",
+      "reasonPlaceholder": "e.g., User lost device and requested recovery via ticket #123"
     }
   }
 }

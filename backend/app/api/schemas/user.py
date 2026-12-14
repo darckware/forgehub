@@ -47,6 +47,7 @@ class UserOut(BaseModel):
     department: str | None
     avatar_data_url: str | None
     totp_enabled: bool
+    totp_recovery_codes_remaining: int = 0
     is_active: bool
     is_admin: bool
     must_change_password: bool = False
@@ -123,3 +124,18 @@ class TotpVerifyRequest(BaseModel):
     """Second step of the 2FA login — validates a TOTP or recovery code."""
     totp_pending_token: str
     code: str
+
+
+class TotpRegenerateRecoveryCodesRequest(BaseModel):
+    """Sent to POST /auth/totp/recovery-codes — requires current password."""
+    password: str
+
+
+class TotpRecoveryCodesOut(BaseModel):
+    """Returned by POST /auth/totp/recovery-codes with fresh single-use codes."""
+    recovery_codes: list[str]
+
+
+class AdminReset2FARequest(BaseModel):
+    """Sent to POST /users/{id}/reset-2fa — requires an audit justification."""
+    justification: str = Field(..., min_length=3, max_length=500)

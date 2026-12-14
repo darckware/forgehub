@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Eye, EyeOff, KeyRound, Loader2, LogOut } from "lucide-react";
+import { KeyRound, Loader2, LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
+import { PasswordStrength, isPasswordPolicySatisfied } from "@/components/ui/password-strength";
 import { useChangeMyPassword, useClearQueryCacheOnLogout } from "@/hooks/useAuth";
 import { apiClient } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
@@ -19,13 +20,12 @@ export default function ForceChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showNew, setShowNew] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setValidationError(null);
-    if (newPassword.length < 4) {
+    if (!isPasswordPolicySatisfied(newPassword)) {
       setValidationError(t("forceChangePassword.minLength"));
       return;
     }
@@ -68,9 +68,8 @@ export default function ForceChangePasswordPage() {
           <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="fcp-current">{t("forceChangePassword.currentPassword")}</Label>
-              <Input
+              <PasswordInput
                 id="fcp-current"
-                type="password"
                 autoComplete="current-password"
                 autoFocus
                 value={currentPassword}
@@ -80,31 +79,19 @@ export default function ForceChangePasswordPage() {
 
             <div className="space-y-1.5">
               <Label htmlFor="fcp-new">{t("forceChangePassword.newPassword")}</Label>
-              <div className="relative">
-                <Input
-                  id="fcp-new"
-                  type={showNew ? "text" : "password"}
-                  autoComplete="new-password"
-                  className="pr-9"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  onClick={() => setShowNew((v) => !v)}
-                  aria-label={showNew ? "Hide password" : "Show password"}
-                >
-                  {showNew ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <PasswordInput
+                id="fcp-new"
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+              <PasswordStrength password={newPassword} />
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="fcp-confirm">{t("forceChangePassword.confirmPassword")}</Label>
-              <Input
+              <PasswordInput
                 id="fcp-confirm"
-                type={showNew ? "text" : "password"}
                 autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -125,7 +112,7 @@ export default function ForceChangePasswordPage() {
               <Button
                 type="submit"
                 size="sm"
-                disabled={changePassword.isPending || !currentPassword || !newPassword || !confirmPassword}
+                disabled={changePassword.isPending || !currentPassword || !isPasswordPolicySatisfied(newPassword) || !confirmPassword}
                 className="gap-1.5"
               >
                 {changePassword.isPending && <Loader2 className="h-4 w-4 animate-spin" />}

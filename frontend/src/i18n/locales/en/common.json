@@ -36,7 +36,7 @@
     "currentPassword": "Current password",
     "newPassword": "New password",
     "confirmPassword": "Confirm new password",
-    "minLength": "New password must be at least 4 characters.",
+    "minLength": "Password must meet all requirements (min. 12 chars, uppercase, lowercase, number and symbol).",
     "mismatch": "Passwords do not match.",
     "submit": "Save new password",
     "logout": "Sign out"
@@ -173,7 +173,7 @@
     "currentPassword": "Current password",
     "newPassword": "New password",
     "confirmNewPassword": "Confirm new password",
-    "passwordTooShort": "New password must be at least 8 characters.",
+    "passwordTooShort": "Password must meet all requirements (min. 12 chars, uppercase, lowercase, number and symbol).",
     "passwordsDoNotMatch": "Passwords do not match.",
     "currentPasswordIncorrect": "Current password is incorrect.",
     "twoFactor": "Two-factor authentication",
@@ -197,7 +197,14 @@
     "twoFactorDisableError": "Could not disable 2FA. Check your password and code.",
     "phone": "Phone",
     "jobTitle": "Job title",
-    "department": "Department"
+    "department": "Department",
+    "twoFactorRecoveryRemaining_one": "{{count}} code remaining",
+    "twoFactorRecoveryRemaining_other": "{{count}} codes remaining",
+    "twoFactorRecoveryLowWarning": "Few recovery codes remaining. Regenerate new codes to avoid losing access.",
+    "twoFactorRegenerate": "Regenerate codes",
+    "twoFactorRegenerateWarning": "Previous recovery codes will be invalidated. Confirm your current password to generate new codes.",
+    "twoFactorDownloadTxt": "Download .txt",
+    "twoFactorSavedCodes": "I saved my codes"
   },
   "auth": {
     "tagline": "AI delivery control plane",
@@ -248,5 +255,21 @@
     "message": "A new version of ForgeHub is available. Reload the page to keep working with current data.",
     "reload": "Reload",
     "dismiss": "Later"
+  },
+  "password": {
+    "show": "Show password",
+    "hide": "Hide password",
+    "strength": {
+      "weak": "Weak",
+      "medium": "Medium",
+      "strong": "Strong"
+    },
+    "rule": {
+      "minLength": "At least 12 characters",
+      "upper": "Uppercase letter (A–Z)",
+      "lower": "Lowercase letter (a–z)",
+      "digit": "Number (0–9)",
+      "symbol": "Special character (!@#…)"
+    }
   }
 }

@@ -50,6 +50,7 @@ export interface AuthUser {
   department?: string | null;
   avatar_data_url: string | null;
   totp_enabled: boolean;
+  totp_recovery_codes_remaining?: number;
   is_active: boolean;
   is_admin: boolean;
   must_change_password?: boolean;

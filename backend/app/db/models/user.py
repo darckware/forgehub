@@ -1,4 +1,5 @@
 """User model for authentication and access control."""
+import json
 import uuid
 
 from sqlalchemy import Boolean, CheckConstraint, ForeignKey, String, Text
@@ -56,3 +57,13 @@ class User(Base, TimestampMixin):
     __table_args__ = (
         CheckConstraint("ui_language IN ('en', 'pt-BR', 'es')", name="ck_users_ui_language"),
     )
+
+    @property
+    def totp_recovery_codes_remaining(self) -> int:
+        if not self.totp_enabled or not self.totp_recovery_codes:
+            return 0
+        try:
+            parsed = json.loads(self.totp_recovery_codes)
+            return len(parsed) if isinstance(parsed, list) else 0
+        except (ValueError, TypeError):
+            return 0

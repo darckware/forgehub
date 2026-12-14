@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.schemas.user import (
     TotpDisableRequest,
     TotpEnableRequest,
+    TotpRecoveryCodesOut,
+    TotpRegenerateRecoveryCodesRequest,
     TotpSetupOut,
     TotpVerifyRequest,
     TokenOut,
@@ -111,6 +113,28 @@ async def totp_disable(
     await db.commit()
 
     return {"enabled": False}
+
+
+@router.post("/recovery-codes", response_model=TotpRecoveryCodesOut)
+async def totp_regenerate_recovery_codes(
+    body: TotpRegenerateRecoveryCodesRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> TotpRecoveryCodesOut:
+    """Regenerate single-use recovery codes — requires current password."""
+    if not current_user.totp_enabled:
+        raise HTTPException(status_code=400, detail="2FA is not enabled")
+
+    if not verify_password(body.password, current_user.hashed_password):
+        raise HTTPException(status_code=400, detail="Incorrect password")
+
+    codes = generate_recovery_codes()
+    current_user.totp_recovery_codes = json.dumps([hash_recovery_code(c) for c in codes])
+    from app.core.user_audit import record_user_event
+    record_user_event(db, "two_factor_recovery_codes_regenerated", current_user.username, current_user.id, request)
+    await db.commit()
+    return TotpRecoveryCodesOut(recovery_codes=codes)
 
 
 @router.post("/verify", response_model=TokenOut)

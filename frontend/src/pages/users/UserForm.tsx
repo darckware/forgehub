@@ -2,11 +2,14 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Check, Copy, Eye, EyeOff, Loader2, Save, Shuffle } from "lucide-react";
+import { Check, Copy, Loader2, Save, Shuffle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AvatarPicker } from "@/components/ui/avatar-picker";
+import { PasswordInput } from "@/components/ui/password-input";
+import { PasswordStrength, isPasswordPolicySatisfied } from "@/components/ui/password-strength";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { copyText, generateStrongPassword } from "@/lib/passwordGenerator";
 import type { AuthUser } from "@/store/authStore";
 import { useCreateUser, useUpdateUser, useProfiles } from "@/hooks/useAuth";
@@ -17,9 +20,6 @@ const schema = z.object({
   password: z.string(),
   email: z.union([z.literal(""), z.string().email()]),
   full_name: z.string(),
-  phone: z.string().max(255),
-  job_title: z.string().max(255),
-  department: z.string().max(255),
   profile_id: z.string(),
   is_admin: z.boolean(),
   is_active: z.boolean(),
@@ -37,7 +37,7 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
   const [showPassword, setShowPassword] = useState(false);
   const [passwordCopied, setPasswordCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
-  const [shortPassword, setShortPassword] = useState(false);
+  const [weakPassword, setWeakPassword] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   const passwordInputId = useId();
 
@@ -48,9 +48,6 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
       password: "",
       email: user?.email ?? "",
       full_name: user?.full_name ?? "",
-      phone: user?.phone ?? "",
-      job_title: user?.job_title ?? "",
-      department: user?.department ?? "",
       profile_id: user?.profile_id ?? "",
       is_admin: user?.is_admin ?? false,
       is_active: user?.is_active ?? true,
@@ -86,7 +83,7 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
     setShowPassword(true);
     setPasswordCopied(false);
     setCopyError(null);
-    setShortPassword(false);
+    setWeakPassword(false);
   }
 
   async function handleCopyPassword() {
@@ -105,12 +102,16 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
     }
   }
 
+  const passwordValid = user
+    ? passwordVal.length === 0 || isPasswordPolicySatisfied(passwordVal)
+    : isPasswordPolicySatisfied(passwordVal);
+
   const onSubmit = handleSubmit(async (values) => {
-    if ((!user && values.password.length < 4) || (user && values.password.length > 0 && values.password.length < 4)) {
-      setShortPassword(true);
+    if (!passwordValid) {
+      setWeakPassword(true);
       return;
     }
-    setShortPassword(false);
+    setWeakPassword(false);
     const { password, profile_id, ...rest } = values;
     try {
       if (user) {
@@ -137,10 +138,7 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
     }
   });
 
-  const canSave =
-    !pending &&
-    usernameVal.trim().length > 0 &&
-    (user ? passwordVal.length === 0 || passwordVal.length >= 4 : passwordVal.length >= 4);
+  const canSave = !pending && usernameVal.trim().length > 0 && passwordValid;
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-5">
@@ -158,8 +156,8 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {(["username", "full_name", "email", "phone", "job_title", "department"] as const).map((field) => (
-          <div className="flex flex-col gap-1.5" key={field}>
+        {(["username", "full_name", "email"] as const).map((field) => (
+          <div className={`flex flex-col gap-1.5 ${field === "email" ? "sm:col-span-2" : ""}`} key={field}>
             <Label htmlFor={`user-${field}`}>
               {t(`users.form.fields.${field}`)}
               {field === "username" ? " *" : ""}
@@ -174,38 +172,30 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
           </div>
         ))}
 
-        {/* ForgeRouter-style password field: show/hide + strong generator + copy */}
-        <div className="flex flex-col gap-1.5 sm:col-span-2">
+        {/* Standard password field: PasswordInput + generator + copy + live PasswordStrength */}
+        <div className="flex flex-col gap-2 sm:col-span-2">
           <Label htmlFor={passwordInputId}>
             {user ? t("users.form.newPassword") : t("users.form.passwordLabel")}
           </Label>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[200px]">
-              <Input
+            <div className="flex-1 min-w-[200px]">
+              <PasswordInput
                 id={passwordInputId}
-                type={showPassword ? "text" : "password"}
+                visible={showPassword}
+                onVisibilityChange={setShowPassword}
                 autoComplete="new-password"
-                className={showPassword ? "pr-9 font-mono" : "pr-9"}
+                className={showPassword ? "font-mono" : undefined}
                 placeholder={!user ? t("users.form.passwordMinHint") : ""}
                 {...register("password", {
                   onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
                     setPasswordCopied(false);
-                    setShortPassword(false);
+                    setWeakPassword(false);
                     if (user && e.target.value.length > 0 && !dirtyFields.must_change_password) {
                       setValue("must_change_password", true);
                     }
                   },
                 })}
               />
-              <button
-                type="button"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                aria-label={showPassword ? t("users.form.hidePassword") : t("users.form.showPassword")}
-                title={showPassword ? t("users.form.hidePassword") : t("users.form.showPassword")}
-                onClick={() => setShowPassword((v) => !v)}
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
             </div>
             <div className="flex items-center gap-1.5">
               <Button
@@ -233,7 +223,8 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
               </Button>
             </div>
           </div>
-          {shortPassword && <span className="text-xs text-destructive">{t("users.form.passwordMinHint")}</span>}
+          {(!user || passwordVal.length > 0) && <PasswordStrength password={passwordVal} />}
+          {weakPassword && <span className="text-xs text-destructive">{t("users.form.passwordMinHint")}</span>}
           {copyError && <span className="text-xs text-destructive">{copyError}</span>}
         </div>
 
@@ -256,11 +247,11 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
         )}
 
         {user && (
-          <div className="flex items-center text-sm text-muted-foreground">
-            {t("users.form.twoFactor")}:{" "}
-            <span className="ml-1.5 font-medium text-foreground">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span>{t("users.form.twoFactor")}:</span>
+            <StatusBadge tone={user.totp_enabled ? "success" : "muted"}>
               {t(user.totp_enabled ? "users.status.active" : "users.status.inactive")}
-            </span>
+            </StatusBadge>
           </div>
         )}
       </div>

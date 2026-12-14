@@ -36,7 +36,7 @@
     "currentPassword": "Senha atual",
     "newPassword": "Nova senha",
     "confirmPassword": "Confirmar nova senha",
-    "minLength": "A nova senha deve ter pelo menos 4 caracteres.",
+    "minLength": "A senha deve atender a todos os requisitos (mín. 12 caracteres, maiúscula, minúscula, número e símbolo).",
     "mismatch": "As senhas não coincidem.",
     "submit": "Salvar nova senha",
     "logout": "Sair"
@@ -173,7 +173,7 @@
     "currentPassword": "Senha atual",
     "newPassword": "Nova senha",
     "confirmNewPassword": "Confirmar nova senha",
-    "passwordTooShort": "A nova senha deve ter pelo menos 8 caracteres.",
+    "passwordTooShort": "A senha deve atender a todos os requisitos (mín. 12 caracteres, maiúscula, minúscula, número e símbolo).",
     "passwordsDoNotMatch": "As senhas não coincidem.",
     "currentPasswordIncorrect": "Senha atual incorreta.",
     "twoFactor": "Autenticação de dois fatores",
@@ -197,7 +197,14 @@
     "twoFactorDisableError": "Não foi possível desativar o 2FA. Verifique sua senha e código.",
     "phone": "Telefone",
     "jobTitle": "Cargo",
-    "department": "Departamento"
+    "department": "Departamento",
+    "twoFactorRecoveryRemaining_one": "{{count}} código restante",
+    "twoFactorRecoveryRemaining_other": "{{count}} códigos restantes",
+    "twoFactorRecoveryLowWarning": "Poucos códigos de recuperação restantes. Regenere novos códigos para não perder acesso.",
+    "twoFactorRegenerate": "Regenerar códigos",
+    "twoFactorRegenerateWarning": "Os códigos de recuperação anteriores serão invalidados. Confirme sua senha atual para gerar novos códigos.",
+    "twoFactorDownloadTxt": "Baixar .txt",
+    "twoFactorSavedCodes": "Já guardei meus códigos"
   },
   "auth": {
     "tagline": "Plataforma de controle de entrega com IA",
@@ -248,5 +255,21 @@
     "message": "Há uma nova versão do ForgeHub. Recarregue a página para continuar com os dados atualizados.",
     "reload": "Recarregar",
     "dismiss": "Agora não"
+  },
+  "password": {
+    "show": "Mostrar senha",
+    "hide": "Ocultar senha",
+    "strength": {
+      "weak": "Fraca",
+      "medium": "Média",
+      "strong": "Forte"
+    },
+    "rule": {
+      "minLength": "Mínimo de 12 caracteres",
+      "upper": "Letra maiúscula (A–Z)",
+      "lower": "Letra minúscula (a–z)",
+      "digit": "Número (0–9)",
+      "symbol": "Caractere especial (!@#…)"
+    }
   }
 }

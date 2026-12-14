@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.user import (
+    AdminReset2FARequest,
     ChangePasswordRequest,
     SelfUserUpdate,
     UserCreate,
@@ -178,6 +179,45 @@ async def update_user(
         if k in {"username", "is_admin", "is_active", "must_change_password"} and v is None:
             continue
         setattr(user, k, v)
+    await db.commit()
+    await db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@router.post("/{user_id}/reset-2fa", response_model=UserOut)
+async def admin_reset_user_2fa(
+    user_id: uuid.UUID,
+    body: AdminReset2FARequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_admin: User = Depends(get_current_admin),
+) -> UserOut:
+    """Disable 2FA for a user (admin recovery), revoking all active sessions."""
+    justification = body.justification.strip()
+    if len(justification) < 3:
+        raise HTTPException(status_code=400, detail="Justification is required (min 3 characters)")
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if not user.totp_enabled:
+        raise HTTPException(status_code=400, detail="2FA is not enabled for this user")
+
+    from sqlalchemy import update
+    from app.core.user_audit import record_user_event
+    from app.db.models.user_session import UserSession
+
+    user.totp_secret = None
+    user.totp_enabled = False
+    user.totp_recovery_codes = None
+    await db.execute(update(UserSession).where(UserSession.user_id == user_id).values(is_active=False))
+    record_user_event(
+        db,
+        "two_factor_admin_reset",
+        current_admin.username,
+        user.id,
+        request,
+        justification=justification,
+    )
     await db.commit()
     await db.refresh(user)
     return UserOut.model_validate(user)

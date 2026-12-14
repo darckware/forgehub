@@ -159,8 +159,8 @@ export default function App() {
         <Route path="remote-access" element={<RequireModule module="servers"><RemoteAccessPage /></RequireModule>} />
         <Route path="remote-access/executions/:id" element={<RequireAdmin><ExecutionPage /></RequireAdmin>} />
         <Route path="vpn" element={<Navigate to="/remote-access" replace />} />
-        <Route path="users" element={<UsersPage />} />
-        <Route path="profiles" element={<ProfilesPage />} />
+        <Route path="users" element={<RequireAdmin><UsersPage /></RequireAdmin>} />
+        <Route path="profiles" element={<RequireAdmin><ProfilesPage /></RequireAdmin>} />
         
         <Route path="screen-inspector" element={<ScreenInspectorPage />} />
         <Route path="concept-erd" element={<ConceptErdViewerPage />} />

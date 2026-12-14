@@ -383,7 +383,7 @@ export function Sidebar() {
                 avatarUrl={user.avatar_data_url}
                 usernameInitial={user.username[0]}
                 displayName={user.full_name || user.username}
-                roleLabel={user.is_admin ? t("sidebar.admin") : (user.job_title || t("sidebar.user", { defaultValue: "Usuário" }))}
+                roleLabel={user.is_admin ? t("sidebar.admin") : t("sidebar.user", { defaultValue: "Usuário" })}
                 isAdmin={user.is_admin}
               />
               <NotificationBell collapsed={false} stretch={false} />

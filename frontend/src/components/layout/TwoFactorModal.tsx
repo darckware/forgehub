@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Copy, Check, Loader2, ShieldCheck, ShieldOff } from "lucide-react";
+import { Copy, Check, Download, KeyRound, Loader2, RefreshCw, ShieldCheck, ShieldOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { OtpInput, OTP_LENGTH } from "@/components/ui/otp-input";
+import { PasswordInput } from "@/components/ui/password-input";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { useAuthStore } from "@/store/authStore";
-import { useSetupTotp, useEnableTotp, useDisableTotp } from "@/hooks/useAuth";
+import { useSetupTotp, useEnableTotp, useDisableTotp, useRegenerateRecoveryCodes } from "@/hooks/useAuth";
 
 function ModalShell({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
@@ -15,7 +17,7 @@ function ModalShell({ title, onClose, children }: { title: string; onClose: () =
       onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
     >
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-2xl">
+      <div className="relative z-10 w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border border-border bg-card p-6 shadow-2xl">
         <h2 className="mb-4 text-base font-semibold">{title}</h2>
         {children}
       </div>
@@ -43,16 +45,37 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+function downloadRecoveryCodesTxt(codes: string[]) {
+  const content = [
+    "ForgeHub — 2FA Recovery Codes",
+    "Keep these single-use codes in a safe place.",
+    "",
+    ...codes,
+    "",
+  ].join("\n");
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "forgehub-recovery-codes.txt";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 export function TwoFactorModal({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation("common");
   const user = useAuthStore((s) => s.user);
   const isEnabled = user?.totp_enabled ?? false;
+  const remainingCodes = user?.totp_recovery_codes_remaining ?? 0;
 
   const setupTotp = useSetupTotp();
   const enableTotp = useEnableTotp();
   const disableTotp = useDisableTotp();
+  const regenerateCodes = useRegenerateRecoveryCodes();
 
-  const [step, setStep] = useState<"idle" | "setup" | "verify" | "disable">("idle");
+  const [step, setStep] = useState<"idle" | "setup" | "verify" | "disable" | "regenerate" | "regenerated">("idle");
   const [secret, setSecret] = useState("");
   const [qrCodeUrl, setQrCodeUrl] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
@@ -92,6 +115,17 @@ export function TwoFactorModal({ onClose }: { onClose: () => void }) {
     }
   }
 
+  async function handleRegenerate() {
+    try {
+      const data = await regenerateCodes.mutateAsync({ password });
+      setRecoveryCodes(data.recovery_codes);
+      setPassword("");
+      setStep("regenerated");
+    } catch {
+      // error shown via regenerateCodes.error
+    }
+  }
+
   return (
     <ModalShell title={t("userMenu.twoFactor")} onClose={onClose}>
       {step === "idle" && !isEnabled && (
@@ -114,12 +148,34 @@ export function TwoFactorModal({ onClose }: { onClose: () => void }) {
 
       {step === "idle" && isEnabled && (
         <div className="space-y-4">
-          <div className="flex items-center gap-2 text-sm text-green-500">
-            <ShieldCheck className="h-4 w-4" />
-            {t("userMenu.twoFactorActive")}
+          <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 p-3">
+            <div className="flex items-center gap-2 text-sm font-medium text-emerald-500">
+              <ShieldCheck className="h-4 w-4" />
+              {t("userMenu.twoFactorActive")}
+            </div>
+            <StatusBadge tone={remainingCodes <= 3 ? "warning" : "info"}>
+              {t("userMenu.twoFactorRecoveryRemaining", { count: remainingCodes })}
+            </StatusBadge>
           </div>
-          <div className="flex justify-end gap-2">
+          {remainingCodes <= 3 && (
+            <p className="text-xs text-amber-500">
+              {t("userMenu.twoFactorRecoveryLowWarning")}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <Button variant="outline" size="sm" onClick={onClose}>{t("userMenu.close")}</Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setPassword("");
+                regenerateCodes.reset();
+                setStep("regenerate");
+              }}
+            >
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+              {t("userMenu.twoFactorRegenerate")}
+            </Button>
             <Button variant="destructive" size="sm" onClick={() => setStep("disable")}>
               <ShieldOff className="mr-1.5 h-3.5 w-3.5" />
               {t("userMenu.twoFactorDisable")}
@@ -132,7 +188,7 @@ export function TwoFactorModal({ onClose }: { onClose: () => void }) {
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">{t("userMenu.twoFactorScanQr")}</p>
           <div className="flex justify-center">
-            <img src={qrCodeUrl} alt={t("userMenu.twoFactorQrCode")} className="h-48 w-48 rounded border border-border" />
+            <img src={qrCodeUrl} alt={t("userMenu.twoFactorQrCode")} className="h-48 w-48 rounded border border-border bg-white p-1" />
           </div>
           <div className="rounded border border-border bg-muted/50 p-3">
             <p className="mb-1 text-xs font-medium text-muted-foreground">{t("userMenu.twoFactorManualKey")}</p>
@@ -144,7 +200,18 @@ export function TwoFactorModal({ onClose }: { onClose: () => void }) {
           <div className="rounded border border-border bg-muted/50 p-3">
             <div className="mb-1 flex items-center justify-between">
               <p className="text-xs font-medium text-muted-foreground">{t("userMenu.twoFactorRecoveryCodes")}</p>
-              <CopyButton text={recoveryCodes.join("\n")} />
+              <div className="flex items-center gap-1">
+                <CopyButton text={recoveryCodes.join("\n")} />
+                <button
+                  type="button"
+                  className="ml-1 text-muted-foreground hover:text-foreground transition-colors"
+                  onClick={() => downloadRecoveryCodesTxt(recoveryCodes)}
+                  title={t("userMenu.twoFactorDownloadTxt")}
+                  aria-label={t("userMenu.twoFactorDownloadTxt")}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
             <p className="mb-2 text-xs text-muted-foreground/70">{t("userMenu.twoFactorRecoveryWarning")}</p>
             <div className="grid grid-cols-2 gap-1">
@@ -185,17 +252,79 @@ export function TwoFactorModal({ onClose }: { onClose: () => void }) {
         </div>
       )}
 
+      {step === "regenerate" && (
+        <div className="space-y-4">
+          <p className="text-sm text-muted-foreground">{t("userMenu.twoFactorRegenerateWarning")}</p>
+          <PasswordInput
+            autoFocus
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={t("userMenu.currentPassword")}
+            autoComplete="current-password"
+          />
+          {regenerateCodes.isError && (
+            <p className="text-xs text-destructive">{t("userMenu.currentPasswordIncorrect")}</p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => { setStep("idle"); setPassword(""); }}>
+              {t("userMenu.cancel")}
+            </Button>
+            <Button size="sm" onClick={handleRegenerate} disabled={regenerateCodes.isPending || !password}>
+              {regenerateCodes.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+              <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+              {t("userMenu.twoFactorRegenerate")}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {step === "regenerated" && (
+        <div className="space-y-4">
+          <div className="rounded border border-border bg-muted/50 p-3">
+            <div className="mb-1 flex items-center justify-between">
+              <p className="text-xs font-medium text-muted-foreground">{t("userMenu.twoFactorRecoveryCodes")}</p>
+              <div className="flex items-center gap-1">
+                <CopyButton text={recoveryCodes.join("\n")} />
+                <button
+                  type="button"
+                  className="ml-1 text-muted-foreground hover:text-foreground transition-colors"
+                  onClick={() => downloadRecoveryCodesTxt(recoveryCodes)}
+                  title={t("userMenu.twoFactorDownloadTxt")}
+                  aria-label={t("userMenu.twoFactorDownloadTxt")}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <p className="mb-2 text-xs text-muted-foreground/70">{t("userMenu.twoFactorRecoveryWarning")}</p>
+            <div className="grid grid-cols-2 gap-1">
+              {recoveryCodes.map((c) => (
+                <code key={c} className="rounded bg-muted px-2 py-0.5 font-mono text-xs">{c}</code>
+              ))}
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => downloadRecoveryCodesTxt(recoveryCodes)}>
+              <Download className="mr-1.5 h-3.5 w-3.5" />
+              {t("userMenu.twoFactorDownloadTxt")}
+            </Button>
+            <Button size="sm" onClick={() => setStep("idle")}>
+              {t("userMenu.twoFactorSavedCodes")}
+            </Button>
+          </div>
+        </div>
+      )}
+
       {step === "disable" && (
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">{t("userMenu.twoFactorDisableWarning")}</p>
           <div className="space-y-3">
-            <input
+            <PasswordInput
               autoFocus
-              type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={t("userMenu.currentPassword")}
-              className="h-9 w-full rounded-md border border-border bg-transparent px-3 text-sm outline-none focus:border-primary"
+              autoComplete="current-password"
             />
             <div>
               <p className="mb-2 text-xs text-muted-foreground">{t("userMenu.twoFactorEnterCode")}</p>

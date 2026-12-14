@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { ArrowLeft, Loader2, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Grid3X3, List, Loader2, Minus, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useProfiles, useDeleteProfile, type Profile } from "@/hooks/useAuth";
-import ProfileForm from "./ProfileForm";
+import ProfileForm, { PROFILE_MODULES } from "./ProfileForm";
 import { useTranslation } from "react-i18next";
 
 function formatDate(iso?: string): string {
@@ -23,6 +23,7 @@ export default function ProfilesPage() {
   const deleteMut = useDeleteProfile();
   const [editing, setEditing] = useState<Profile | "new" | null>(null);
   const [deleting, setDeleting] = useState<Profile | null>(null);
+  const [tab, setTab] = useState<"list" | "matrix">("list");
 
   const deleteDescription = deleting
     ? (deleting.users_count ?? 0) > 0
@@ -88,13 +89,40 @@ export default function ProfilesPage() {
         </Card>
       ) : (
         <>
+          <div className="flex items-center gap-1 border-b border-border">
+            <button
+              type="button"
+              onClick={() => setTab("list")}
+              className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+                tab === "list"
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <List className="h-4 w-4" />
+              {t("profiles.tabs.list")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("matrix")}
+              className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+                tab === "matrix"
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Grid3X3 className="h-4 w-4" />
+              {t("profiles.tabs.matrix")}
+            </button>
+          </div>
+
           {isLoading && (
             <div className="flex justify-center py-12">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           )}
 
-          {profiles && (
+          {profiles && tab === "list" && (
             <Card>
               <div className="flex items-center justify-between border-b border-border px-4 py-3">
                 <span className="text-sm font-medium">{t("profiles.list.profiles")}</span>
@@ -175,6 +203,63 @@ export default function ProfilesPage() {
                         </td>
                       </tr>
                     )}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
+          )}
+
+          {profiles && tab === "matrix" && (
+            <Card>
+              <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                <span className="text-sm font-medium">{t("profiles.tabs.matrix")}</span>
+                <span className="text-xs text-muted-foreground">{t("profiles.matrix.legend")}</span>
+              </div>
+              <CardContent className="p-0 overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/40">
+                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground sticky left-0 bg-muted/40">
+                        {t("profiles.permissions.column.module")}
+                      </th>
+                      {profiles.map((p) => (
+                        <th key={p.id} className="px-3 py-2.5 text-center font-medium text-foreground whitespace-nowrap">
+                          {p.name}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {PROFILE_MODULES.map((mod) => (
+                      <tr key={mod} className="hover:bg-muted/20">
+                        <td className="px-4 py-2 font-medium whitespace-nowrap sticky left-0 bg-card">
+                          {t(`profiles.form.modules.${mod}`, { defaultValue: mod })}
+                        </td>
+                        {profiles.map((p) => {
+                          const perm = p.permissions.find((item) => item.module === mod);
+                          const flags = perm
+                            ? [
+                                perm.can_view ? "V" : null,
+                                perm.can_query ? "Q" : null,
+                                perm.can_write ? "W" : null,
+                                perm.can_delete ? "D" : null,
+                              ].filter(Boolean)
+                            : [];
+                          return (
+                            <td key={p.id} className="px-3 py-2 text-center">
+                              {flags.length > 0 ? (
+                                <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                                  <Check className="h-3 w-3" />
+                                  {flags.join("")}
+                                </span>
+                              ) : (
+                                <Minus className="mx-auto h-3.5 w-3.5 text-muted-foreground/40" />
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </CardContent>

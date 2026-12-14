@@ -140,7 +140,11 @@ export function useEnableTotp() {
   const updateUser = useAuthStore((s) => s.updateUser);
   return useMutation<{ enabled: boolean }, Error, { secret: string; code: string; recovery_codes?: string[] }>({
     mutationFn: (body) => apiClient.post("/api/v1/auth/totp/enable", body),
-    onSuccess: () => updateUser({ totp_enabled: true } as Partial<AuthUser>),
+    onSuccess: (_data, vars) =>
+      updateUser({
+        totp_enabled: true,
+        totp_recovery_codes_remaining: vars.recovery_codes?.length ?? 8,
+      } as Partial<AuthUser>),
   });
 }
 
@@ -148,7 +152,22 @@ export function useDisableTotp() {
   const updateUser = useAuthStore((s) => s.updateUser);
   return useMutation<{ enabled: boolean }, Error, { password: string; code: string }>({
     mutationFn: (body) => apiClient.post("/api/v1/auth/totp/disable", body),
-    onSuccess: () => updateUser({ totp_enabled: false } as Partial<AuthUser>),
+    onSuccess: () =>
+      updateUser({
+        totp_enabled: false,
+        totp_recovery_codes_remaining: 0,
+      } as Partial<AuthUser>),
+  });
+}
+
+export function useRegenerateRecoveryCodes() {
+  const updateUser = useAuthStore((s) => s.updateUser);
+  return useMutation<{ recovery_codes: string[] }, Error, { password: string }>({
+    mutationFn: (body) => apiClient.post("/api/v1/auth/totp/recovery-codes", body),
+    onSuccess: (data) =>
+      updateUser({
+        totp_recovery_codes_remaining: data.recovery_codes.length,
+      } as Partial<AuthUser>),
   });
 }
 
@@ -215,6 +234,17 @@ export function useDeleteUser() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["users"] });
       qc.invalidateQueries({ queryKey: ["profiles"] });
+    },
+  });
+}
+
+export function useAdminReset2FA() {
+  const qc = useQueryClient();
+  return useMutation<AuthUser, Error, { id: string; justification: string }>({
+    mutationFn: ({ id, justification }) =>
+      apiClient.post(`/api/v1/users/${id}/reset-2fa`, { justification }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["users"] });
     },
   });
 }

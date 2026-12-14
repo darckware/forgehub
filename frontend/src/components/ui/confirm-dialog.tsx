@@ -24,9 +24,13 @@ interface ConfirmDialogProps {
   dismissDisabled?: boolean;
   /** When set, operator must type this exact text to enable the confirm button. */
   expectedText?: string;
+  /** When set, displays a justification textarea for audited admin actions. */
+  reasonLabel?: string;
+  reasonPlaceholder?: string;
+  reasonRequired?: boolean;
   error?: string | null;
   children?: React.ReactNode;
-  onConfirm: () => void;
+  onConfirm: (reason?: string) => void;
   onCancel: () => void;
 }
 
@@ -45,6 +49,9 @@ export function ConfirmDialog({
   confirmDisabled = false,
   dismissDisabled = false,
   expectedText,
+  reasonLabel,
+  reasonPlaceholder,
+  reasonRequired = false,
   error,
   children,
   onConfirm,
@@ -57,13 +64,17 @@ export function ConfirmDialog({
   const titleId = React.useId();
   const descriptionId = React.useId();
   const expectedInputId = React.useId();
+  const reasonInputId = React.useId();
   const [typed, setTyped] = React.useState("");
+  const [reason, setReason] = React.useState("");
 
   React.useEffect(() => {
     setTyped("");
-  }, [open, expectedText]);
+    setReason("");
+  }, [open, expectedText, reasonLabel]);
 
   const expectedMismatch = Boolean(expectedText) && typed !== expectedText;
+  const reasonMissing = Boolean(reasonLabel) && reasonRequired && reason.trim().length === 0;
 
   title ??= t("confirmDialog.defaultTitle");
   confirmLabel ??= t("confirmDialog.defaultConfirm");
@@ -213,6 +224,24 @@ export function ConfirmDialog({
             </div>
           )}
 
+          {reasonLabel && (
+            <div className="mt-4 space-y-1.5">
+              <Label htmlFor={reasonInputId} className="text-xs text-muted-foreground">
+                {reasonLabel}
+                {reasonRequired ? " *" : ""}
+              </Label>
+              <textarea
+                id={reasonInputId}
+                rows={3}
+                maxLength={500}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder={reasonPlaceholder}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </div>
+          )}
+
           {error && (
             <p role="alert" className="mt-4 whitespace-pre-line break-words rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}
@@ -233,8 +262,8 @@ export function ConfirmDialog({
             {!readOnly && <Button
               type="button"
               variant={variant}
-              onClick={onConfirm}
-              disabled={loading || confirmDisabled || expectedMismatch}
+              onClick={() => onConfirm(reasonLabel ? reason.trim() : undefined)}
+              disabled={loading || confirmDisabled || expectedMismatch || reasonMissing}
               aria-busy={loading}
               className="min-w-[88px] cursor-pointer"
             >
