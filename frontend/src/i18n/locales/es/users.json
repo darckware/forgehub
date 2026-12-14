@@ -2,7 +2,13 @@
   "users": {
     "list": {
       "title": "Usuarios",
+      "subtitle": "Cuentas del panel. El acceso se concede mediante perfiles salvo que el usuario sea administrador.",
+      "accounts": "Cuentas",
+      "count_one": "{{count}} usuario",
+      "count_other": "{{count}} usuarios",
       "create": "Nuevo usuario",
+      "back": "Volver a usuarios",
+      "editTitle": "Editar {{username}}",
       "you": "(tú)"
     },
     "column": {
@@ -11,7 +17,8 @@
       "email": "Correo electrónico",
       "role": "Función",
       "profile": "Perfil",
-      "status": "Situación"
+      "status": "Situación",
+      "created": "Creado"
     },
     "badge": {
       "admin": "Administrar",
@@ -37,8 +44,17 @@
     "form": {
       "usernameLabel": "Usuario *",
       "usernamePlaceholder": "jdoe",
-      "newPassword": "Nueva contraseña (opcional)",
+      "newPassword": "Nueva contraseña (en blanco = mantener actual)",
       "passwordLabel": "Contraseña *",
+      "passwordMinHint": "mín. 4 caracteres",
+      "showPassword": "Mostrar contraseña",
+      "hidePassword": "Ocultar contraseña",
+      "generatePassword": "Generar",
+      "generatePasswordTitle": "Generar contraseña segura de 16 caracteres",
+      "copyPassword": "Copiar contraseña",
+      "passwordCopied": "¡Copiada!",
+      "copyError": "No se pudo copiar la contraseña al portapapeles",
+      "mustChangePasswordLabel": "Exigir cambio de contraseña en el próximo inicio",
       "leaveBlank": "dejar en blanco para mantener",
       "passwordPlaceholder": "•",
       "confirmLabel": "Confirmar contraseña",

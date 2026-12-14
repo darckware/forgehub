@@ -52,8 +52,10 @@ export interface AuthUser {
   totp_enabled: boolean;
   is_active: boolean;
   is_admin: boolean;
+  must_change_password?: boolean;
   profile_id: string | null;
   ui_language: string;
+  created_at?: string;
 }
 
 export interface ModulePermission {

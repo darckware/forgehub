@@ -2,7 +2,13 @@
   "users": {
     "list": {
       "title": "Usuários",
+      "subtitle": "Contas do painel. O acesso é concedido por perfis, exceto para administradores.",
+      "accounts": "Contas",
+      "count_one": "{{count}} usuário",
+      "count_other": "{{count}} usuários",
       "create": "Novo usuário",
+      "back": "Voltar para usuários",
+      "editTitle": "Editar {{username}}",
       "you": "(você)"
     },
     "column": {
@@ -11,7 +17,8 @@
       "email": "Email",
       "role": "Função",
       "profile": "Perfil",
-      "status": "Status"
+      "status": "Status",
+      "created": "Criado em"
     },
     "badge": {
       "admin": "Admin",
@@ -37,8 +44,17 @@
     "form": {
       "usernameLabel": "Nome de usuário *",
       "usernamePlaceholder": "jdoe",
-      "newPassword": "Nova senha (opcional)",
+      "newPassword": "Nova senha (em branco = manter atual)",
       "passwordLabel": "Senha *",
+      "passwordMinHint": "mín. 4 caracteres",
+      "showPassword": "Mostrar senha",
+      "hidePassword": "Ocultar senha",
+      "generatePassword": "Gerar",
+      "generatePasswordTitle": "Gerar senha forte de 16 caracteres",
+      "copyPassword": "Copiar senha",
+      "passwordCopied": "Copiada!",
+      "copyError": "Não foi possível copiar a senha para a área de transferência",
+      "mustChangePasswordLabel": "Exigir troca de senha no próximo login",
       "leaveBlank": "deixe em branco para manter",
       "passwordPlaceholder": "••••••••",
       "confirmLabel": "Confirmar senha",

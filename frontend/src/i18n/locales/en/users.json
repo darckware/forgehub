@@ -2,7 +2,13 @@
   "users": {
     "list": {
       "title": "Users",
+      "subtitle": "Dashboard accounts. Access is granted via profiles unless the user is an administrator.",
+      "accounts": "Accounts",
+      "count_one": "{{count}} user",
+      "count_other": "{{count}} users",
       "create": "New user",
+      "back": "Back to users",
+      "editTitle": "Edit {{username}}",
       "you": "(you)"
     },
     "column": {
@@ -11,7 +17,8 @@
       "email": "Email",
       "role": "Role",
       "profile": "Profile",
-      "status": "Status"
+      "status": "Status",
+      "created": "Created"
     },
     "badge": {
       "admin": "Admin",
@@ -37,8 +44,17 @@
     "form": {
       "usernameLabel": "Username *",
       "usernamePlaceholder": "jdoe",
-      "newPassword": "New password (optional)",
+      "newPassword": "New password (blank = keep current)",
       "passwordLabel": "Password *",
+      "passwordMinHint": "min. 4 characters",
+      "showPassword": "Show password",
+      "hidePassword": "Hide password",
+      "generatePassword": "Generate",
+      "generatePasswordTitle": "Generate strong 16-character password",
+      "copyPassword": "Copy password",
+      "passwordCopied": "Copied!",
+      "copyError": "Could not copy password to clipboard",
+      "mustChangePasswordLabel": "Require password change on next login",
       "leaveBlank": "leave blank to keep",
       "passwordPlaceholder": "••••••••",
       "confirmLabel": "Confirm password",

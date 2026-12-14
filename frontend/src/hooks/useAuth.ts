@@ -188,17 +188,23 @@ export function useUsers() {
 
 export function useCreateUser() {
   const qc = useQueryClient();
-  return useMutation<AuthUser, Error, { username: string; password: string; email?: string; full_name?: string; is_admin?: boolean; profile_id?: string; phone?: string; job_title?: string; department?: string; avatar_data_url?: string | null; is_active?: boolean }>({
+  return useMutation<AuthUser, Error, { username: string; password: string; email?: string; full_name?: string; is_admin?: boolean; must_change_password?: boolean; profile_id?: string; phone?: string; job_title?: string; department?: string; avatar_data_url?: string | null; is_active?: boolean }>({
     mutationFn: (body) => apiClient.post("/api/v1/users", body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["users"] });
+      qc.invalidateQueries({ queryKey: ["profiles"] });
+    },
   });
 }
 
 export function useUpdateUser() {
   const qc = useQueryClient();
-  return useMutation<AuthUser, Error, { id: string; body: Partial<{ username: string; email: string | null; full_name: string | null; phone: string | null; job_title: string | null; department: string | null; avatar_data_url: string | null; is_active: boolean; is_admin: boolean; password: string; profile_id: string | null }> }>({
+  return useMutation<AuthUser, Error, { id: string; body: Partial<{ username: string; email: string | null; full_name: string | null; phone: string | null; job_title: string | null; department: string | null; avatar_data_url: string | null; is_active: boolean; is_admin: boolean; must_change_password: boolean; password: string; profile_id: string | null }> }>({
     mutationFn: ({ id, body }) => apiClient.patch(`/api/v1/users/${id}`, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["users"] });
+      qc.invalidateQueries({ queryKey: ["profiles"] });
+    },
   });
 }
 
@@ -206,7 +212,10 @@ export function useDeleteUser() {
   const qc = useQueryClient();
   return useMutation<void, Error, string>({
     mutationFn: (id) => apiClient.delete(`/api/v1/users/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["users"] });
+      qc.invalidateQueries({ queryKey: ["profiles"] });
+    },
   });
 }
 
@@ -245,6 +254,7 @@ export interface Profile {
   description: string | null;
   permissions: ProfilePermission[];
   action_permissions: { action_key: string; allowed: boolean }[];
+  users_count: number;
   created_at: string;
   updated_at: string;
 }
