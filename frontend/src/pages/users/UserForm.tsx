@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Check, Copy, Loader2, Save, Shuffle } from "lucide-react";
+import { Check, Copy, GlobeLock, Loader2, Save, Shuffle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,6 +38,18 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
   const [passwordCopied, setPasswordCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
   const [weakPassword, setWeakPassword] = useState(false);
+  const [concurrency, setConcurrency] = useState<"single" | "multiple">(
+    user?.connection_policy?.concurrency ?? "multiple",
+  );
+  const [timeoutHours, setTimeoutHours] = useState<1 | 8 | 24 | 72>(
+    user?.connection_policy?.timeout_hours ?? 8,
+  );
+  const [revokeOnReset, setRevokeOnReset] = useState<boolean>(
+    user?.connection_policy?.revoke_existing_on_reset ?? true,
+  );
+  const [allowedIpsText, setAllowedIpsText] = useState<string>(
+    (user?.connection_policy?.allowed_ip_ranges ?? []).join(", "),
+  );
   const copyTimerRef = useRef<number | null>(null);
   const passwordInputId = useId();
 
@@ -118,6 +130,16 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
     setWeakPassword(false);
     const { password, profile_id, user_type, ...rest } = values;
     const is_admin = user_type === "admin";
+    const allowed_ip_ranges = allowedIpsText
+      .split(/[\s,;]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const connection_policy = {
+      concurrency,
+      timeout_hours: timeoutHours,
+      revoke_existing_on_reset: revokeOnReset,
+      allowed_ip_ranges,
+    };
     try {
       if (user) {
         await update.mutateAsync({
@@ -129,6 +151,7 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
             password: password || undefined,
             profile_id: is_admin ? null : profile_id || null,
             avatar_data_url: avatar,
+            connection_policy,
           },
         });
       } else {
@@ -139,6 +162,7 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
           password,
           profile_id: is_admin ? undefined : profile_id || undefined,
           avatar_data_url: avatar,
+          connection_policy,
         });
       }
       onClose();
@@ -276,6 +300,86 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
             </StatusBadge>
           </div>
         )}
+      </div>
+
+      {/* Controle de Conexão por Conta (padrão Darckware / CoreTI) */}
+      <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-4">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <GlobeLock className="h-4 w-4 text-sky-400" />
+          <span>{t("users.connectionPolicy.title")}</span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="rounded-md border border-border bg-background/60 p-3 space-y-2">
+            <p className="text-xs font-medium">{t("users.connectionPolicy.concurrencyLabel")}</p>
+            <label className="flex items-center gap-2 text-xs cursor-pointer">
+              <input
+                type="radio"
+                name="connection-concurrency"
+                checked={concurrency === "single"}
+                onChange={() => setConcurrency("single")}
+              />
+              <span>{t("users.connectionPolicy.singleSession")}</span>
+            </label>
+            <label className="flex items-center gap-2 text-xs cursor-pointer">
+              <input
+                type="radio"
+                name="connection-concurrency"
+                checked={concurrency === "multiple"}
+                onChange={() => setConcurrency("multiple")}
+              />
+              <span>{t("users.connectionPolicy.multipleSessions")}</span>
+            </label>
+          </div>
+
+          <div className="rounded-md border border-border bg-background/60 p-3 space-y-2">
+            <Label htmlFor="user-timeout-hours" className="text-xs font-medium">
+              {t("users.connectionPolicy.timeoutLabel")}
+            </Label>
+            <select
+              id="user-timeout-hours"
+              value={timeoutHours}
+              onChange={(e) => setTimeoutHours(Number(e.target.value) as 1 | 8 | 24 | 72)}
+              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+            >
+              <option value={1}>{t("users.connectionPolicy.timeout1h")}</option>
+              <option value={8}>{t("users.connectionPolicy.timeout8h")}</option>
+              <option value={24}>{t("users.connectionPolicy.timeout24h")}</option>
+              <option value={72}>{t("users.connectionPolicy.timeout72h")}</option>
+            </select>
+          </div>
+
+          <div className="rounded-md border border-border bg-background/60 p-3 space-y-1.5 sm:col-span-2">
+            <Label htmlFor="user-allowed-ips" className="text-xs font-medium">
+              {t("users.connectionPolicy.allowedIpsLabel")}
+            </Label>
+            <Input
+              id="user-allowed-ips"
+              value={allowedIpsText}
+              onChange={(e) => setAllowedIpsText(e.target.value)}
+              placeholder={t("users.connectionPolicy.allowedIpsPlaceholder")}
+              className="font-mono text-xs"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              {t("users.connectionPolicy.allowedIpsHelp")}
+            </p>
+          </div>
+
+          <label className="flex items-start gap-2.5 rounded-md border border-border bg-background/60 p-3 text-xs cursor-pointer sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={revokeOnReset}
+              onChange={(e) => setRevokeOnReset(e.target.checked)}
+              className="mt-0.5 h-4 w-4"
+            />
+            <span>
+              <span className="block font-medium">{t("users.connectionPolicy.revokeOnResetLabel")}</span>
+              <span className="text-[11px] text-muted-foreground">
+                {t("users.connectionPolicy.revokeOnResetHelp")}
+              </span>
+            </span>
+          </label>
+        </div>
       </div>
 
       <div className="flex flex-col gap-4 border-t border-border pt-4 sm:flex-row sm:items-end sm:justify-between">

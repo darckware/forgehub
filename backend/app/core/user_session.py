@@ -19,15 +19,17 @@ def session_hash(identifier: str) -> str:
 
 async def create_session(db, user, request, *, agent_id=None, agent_name=None, lifetime=None, claims=None, remember_me=False):
     identifier = secrets.token_urlsafe(32)
-    lifetime = lifetime or session_lifetime(remember_me)
-    if agent_id is None and settings.SESSION_MAX_CONCURRENT:
+    policy = getattr(user, "connection_policy", None) if agent_id is None else None
+    lifetime = lifetime or session_lifetime(remember_me, policy)
+    max_concurrent = 1 if (policy and policy.get("concurrency") == "single") else settings.SESSION_MAX_CONCURRENT
+    if agent_id is None and max_concurrent:
         from app.db.models.user import User
         await db.execute(select(User.id).where(User.id == user.id).with_for_update())
         active = (await db.execute(select(UserSession).where(
             UserSession.user_id == user.id, UserSession.is_active.is_(True),
             UserSession.expires_at > datetime.now(timezone.utc),
         ).order_by(UserSession.created_at, UserSession.id))).scalars().all()
-        for old in active[:max(0, len(active) - settings.SESSION_MAX_CONCURRENT + 1)]:
+        for old in active[:max(0, len(active) - max_concurrent + 1)]:
             old.is_active = False
             from app.core.user_audit import record_user_event
             record_user_event(db, "session_revoked", user.username, user.id, request, session_id=str(old.id))
@@ -77,11 +79,20 @@ async def purge_old_sessions(db):
     return result.rowcount
 
 
-def session_lifetime(remember_me):
-    return timedelta(days=settings.SESSION_REMEMBER_DAYS) if remember_me else timedelta(minutes=settings.SESSION_TIMEOUT_MINUTES)
+def session_lifetime(remember_me, policy: dict | None = None):
+    if (
+        policy
+        and isinstance(policy.get("timeout_hours"), int)
+        and not isinstance(policy.get("timeout_hours"), bool)
+        and policy["timeout_hours"] > 0
+    ):
+        return timedelta(hours=policy["timeout_hours"])
+    if remember_me:
+        return timedelta(days=settings.SESSION_REMEMBER_DAYS)
+    return timedelta(minutes=settings.SESSION_TIMEOUT_MINUTES)
 
 
-async def refresh_session(db, identifier):
+async def refresh_session(db, identifier, policy: dict | None = None):
     now = datetime.now(timezone.utc)
     row = (await db.execute(select(UserSession).where(
         UserSession.token_hash == session_hash(identifier), UserSession.is_active.is_(True),
@@ -89,7 +100,7 @@ async def refresh_session(db, identifier):
     ).with_for_update())).scalar_one_or_none()
     if row is None:
         return None
-    lifetime = session_lifetime(row.remember_me)
+    lifetime = session_lifetime(row.remember_me, policy)
     row.expires_at = now + lifetime
     await db.commit()
     return lifetime

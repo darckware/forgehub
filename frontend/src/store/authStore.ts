@@ -42,6 +42,13 @@ const authStorage: StateStorage = {
 
 export type UserType = "admin" | "user" | "agent";
 
+export interface UserConnectionPolicy {
+  concurrency: "single" | "multiple";
+  timeout_hours: 1 | 8 | 24 | 72;
+  revoke_existing_on_reset: boolean;
+  allowed_ip_ranges: string[];
+}
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -59,6 +66,7 @@ export interface AuthUser {
   must_change_password?: boolean;
   is_locked?: boolean;
   locked_until?: string | null;
+  connection_policy?: UserConnectionPolicy | null;
   profile_id: string | null;
   ui_language: string;
   created_at?: string;

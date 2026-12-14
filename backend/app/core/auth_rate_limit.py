@@ -38,9 +38,6 @@ def _is_trusted_proxy(host: str) -> bool:
 def _client_ip(request: Request) -> str:
     peer = request.client.host if request.client else ""
     if _is_trusted_proxy(peer):
-        real_ip = (request.headers.get("x-real-ip") or "").strip()
-        if real_ip:
-            return real_ip
         forwarded = request.headers.get("x-forwarded-for", "")
         if forwarded:
             # Take the rightmost non-proxy hop (closest to our trusted proxy)
@@ -49,8 +46,15 @@ def _client_ip(request: Request) -> str:
             for hop in reversed(hops):
                 if not _is_trusted_proxy(hop):
                     return hop
+        real_ip = (request.headers.get("x-real-ip") or "").strip()
+        if real_ip and not _is_trusted_proxy(real_ip):
+            return real_ip
+        if forwarded:
+            hops = [h.strip() for h in forwarded.split(",") if h.strip()]
             if hops:
                 return hops[-1]
+        if real_ip:
+            return real_ip
     return peer or "unknown"
 
 

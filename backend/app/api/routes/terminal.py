@@ -266,6 +266,10 @@ async def terminal_ws(
     if user is None or not user.is_active or not user.is_admin:
         await websocket.close(code=4403)
         return
+    from app.core.connection_policy import client_public_ip, is_ip_allowed_for_policy
+    if not is_ip_allowed_for_policy(client_public_ip(websocket), user.connection_policy):
+        await websocket.close(code=4403)
+        return
     await websocket.accept()
     await _audit_terminal_event(
         session, "opened", user.username,

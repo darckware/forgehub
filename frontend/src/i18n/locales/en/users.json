@@ -121,7 +121,8 @@
         "profile_created": "Profile created",
         "profile_updated": "Profile updated",
         "profile_deleted": "Profile deleted",
-        "audit_purged": "Audit log purged"
+        "audit_purged": "Audit log purged",
+        "login_ip_blocked": "Login blocked by IP"
       }
     },
     "connections": {
@@ -156,6 +157,22 @@
       "userOption": "User (profile-based access)",
       "agentOption": "Agent (technical account by profile)",
       "adminOption": "Admin (full access, bypasses profiles)"
+    },
+    "connectionPolicy": {
+      "title": "Connection Control (Public IP & Sessions)",
+      "concurrencyLabel": "Device Concurrency",
+      "singleSession": "Strict Single Session (revokes previous sessions)",
+      "multipleSessions": "Multiple Connections Allowed (Desktop + Mobile)",
+      "timeoutLabel": "Idle Session Expiration",
+      "timeout1h": "1 hour (High security / Operational)",
+      "timeout8h": "8 hours (Standard workday)",
+      "timeout24h": "24 hours (Extended session)",
+      "timeout72h": "72 hours (Keep signed in)",
+      "allowedIpsLabel": "Public IP / CIDR Restriction (optional)",
+      "allowedIpsPlaceholder": "e.g., 177.38.101.244, 200.150.10.0/24 (blank = any IP)",
+      "allowedIpsHelp": "Separate multiple public IPs or CIDR blocks with commas or spaces. Requests from other IPs will be blocked (403).",
+      "revokeOnResetLabel": "Automatic Session Revocation",
+      "revokeOnResetHelp": "Immediately revoke all active sessions when the password changes or the account is deactivated."
     }
   }
 }

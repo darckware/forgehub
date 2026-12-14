@@ -7,6 +7,13 @@ from pydantic import BaseModel, Field, field_validator
 from app.db.models.user import UI_LANGUAGES, USER_TYPES
 
 
+class ConnectionPolicySchema(BaseModel):
+    concurrency: str = "multiple"
+    timeout_hours: int = 8
+    revoke_existing_on_reset: bool = True
+    allowed_ip_ranges: list[str] = Field(default_factory=list)
+
+
 class UserCreate(BaseModel):
     username: str
     password: str
@@ -21,6 +28,7 @@ class UserCreate(BaseModel):
     user_type: str | None = None
     must_change_password: bool = True
     profile_id: uuid.UUID | None = None
+    connection_policy: ConnectionPolicySchema | None = None
 
     @field_validator("user_type")
     @classmethod
@@ -44,6 +52,7 @@ class UserUpdate(BaseModel):
     must_change_password: bool | None = None
     password: str | None = None
     profile_id: uuid.UUID | None = None
+    connection_policy: ConnectionPolicySchema | None = None
 
     @field_validator("user_type")
     @classmethod
@@ -70,6 +79,7 @@ class UserOut(BaseModel):
     must_change_password: bool = False
     is_locked: bool = False
     locked_until: datetime | None = None
+    connection_policy: ConnectionPolicySchema | None = None
     profile_id: uuid.UUID | None
     ui_language: str
     created_at: datetime

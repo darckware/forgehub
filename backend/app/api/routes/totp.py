@@ -20,6 +20,7 @@ from app.api.schemas.user import (
     UserOut,
 )
 from app.core.auth_rate_limit import clear_lockout, enforce_auth_rate_limit, record_failed_login
+from app.core.connection_policy import client_public_ip, is_ip_allowed_for_policy
 from app.core.deps import get_current_user
 from app.core.security import decode_access_token, verify_password
 from app.core.totp import (
@@ -176,6 +177,16 @@ async def totp_verify(
         raise HTTPException(
             status_code=status.HTTP_423_LOCKED,
             detail="Account temporarily locked due to too many failed attempts",
+        )
+
+    req_ip = client_public_ip(request)
+    if not is_ip_allowed_for_policy(req_ip, user.connection_policy):
+        from app.core.user_audit import record_user_event
+        record_user_event(db, "login_ip_blocked", user.username, user.id, request, blocked_ip=req_ip)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: public IP address is not authorized for this account",
         )
 
     clean_code = body.code.strip().replace("-", "").replace(" ", "")

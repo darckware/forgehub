@@ -35,6 +35,7 @@ from app.core.auth_rate_limit import (
     record_failed_login,
     verify_dummy_password,
 )
+from app.core.connection_policy import client_public_ip, is_ip_allowed_for_policy
 from app.core.deps import get_current_user, oauth2_scheme
 from app.core.recaptcha import verify_recaptcha
 from app.core.security import create_access_token, decode_access_token, hash_password, verify_password
@@ -166,6 +167,15 @@ async def login_for_access_token(
         permissions = _all_true_permissions()
         actions = {action: True for action in SENSITIVE_ACTIONS}
     else:
+        req_ip = client_public_ip(request)
+        if not is_ip_allowed_for_policy(req_ip, user.connection_policy):
+            from app.core.user_audit import record_user_event
+            record_user_event(db, "login_ip_blocked", user.username, user.id, request, blocked_ip=req_ip)
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: public IP address is not authorized for this account",
+            )
         # ---- 2FA gate ----
         if user.totp_enabled:
             pending_token = create_access_token(
@@ -273,7 +283,7 @@ async def get_me(
         token = await create_session(db, current_user, request)
     else:
         from app.core.user_session import refresh_session
-        lifetime = await refresh_session(db, payload["sid"])
+        lifetime = await refresh_session(db, payload["sid"], current_user.connection_policy)
         if lifetime is None:
             raise HTTPException(status_code=401, detail="Not authenticated")
         token = create_access_token(

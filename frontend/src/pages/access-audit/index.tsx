@@ -21,6 +21,7 @@ const EVENT_KINDS = [
   "login_accepted",
   "login_refused",
   "login_locked",
+  "login_ip_blocked",
   "logout",
   "session_revoked",
   "sessions_revoked",

@@ -121,7 +121,8 @@
         "profile_created": "Perfil criado",
         "profile_updated": "Perfil atualizado",
         "profile_deleted": "Perfil excluído",
-        "audit_purged": "Auditoria limpa (expurgo)"
+        "audit_purged": "Auditoria limpa (expurgo)",
+        "login_ip_blocked": "Acesso bloqueado por IP"
       }
     },
     "connections": {
@@ -156,6 +157,22 @@
       "userOption": "Usuário (acesso por perfil)",
       "agentOption": "Agente (conta técnica por perfil)",
       "adminOption": "Admin (acesso total, ignora perfis)"
+    },
+    "connectionPolicy": {
+      "title": "Controle de Conexão (IP Público & Sessões)",
+      "concurrencyLabel": "Concorrência de Dispositivos",
+      "singleSession": "Sessão Única Estrita (encerra acessos anteriores)",
+      "multipleSessions": "Múltiplas Conexões Permitidas (Desktop + Mobile)",
+      "timeoutLabel": "Expiração de Sessão por Inatividade",
+      "timeout1h": "1 hora (Alta segurança / Operacional)",
+      "timeout8h": "8 horas (Jornada comercial padrão)",
+      "timeout24h": "24 horas (Sessão estendida)",
+      "timeout72h": "72 horas (Manter conectado)",
+      "allowedIpsLabel": "Restrição por IP Público / Faixa CIDR (opcional)",
+      "allowedIpsPlaceholder": "Ex.: 177.38.101.244, 200.150.10.0/24 (vazio = qualquer IP)",
+      "allowedIpsHelp": "Separe múltiplos IPs públicos ou blocos CIDR por vírgula ou espaço. Acessos de outros IPs serão bloqueados (403).",
+      "revokeOnResetLabel": "Revogação Automática de Sessões",
+      "revokeOnResetHelp": "Invalidar todas as sessões ativas imediatamente se a senha for alterada ou a conta desativada."
     }
   }
 }

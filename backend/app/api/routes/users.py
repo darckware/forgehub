@@ -19,6 +19,7 @@ from app.api.schemas.user import (
 )
 from app.core.auth_rate_limit import clear_lockout, enforce_auth_rate_limit
 from app.core.config import settings
+from app.core.connection_policy import client_public_ip, is_ip_allowed_for_policy, normalize_connection_policy
 from app.core.deps import get_current_admin, get_current_user, oauth2_scheme
 from app.core.password_policy import (
     assert_password_not_reused,
@@ -100,6 +101,7 @@ async def create_user(
         raise HTTPException(status_code=400, detail="Username already taken")
     cleaned_email = await _ensure_unique_email(db, body.email)
     resolved_type, resolved_admin = _resolve_user_type_and_admin(body.user_type, body.is_admin)
+    conn_policy = normalize_connection_policy(body.connection_policy.model_dump() if body.connection_policy else None)
     pw_hash = hash_password(body.password)
     user = User(
         username=body.username,
@@ -112,6 +114,7 @@ async def create_user(
         is_admin=resolved_admin,
         user_type=resolved_type,
         must_change_password=body.must_change_password,
+        connection_policy=conn_policy,
         ui_language=settings.DEFAULT_UI_LANGUAGE,
     )
     db.add(user)
@@ -229,6 +232,15 @@ async def update_user(
             raise HTTPException(status_code=400, detail="Username already taken")
     if "email" in data:
         data["email"] = await _ensure_unique_email(db, data["email"], exclude_user_id=user.id)
+    if "connection_policy" in data:
+        normalized_policy = normalize_connection_policy(data["connection_policy"])
+        if user.id == _admin.id and normalized_policy.get("allowed_ip_ranges"):
+            if not is_ip_allowed_for_policy(client_public_ip(request), normalized_policy):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Cannot save an IP restriction that excludes your current IP address",
+                )
+        data["connection_policy"] = normalized_policy
     if "user_type" in data or "is_admin" in data:
         next_type, next_admin = _resolve_user_type_and_admin(
             data.get("user_type"),
@@ -273,6 +285,19 @@ async def update_user(
         if k in {"username", "is_admin", "user_type", "is_active", "must_change_password"} and v is None:
             continue
         setattr(user, k, v)
+    if (
+        isinstance(user.connection_policy, dict)
+        and user.connection_policy.get("concurrency") == "single"
+    ):
+        active_sessions = (
+            await db.execute(
+                select(UserSession)
+                .where(UserSession.user_id == user.id, UserSession.is_active.is_(True))
+                .order_by(UserSession.created_at.desc(), UserSession.id.desc())
+            )
+        ).scalars().all()
+        for stale_session in active_sessions[1:]:
+            stale_session.is_active = False
     if user.is_active != prev_active:
         if not user.is_active:
             await db.execute(update(UserSession).where(UserSession.user_id == user.id).values(is_active=False))
