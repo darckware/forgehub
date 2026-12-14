@@ -29,6 +29,17 @@
     "notAnImage": "That file is not an image.",
     "readError": "Could not read the image."
   },
+  "forceChangePassword": {
+    "title": "Password change required",
+    "subtitle": "Your account requires setting a new password before accessing the dashboard.",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm new password",
+    "minLength": "New password must be at least 4 characters.",
+    "mismatch": "Passwords do not match.",
+    "submit": "Save new password",
+    "logout": "Sign out"
+  },
   "nav": {
     "home": "Home",
     "section": {

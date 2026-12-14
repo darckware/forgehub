@@ -29,6 +29,17 @@
     "notAnImage": "Este arquivo não é uma imagem.",
     "readError": "Não foi possível ler a imagem."
   },
+  "forceChangePassword": {
+    "title": "Troca obrigatória de senha",
+    "subtitle": "Sua conta exige a definição de uma nova senha antes de acessar o painel.",
+    "currentPassword": "Senha atual",
+    "newPassword": "Nova senha",
+    "confirmPassword": "Confirmar nova senha",
+    "minLength": "A nova senha deve ter pelo menos 4 caracteres.",
+    "mismatch": "As senhas não coincidem.",
+    "submit": "Salvar nova senha",
+    "logout": "Sair"
+  },
   "nav": {
     "home": "Início",
     "section": {

@@ -233,8 +233,10 @@ export function useUpdateMe() {
 }
 
 export function useChangeMyPassword() {
+  const updateUser = useAuthStore((s) => s.updateUser);
   return useMutation<void, Error, { current_password: string; new_password: string }>({
     mutationFn: (body) => apiClient.post("/api/v1/users/me/change-password", body),
+    onSuccess: () => updateUser({ must_change_password: false }),
   });
 }
 

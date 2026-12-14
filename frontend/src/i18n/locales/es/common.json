@@ -29,6 +29,17 @@
     "notAnImage": "Ese archivo no es una imagen.",
     "readError": "No se pudo leer la imagen."
   },
+  "forceChangePassword": {
+    "title": "Cambio obligatorio de contraseña",
+    "subtitle": "Su cuenta requiere definir una nueva contraseña antes de acceder al panel.",
+    "currentPassword": "Contraseña actual",
+    "newPassword": "Nueva contraseña",
+    "confirmPassword": "Confirmar nueva contraseña",
+    "minLength": "La nueva contraseña debe tener al menos 4 caracteres.",
+    "mismatch": "Las contraseñas no coinciden.",
+    "submit": "Guardar nueva contraseña",
+    "logout": "Cerrar sesión"
+  },
   "nav": {
     "home": "Inicio",
     "section": {

@@ -3,6 +3,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { RequireAdmin, RequireModule } from "@/components/auth/RequireAdmin";
 import { useAuthStore } from "@/store/authStore";
 import LoginPage from "@/pages/auth/LoginPage";
+import ForceChangePasswordPage from "@/pages/auth/ForceChangePasswordPage";
 import Dashboard from "@/pages/Dashboard";
 import WorkspacePage from "@/pages/workspace";
 import ProductPage from "@/pages/product";
@@ -71,9 +72,13 @@ import SystemFormPage from "@/pages/systems/SystemFormPage";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const token = useAuthStore((s) => s.token);
+  const mustChangePassword = useAuthStore((s) => Boolean(s.user?.must_change_password));
   const location = useLocation();
   if (!token) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  }
+  if (mustChangePassword) {
+    return <ForceChangePasswordPage />;
   }
   return <>{children}</>;
 }
