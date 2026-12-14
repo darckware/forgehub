@@ -74,6 +74,7 @@
     "agents": "Agents",
     "agentTools": "Agent Tools",
     "mcp": "MCP Servers",
+    "controlledBrowser": "Controlled Browser",
     "chatCommands": "Chat Commands",
     "promptTechniques": "Prompt Techniques",
     "skills": "Skills",

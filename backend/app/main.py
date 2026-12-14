@@ -78,6 +78,7 @@ from app.api.routes import (
     mission_acceptance,
     mission_board,
     muse_mcp,
+    controlled_browser,
     environment,
     notifications,
     operations,
@@ -570,6 +571,7 @@ from app.api.routes import message_triage  # noqa: E402
 app.include_router(message_triage.router)
 app.include_router(system_scope.router)
 app.include_router(muse_mcp.router)
+app.include_router(controlled_browser.router)
 # ---------------------------------------------------------------------------
 
 logger = logging.getLogger(__name__)

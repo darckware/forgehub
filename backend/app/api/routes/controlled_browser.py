@@ -1,0 +1,409 @@
+"""Admin governance API + MCP execution bridge for the Controlled Browser.
+
+Human administrators manage:
+- Global kill-switch (`enabled`, default False — fail closed)
+- Explicit domain allowlist (`allowed_domains`, HTTPS public domains only)
+- Explicit authorized agent allowlist (`allowed_agent_ids`)
+- Active isolated sessions (inspect + force close)
+- Audit trail of all controlled browser operations (never storing secrets/passwords)
+"""
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import re
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Literal
+from urllib.parse import quote, urlsplit
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.deps import ActorPrincipal, get_actor_principal
+from app.db.base import get_db
+from app.db.models.agent import Agent
+from app.db.models.controlled_browser import ControlledBrowserPolicy
+from app.db.models.governance import AuditEvent
+
+router = APIRouter(prefix="/api/v1/controlled-browser", tags=["controlled-browser"])
+
+_BLOCKED_DOMAIN_SUFFIXES = (".local", ".internal", ".localhost", ".lan", ".home")
+_SCOPE_RE = re.compile(r"^controlled:[0-9a-fA-F-]{36}$")
+
+
+def _sanitize_audit_url(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    try:
+        parts = urlsplit(raw.strip())
+        if parts.scheme and parts.netloc:
+            return f"{parts.scheme}://{parts.netloc}{parts.path}"[:300]
+    except ValueError:
+        pass
+    return raw.strip().split("?", 1)[0].split("#", 1)[0][:300] or None
+
+
+def _require_human_admin(principal: ActorPrincipal = Depends(get_actor_principal)) -> ActorPrincipal:
+    if principal.principal_type != "user" or not principal.is_admin:
+        raise HTTPException(403, "Human administrator required to manage the controlled browser")
+    return principal
+
+
+def normalize_and_validate_domain(raw: str) -> str:
+    value = (raw or "").strip().lower()
+    if value.startswith(("https://", "http://")):
+        value = (urlsplit(value).hostname or "").strip().lower()
+    value = value.rstrip(".")
+    if not value or "." not in value or " " in value or "/" in value or ":" in value:
+        raise HTTPException(422, f"Invalid domain: '{raw}'")
+    if value == "localhost" or value.endswith(_BLOCKED_DOMAIN_SUFFIXES):
+        raise HTTPException(422, f"Internal/local domains are not permitted: '{value}'")
+    if value == "darckware.net" or value.endswith(".darckware.net"):
+        raise HTTPException(422, f"Internal Darckware platform domain cannot be added to agent allowlist: '{value}'")
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        pass
+    else:
+        raise HTTPException(422, f"Raw IP addresses are not permitted: '{value}'")
+    return value
+
+
+async def get_or_create_policy(db: AsyncSession) -> ControlledBrowserPolicy:
+    policy = await db.get(ControlledBrowserPolicy, 1)
+    if policy is None:
+        policy = ControlledBrowserPolicy(
+            id=1,
+            enabled=False,
+            policy_mode="allowlist",
+            allowed_domains=[],
+            blocked_domains=[],
+            allowed_agent_ids=[],
+            session_ttl_seconds=1800,
+        )
+        db.add(policy)
+        await db.commit()
+        await db.refresh(policy)
+    return policy
+
+
+class ControlledBrowserPolicyUpdate(BaseModel):
+    enabled: bool
+    policy_mode: Literal["allowlist", "blocklist"] = "allowlist"
+    allowed_domains: list[str] = Field(default_factory=list, max_length=100)
+    blocked_domains: list[str] = Field(default_factory=list, max_length=200)
+    allowed_agent_ids: list[str] = Field(default_factory=list, max_length=100)
+    session_ttl_seconds: int = Field(default=1800, ge=60, le=3600)
+
+
+@router.get("/policy")
+async def get_controlled_browser_policy(
+    _principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    policy = await get_or_create_policy(db)
+    agents = (
+        await db.execute(
+            select(Agent).where(Agent.is_active == True).order_by(Agent.name)  # noqa: E712
+        )
+    ).scalars().all()
+    return {
+        "enabled": policy.enabled,
+        "policy_mode": policy.policy_mode or "allowlist",
+        "allowed_domains": list(policy.allowed_domains or []),
+        "blocked_domains": list(policy.blocked_domains or []),
+        "allowed_agent_ids": list(policy.allowed_agent_ids or []),
+        "session_ttl_seconds": policy.session_ttl_seconds,
+        "updated_by": policy.updated_by,
+        "updated_at": policy.updated_at.isoformat() if policy.updated_at else None,
+        "available_agents": [
+            {
+                "id": str(a.id),
+                "name": a.name,
+                "role": a.role,
+                "status": a.status,
+            }
+            for a in agents
+        ],
+    }
+
+
+@router.put("/policy")
+async def update_controlled_browser_policy(
+    payload: ControlledBrowserPolicyUpdate,
+    principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    domains = sorted({normalize_and_validate_domain(d) for d in payload.allowed_domains if d.strip()})
+    blocked = sorted({normalize_and_validate_domain(d) for d in payload.blocked_domains if d.strip()})
+
+    valid_agent_ids: list[str] = []
+    for raw_id in payload.allowed_agent_ids:
+        try:
+            uid = uuid.UUID(str(raw_id).strip())
+        except ValueError:
+            raise HTTPException(422, f"Invalid agent UUID: '{raw_id}'") from None
+        agent = await db.get(Agent, uid)
+        if agent is None:
+            raise HTTPException(404, f"Agent not found: '{uid}'")
+        valid_agent_ids.append(str(uid))
+    valid_agent_ids = sorted(set(valid_agent_ids))
+
+    policy = await get_or_create_policy(db)
+    was_enabled = policy.enabled
+    policy.enabled = payload.enabled
+    policy.policy_mode = payload.policy_mode
+    policy.allowed_domains = domains
+    policy.blocked_domains = blocked
+    policy.allowed_agent_ids = valid_agent_ids
+    policy.session_ttl_seconds = payload.session_ttl_seconds
+    policy.updated_by = principal.display_name
+    policy.updated_at = datetime.now(timezone.utc)
+
+    # If kill-switch turned OFF, proactively close any active incognito sessions.
+    if was_enabled and not policy.enabled:
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                sess_resp = await client.get(
+                    f"{settings.CHAT_BRIDGE_URL}/v1/controlled-browser/sessions",
+                    headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
+                )
+                if sess_resp.status_code == 200:
+                    for item in sess_resp.json().get("sessions", []):
+                        sc = str(item.get("scope") or "")
+                        if _SCOPE_RE.match(sc):
+                            await client.post(
+                                f"{settings.CHAT_BRIDGE_URL}/v1/controlled-browser/sessions/{quote(sc, safe='')}/close",
+                                headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
+                            )
+        except Exception:
+            pass
+
+    db.add(
+        AuditEvent(
+            entity_type="controlled_browser_policy",
+            entity_id=uuid.uuid5(uuid.NAMESPACE_DNS, "forgehub.controlled_browser_policy"),
+            event_type="policy_updated",
+            actor=f"user:{principal.display_name}"[:150],
+            payload={
+                "enabled": policy.enabled,
+                "policy_mode": policy.policy_mode,
+                "allowed_domains": domains,
+                "blocked_domains": blocked,
+                "allowed_agent_ids": valid_agent_ids,
+                "session_ttl_seconds": policy.session_ttl_seconds,
+            },
+        )
+    )
+    await db.commit()
+    await db.refresh(policy)
+
+    return {
+        "enabled": policy.enabled,
+        "policy_mode": policy.policy_mode,
+        "allowed_domains": list(policy.allowed_domains or []),
+        "blocked_domains": list(policy.blocked_domains or []),
+        "allowed_agent_ids": list(policy.allowed_agent_ids or []),
+        "session_ttl_seconds": policy.session_ttl_seconds,
+        "updated_by": policy.updated_by,
+        "updated_at": policy.updated_at.isoformat() if policy.updated_at else None,
+    }
+
+
+@router.get("/sessions")
+async def list_controlled_browser_sessions(
+    _principal: ActorPrincipal = Depends(_require_human_admin),
+):
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(
+                f"{settings.CHAT_BRIDGE_URL}/v1/controlled-browser/sessions",
+                headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
+            )
+            if resp.status_code == 404:
+                return {"sessions": [], "bridge_available": False}
+            resp.raise_for_status()
+            data = resp.json()
+            return {"sessions": data.get("sessions", []), "bridge_available": True}
+    except Exception:
+        return {"sessions": [], "bridge_available": False}
+
+
+@router.post("/sessions/{scope:path}/close")
+async def force_close_controlled_browser_session(
+    scope: str,
+    principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    clean_scope = scope.strip()
+    if not _SCOPE_RE.match(clean_scope):
+        raise HTTPException(422, "Invalid session scope")
+    try:
+        encoded_scope = quote(clean_scope, safe="")
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.post(
+                f"{settings.CHAT_BRIDGE_URL}/v1/controlled-browser/sessions/{encoded_scope}/close",
+                headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
+            )
+            resp.raise_for_status()
+            result = resp.json()
+    except httpx.HTTPError:
+        raise HTTPException(502, "Could not reach browser bridge to close session") from None
+
+    db.add(
+        AuditEvent(
+            entity_type="controlled_browser",
+            entity_id=uuid.uuid4(),
+            event_type="force_closed_by_admin",
+            actor=f"user:{principal.display_name}"[:150],
+            payload={"scope": clean_scope},
+        )
+    )
+    await db.commit()
+    return result
+
+
+@router.get("/audit")
+async def list_controlled_browser_audit(
+    limit: int = 50,
+    _principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    clamped = max(1, min(limit, 200))
+    rows = (
+        await db.execute(
+            select(AuditEvent)
+            .where(AuditEvent.entity_type.in_(("controlled_browser", "controlled_browser_policy")))
+            .order_by(desc(AuditEvent.created_at))
+            .limit(clamped)
+        )
+    ).scalars().all()
+    return {
+        "events": [
+            {
+                "id": str(e.id),
+                "entity_type": e.entity_type,
+                "event_type": e.event_type,
+                "actor": e.actor,
+                "payload": e.payload,
+                "created_at": e.created_at.isoformat() if e.created_at else None,
+            }
+            for e in rows
+        ]
+    }
+
+
+async def execute_controlled_browser_for_agent(
+    *,
+    db: AsyncSession,
+    principal: ActorPrincipal,
+    action: str,
+    url: str | None = None,
+    selector: str | None = None,
+    text: str | None = None,
+    capture_url: str | None = None,
+) -> dict[str, Any]:
+    """Enforce ControlledBrowserPolicy (fail-closed) and forward command to host-bridge."""
+    if principal.principal_type != "agent":
+        raise ValueError("Controlled browser MCP tools require an agent credential")
+
+    policy = await get_or_create_policy(db)
+    scope = f"controlled:{principal.principal_id}"
+
+    mode = policy.policy_mode or "allowlist"
+    # Always allow 'close' so an agent can cleanly tear down even if policy was toggled off.
+    if action != "close":
+        if not policy.enabled:
+            raise ValueError("Controlled browser is disabled by administrator (kill-switch OFF)")
+        if str(principal.principal_id) not in set(policy.allowed_agent_ids or []):
+            raise ValueError(f"Agent '{principal.display_name}' is not authorized for the controlled browser")
+        if mode == "allowlist" and not (policy.allowed_domains or []):
+            raise ValueError("Controlled browser has no allowed domains configured")
+
+    audit_payload: dict[str, Any] = {
+        "scope": scope,
+        "action": action,
+        "url": _sanitize_audit_url(url),
+        "selector": (selector or "")[:120] or None,
+        # NEVER log fill text or raw capture_url token!
+        "has_text": bool(text),
+        "capture_url_hash": hashlib.sha256(capture_url.encode()).hexdigest()[:16] if capture_url else None,
+    }
+    event_id = uuid.uuid4()
+
+    try:
+        async with httpx.AsyncClient(timeout=45) as client:
+            resp = await client.post(
+                f"{settings.CHAT_BRIDGE_URL}/v1/controlled-browser/command",
+                headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
+                json={
+                    "scope": scope,
+                    "agent_name": principal.display_name,
+                    "action": action,
+                    "policy_mode": mode,
+                    "allowed_hosts": list(policy.allowed_domains or []),
+                    "blocked_hosts": list(policy.blocked_domains or []),
+                    "url": url,
+                    "selector": selector,
+                    "text": text,
+                    "capture_url": capture_url,
+                    "ttl_seconds": policy.session_ttl_seconds,
+                },
+            )
+        if resp.status_code >= 400:
+            detail = ""
+            try:
+                body = resp.json()
+                detail = str(body.get("detail") or body.get("message") or resp.status_code)
+            except Exception:
+                detail = str(resp.status_code)
+            db.add(
+                AuditEvent(
+                    entity_type="controlled_browser",
+                    entity_id=event_id,
+                    event_type=f"{action}_refused",
+                    actor=f"agent:{principal.display_name}"[:150],
+                    payload={**audit_payload, "status_code": resp.status_code, "detail": detail[:200]},
+                )
+            )
+            await db.commit()
+            raise ValueError(detail)
+
+        result = resp.json()
+    except ValueError:
+        raise
+    except Exception:
+        db.add(
+            AuditEvent(
+                entity_type="controlled_browser",
+                entity_id=event_id,
+                event_type=f"{action}_error",
+                actor=f"agent:{principal.display_name}"[:150],
+                payload=audit_payload,
+            )
+        )
+        await db.commit()
+        raise ValueError("Controlled browser bridge is unreachable") from None
+
+    # Audit success (never logging page content or credentials)
+    result_summary = {
+        "secretId": result.get("secretId"),
+        "secretName": result.get("secretName"),
+        "url": _sanitize_audit_url(result.get("url") or (result.get("page") or {}).get("url")),
+    }
+    db.add(
+        AuditEvent(
+            entity_type="controlled_browser",
+            entity_id=event_id,
+            event_type=f"{action}_ok",
+            actor=f"agent:{principal.display_name}"[:150],
+            payload={**audit_payload, **{k: v for k, v in result_summary.items() if v is not None}},
+        )
+    )
+    await db.commit()
+    return result

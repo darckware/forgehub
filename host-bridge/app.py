@@ -944,7 +944,10 @@ async def _launch_task_browser():
             _task_browser_process = _launch_test_browser(
                 "governed-task-browser", _TASK_BROWSER_PORT, allow_remote_origins=False)
             # Recorded so the next bridge start can stop it (recover_after_restart).
-            _task_browser_broker.record_browser(_task_browser_process.pid, _TASK_BROWSER_PORT)
+            if _task_browser_broker is not None:
+                _task_browser_broker.record_browser(_task_browser_process.pid, _TASK_BROWSER_PORT)
+            if _controlled_browser_broker is not None:
+                _controlled_browser_broker.record_browser(_task_browser_process.pid, _TASK_BROWSER_PORT)
             await _test_browser_target(_TASK_BROWSER_PORT)
 
 
@@ -975,6 +978,16 @@ if TASK_BROWSER_ENABLED:
         Path(os.environ.get("FORGEHUB_TASK_BROWSER_STATE", "/root/.forgehub/browser/task-contexts.sqlite")),
         port=_TASK_BROWSER_PORT,
     )
+
+from controlled_browser import register_controlled_browser
+_controlled_browser_broker = register_controlled_browser(
+    app,
+    _check_token,
+    _launch_task_browser,
+    _task_context_cdp,
+    Path(os.environ.get("FORGEHUB_CONTROLLED_BROWSER_STATE", "/root/.forgehub/browser/controlled-contexts.sqlite")),
+    port=_TASK_BROWSER_PORT,
+)
 
 
 async def _test_browser_cdp(ws_url: str, method: str, params: dict | None = None) -> dict:

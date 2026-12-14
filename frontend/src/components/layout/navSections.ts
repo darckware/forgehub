@@ -15,6 +15,7 @@ import {
   Gem,
   Handshake,
   GitBranch,
+  GlobeLock,
   Landmark,
   Layout,
   LayoutDashboard,
@@ -123,6 +124,7 @@ export const NAV_SECTIONS: NavSectionEntry[] = [
       // server is installed per agent, in each runtime's own config file, so
       // the roster-wide view belongs next to Agents rather than under Tools.
       { type: "link", to: "/mcp", labelKey: "nav.mcp", icon: Plug, module: "agents" },
+      { type: "link", to: "/controlled-browser", labelKey: "nav.controlledBrowser", icon: GlobeLock, adminOnly: true },
       { type: "link", to: "/prompt-commands", labelKey: "nav.chatCommands", icon: Command, module: "agents" },
       { type: "link", to: "/prompt-techniques", labelKey: "nav.promptTechniques", icon: Sparkles, module: "agents" },
       { type: "link", to: "/skills", labelKey: "nav.skills", icon: Sparkles, module: "agents" },

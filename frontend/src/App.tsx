@@ -6,6 +6,7 @@ import LoginPage from "@/pages/auth/LoginPage";
 import ForceChangePasswordPage from "@/pages/auth/ForceChangePasswordPage";
 import Dashboard from "@/pages/Dashboard";
 import WorkspacePage from "@/pages/workspace";
+import ControlledBrowserPage from "@/pages/controlled-browser";
 import ProductPage from "@/pages/product";
 import ProductDetail from "@/pages/product/ProductDetail";
 import ProjectPage from "@/pages/project";
@@ -96,6 +97,7 @@ export default function App() {
       >
         <Route index element={<Dashboard />} />
         <Route path="workspace" element={<WorkspacePage />} />
+        <Route path="controlled-browser" element={<ControlledBrowserPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="conception" element={<ConceptionPage />} />
         <Route path="system-map" element={<SystemMapPage />} />

@@ -170,6 +170,54 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "browser_session",
+        "description": (
+            "Controls an isolated incognito browser on the ForgeHub VPS, strictly gated by the "
+            "administrator's Controlled Browser policy (kill-switch ON, agent explicitly authorized, "
+            "and target domain in the explicit HTTPS allowlist). Actions: open, navigate, read, click, fill, submit, close."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["open", "navigate", "read", "click", "fill", "submit", "close"],
+                },
+                "url": {"type": "string", "maxLength": 2048, "description": "Required for action='navigate' (must be in allowlist)."},
+                "selector": {"type": "string", "maxLength": 1000, "description": "CSS selector for click, fill, or submit."},
+                "text": {"type": "string", "maxLength": 10000, "description": "Text value for action='fill'."},
+            },
+            "required": ["action"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "browser_capture_to_vault",
+        "description": (
+            "Reads a newly created credential from the active Controlled Browser tab (via CSS selector "
+            "or the browser clipboard) and submits it directly to a ForgeVault one-time capture link "
+            "(https://forgevault.darckware.net/capture/fv_cap_...). Returns ONLY the resulting secretId "
+            "(UUID); the plaintext value never enters the conversation."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "capture_url": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "description": "One-time ForgeVault capture URL returned by secret.capture_link.create.",
+                },
+                "selector": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Optional CSS selector containing the credential; if omitted, reads the browser clipboard and scrubs it.",
+                },
+            },
+            "required": ["capture_url"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 _TOOL_NAMES = frozenset(t["name"] for t in TOOL_DEFINITIONS)
@@ -402,6 +450,37 @@ async def _dispatch_tool(
         ))
         await db.commit()
         return _tool_text({"id": str(msg.id), "number": msg.number, "status": msg.status})
+
+    if name == "browser_session":
+        from app.api.routes.controlled_browser import execute_controlled_browser_for_agent
+
+        action = str(args.get("action") or "").strip()
+        if action not in {"open", "navigate", "read", "click", "fill", "submit", "close"}:
+            return _tool_text({"error": "invalid_browser_action"}, is_error=True)
+        result = await execute_controlled_browser_for_agent(
+            db=db,
+            principal=principal,
+            action=action,
+            url=args.get("url"),
+            selector=args.get("selector"),
+            text=args.get("text"),
+        )
+        return _tool_text(result)
+
+    if name == "browser_capture_to_vault":
+        from app.api.routes.controlled_browser import execute_controlled_browser_for_agent
+
+        capture_url = str(args.get("capture_url") or "").strip()
+        if not capture_url:
+            return _tool_text({"error": "capture_url_required"}, is_error=True)
+        result = await execute_controlled_browser_for_agent(
+            db=db,
+            principal=principal,
+            action="capture_to_vault",
+            selector=args.get("selector"),
+            capture_url=capture_url,
+        )
+        return _tool_text(result)
 
     return _tool_text({"error": "unknown_tool"}, is_error=True)
 
