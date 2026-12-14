@@ -34,6 +34,7 @@ node_modules/
 dist/
 *.tsbuildinfo
 /frontend/public/downloads/forgehub.apk
+/.keys/
 
 # OS / editor
 .DS_Store
