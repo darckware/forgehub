@@ -6,7 +6,7 @@ users.  Admin users (is_admin=True) bypass all profile checks.
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -31,6 +31,25 @@ async def _get_or_404(db: AsyncSession, profile_id: uuid.UUID) -> Profile:
     return profile
 
 
+async def _profile_user_counts(
+    db: AsyncSession, profile_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    if not profile_ids:
+        return {}
+    rows = await db.execute(
+        select(User.profile_id, func.count(User.id))
+        .where(User.profile_id.in_(profile_ids))
+        .group_by(User.profile_id)
+    )
+    return {pid: int(cnt) for pid, cnt in rows.all() if pid is not None}
+
+
+def _to_profile_out(profile: Profile, counts: dict[uuid.UUID, int]) -> ProfileOut:
+    out = ProfileOut.model_validate(profile)
+    out.users_count = counts.get(profile.id, 0)
+    return out
+
+
 @router.get("", response_model=list[ProfileOut])
 async def list_profiles(
     db: AsyncSession = Depends(get_db),
@@ -41,7 +60,9 @@ async def list_profiles(
         .options(selectinload(Profile.permissions), selectinload(Profile.action_permissions))
         .order_by(Profile.name)
     )
-    return [ProfileOut.model_validate(p) for p in result.scalars().all()]
+    profiles = list(result.scalars().all())
+    counts = await _profile_user_counts(db, [p.id for p in profiles])
+    return [_to_profile_out(p, counts) for p in profiles]
 
 
 @router.post("", response_model=ProfileOut, status_code=status.HTTP_201_CREATED)
@@ -75,7 +96,8 @@ async def create_profile(
         ))
 
     await db.commit()
-    return ProfileOut.model_validate(await _get_or_404(db, profile.id))
+    created = await _get_or_404(db, profile.id)
+    return _to_profile_out(created, await _profile_user_counts(db, [created.id]))
 
 
 @router.get("/{profile_id}", response_model=ProfileOut)
@@ -84,7 +106,8 @@ async def get_profile(
     db: AsyncSession = Depends(get_db),
     _admin: User = Depends(get_current_admin),
 ) -> ProfileOut:
-    return ProfileOut.model_validate(await _get_or_404(db, profile_id))
+    profile = await _get_or_404(db, profile_id)
+    return _to_profile_out(profile, await _profile_user_counts(db, [profile.id]))
 
 
 @router.patch("/{profile_id}", response_model=ProfileOut)
@@ -133,7 +156,8 @@ async def update_profile(
             ))
 
     await db.commit()
-    return ProfileOut.model_validate(await _get_or_404(db, profile_id))
+    updated = await _get_or_404(db, profile_id)
+    return _to_profile_out(updated, await _profile_user_counts(db, [updated.id]))
 
 
 @router.delete("/{profile_id}", status_code=status.HTTP_204_NO_CONTENT)

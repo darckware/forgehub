@@ -52,6 +52,7 @@ class ProfileOut(BaseModel):
     description: str | None
     permissions: list[PermissionOut]
     action_permissions: list[ActionPermissionOut] = Field(default_factory=list)
+    users_count: int = 0
     created_at: datetime
     updated_at: datetime
 
