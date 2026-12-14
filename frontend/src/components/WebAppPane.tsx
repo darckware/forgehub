@@ -58,6 +58,11 @@ function normalizeUrl(value: string): string | null {
   }
 }
 
+function isGoogleHome(value: string) {
+  const url = normalizeUrl(value);
+  return url === "https://google.com/" || url === "https://www.google.com/";
+}
+
 function browserCoordinates(
   image: HTMLImageElement,
   clientX: number,
@@ -142,11 +147,12 @@ export function WebAppPane({ url, target: selectedTarget, products, onUrlChange,
     selectedTarget?.mode === "product" ? "product" : "app"
   );
   const targetProductId = selectedTarget?.mode === "product" ? selectedTarget.id : "";
-  const googleApp = standaloneApps.find((app) => {
-    const url = normalizeUrl(app.url);
-    return url === "https://google.com/" || url === "https://www.google.com/";
-  });
-  const targetAppId = selectedTarget?.mode === "app" ? selectedTarget.id : googleApp?.id ?? "";
+  const visibleUrl = state.data?.url;
+  const googleHomeVisible = isGoogleHome(visibleUrl && visibleUrl !== "about:blank" ? visibleUrl : url);
+  const googleApp = standaloneApps.find((app) => isGoogleHome(app.url));
+  const targetAppId = selectedTarget?.mode === "app"
+    ? selectedTarget.id
+    : (visibleUrl && isGoogleHome(visibleUrl) ? googleApp?.id ?? "" : "");
 
   useLayoutEffect(() => {
     const image = imageRef.current;
@@ -349,7 +355,7 @@ export function WebAppPane({ url, target: selectedTarget, products, onUrlChange,
                     }
                   }}
                 >
-                  {!googleApp && <option value="">Google</option>}
+                  {!targetAppId && <option value="">{googleHomeVisible ? "Google" : t("webAppPane.sharedBrowserUrl")}</option>}
                   {standaloneApps.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
                 </select>
                 <ChevronDown className="pointer-events-none absolute right-2 top-2 h-4 w-4 text-muted-foreground" />
