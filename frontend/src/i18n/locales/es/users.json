@@ -33,12 +33,14 @@
     "status": {
       "active": "Activo",
       "inactive": "Inactivo",
-      "mustChangePassword": "Cambio de contraseña"
+      "mustChangePassword": "Cambio de contraseña",
+      "locked": "Bloqueado"
     },
     "action": {
       "edit": "Editar",
       "delete": "Eliminar",
-      "reset2fa": "Restablecer 2FA"
+      "reset2fa": "Restablecer 2FA",
+      "unlock": "Desbloquear cuenta"
     },
     "delete": {
       "confirm": "¿Borrar usuario \"{{username}}\"?",
@@ -105,7 +107,18 @@
         "two_factor_enabled": "2FA activado",
         "two_factor_disabled": "2FA desactivado",
         "two_factor_recovery_codes_regenerated": "Códigos 2FA regenerados",
-        "two_factor_admin_reset": "2FA restablecido por admin"
+        "two_factor_admin_reset": "2FA restablecido por admin",
+        "login_locked": "Cuenta bloqueada",
+        "password_admin_reset": "Contraseña restablecida por admin",
+        "user_created": "Usuario creado",
+        "user_updated": "Usuario actualizado",
+        "user_deleted": "Usuario eliminado",
+        "user_activated": "Usuario activado",
+        "user_deactivated": "Usuario desactivado",
+        "user_unlocked": "Usuario desbloqueado",
+        "profile_created": "Perfil creado",
+        "profile_updated": "Perfil actualizado",
+        "profile_deleted": "Perfil eliminado"
       }
     },
     "connections": {

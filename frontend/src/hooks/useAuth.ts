@@ -249,6 +249,16 @@ export function useAdminReset2FA() {
   });
 }
 
+export function useUnlockUser() {
+  const qc = useQueryClient();
+  return useMutation<AuthUser, Error, string>({
+    mutationFn: (id) => apiClient.post(`/api/v1/users/${id}/unlock`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["users"] });
+    },
+  });
+}
+
 // ---- Self-service (current user) ------------------------------------------
 
 /** Profile edit for the logged-in user (name/email/avatar) -- unlike

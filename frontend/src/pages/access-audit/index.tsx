@@ -19,15 +19,26 @@ type AuditEventRow = {
 const EVENT_KINDS = [
   "login_accepted",
   "login_refused",
+  "login_locked",
   "logout",
   "session_revoked",
   "sessions_revoked",
   "profile_changed",
   "password_changed",
+  "password_admin_reset",
   "two_factor_enabled",
   "two_factor_disabled",
   "two_factor_recovery_codes_regenerated",
   "two_factor_admin_reset",
+  "user_created",
+  "user_updated",
+  "user_deleted",
+  "user_activated",
+  "user_deactivated",
+  "user_unlocked",
+  "profile_created",
+  "profile_updated",
+  "profile_deleted",
 ] as const;
 
 export default function AccessAuditPage() {

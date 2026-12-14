@@ -422,11 +422,29 @@ class RequireAuthMiddleware(BaseHTTPMiddleware):
         if payload is None or payload.get("purpose") == "totp_pending":
             return JSONResponse({"detail": "Not authenticated"}, status_code=401)
         if "sid" in payload or not is_agent_session(payload):
+            from sqlalchemy import select
             from app.db.base import AsyncSessionLocal
             from app.core.user_session import session_is_live
+            from app.db.models.user import User
             async with AsyncSessionLocal() as db:
                 if not await session_is_live(db, payload):
                     return JSONResponse({"detail": "Not authenticated"}, status_code=401)
+                if not is_agent_session(payload) and (request.method, path) not in {
+                    ("GET", "/api/v1/auth/me"),
+                    ("POST", "/api/v1/auth/logout"),
+                    ("GET", "/api/v1/users/me"),
+                    ("POST", "/api/v1/users/me/change-password"),
+                }:
+                    sub = payload.get("sub")
+                    if sub:
+                        must_change = (
+                            await db.execute(select(User.must_change_password).where(User.username == sub))
+                        ).scalar_one_or_none()
+                        if must_change:
+                            return JSONResponse(
+                                {"detail": "Password change required", "code": "PASSWORD_CHANGE_REQUIRED"},
+                                status_code=403,
+                            )
         if is_agent_session(payload):
             from app.db.base import AsyncSessionLocal
             agent_id = uuid.UUID(payload["agent_id"])

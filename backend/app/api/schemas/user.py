@@ -51,6 +51,8 @@ class UserOut(BaseModel):
     is_active: bool
     is_admin: bool
     must_change_password: bool = False
+    is_locked: bool = False
+    locked_until: datetime | None = None
     profile_id: uuid.UUID | None
     ui_language: str
     created_at: datetime

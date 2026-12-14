@@ -54,6 +54,8 @@ export interface AuthUser {
   is_active: boolean;
   is_admin: boolean;
   must_change_password?: boolean;
+  is_locked?: boolean;
+  locked_until?: string | null;
   profile_id: string | null;
   ui_language: string;
   created_at?: string;

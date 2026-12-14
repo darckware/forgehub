@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, KeyRound, Laptop, Loader2, Pencil, Plus, Search, ShieldCheck, ShieldOff, Trash2, UsersRound } from "lucide-react";
+import { ArrowLeft, KeyRound, Laptop, Loader2, LockOpen, Pencil, Plus, Search, ShieldCheck, ShieldOff, Trash2, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { UserAvatar } from "@/components/ui/avatar-picker";
-import { useUsers, useDeleteUser, useProfiles, useAdminReset2FA } from "@/hooks/useAuth";
+import { useUsers, useDeleteUser, useProfiles, useAdminReset2FA, useUnlockUser } from "@/hooks/useAuth";
 import { useAuthStore, type AuthUser } from "@/store/authStore";
 import UserForm from "./UserForm";
 import UserConnections from "./UserConnections";
@@ -29,13 +29,14 @@ export default function UsersPage() {
   const profileMap = Object.fromEntries((profiles ?? []).map((p) => [p.id, p.name]));
   const deleteMut = useDeleteUser();
   const reset2faMut = useAdminReset2FA();
+  const unlockMut = useUnlockUser();
   const currentUser = useAuthStore((s) => s.user);
   const [editing, setEditing] = useState<AuthUser | "new" | null>(null);
   const [connections, setConnections] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; username: string } | null>(null);
   const [resetting2FA, setResetting2FA] = useState<{ id: string; username: string } | null>(null);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive" | "must_change_password">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive" | "locked" | "must_change_password">("all");
   const [profileFilter, setProfileFilter] = useState<string>("all");
 
   const filteredUsers = useMemo(() => {
@@ -45,8 +46,9 @@ export default function UsersPage() {
         const hay = `${u.username} ${u.full_name ?? ""} ${u.email ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
-      if (statusFilter === "active" && !u.is_active) return false;
+      if (statusFilter === "active" && (!u.is_active || u.is_locked)) return false;
       if (statusFilter === "inactive" && u.is_active) return false;
+      if (statusFilter === "locked" && !u.is_locked) return false;
       if (statusFilter === "must_change_password" && !u.must_change_password) return false;
       if (profileFilter === "__admin__" && !u.is_admin) return false;
       if (profileFilter === "__none__" && (u.is_admin || u.profile_id)) return false;
@@ -170,6 +172,7 @@ export default function UsersPage() {
                     <option value="all">{t("users.filter.allStatuses")}</option>
                     <option value="active">{t("users.status.active")}</option>
                     <option value="inactive">{t("users.status.inactive")}</option>
+                    <option value="locked">{t("users.status.locked")}</option>
                     <option value="must_change_password">{t("users.status.mustChangePassword")}</option>
                   </select>
                   <select
@@ -259,6 +262,8 @@ export default function UsersPage() {
                         <td className="px-4 py-2.5">
                           {!u.is_active ? (
                             <StatusBadge tone="muted">{t("users.status.inactive")}</StatusBadge>
+                          ) : u.is_locked ? (
+                            <StatusBadge tone="destructive">{t("users.status.locked")}</StatusBadge>
                           ) : u.must_change_password ? (
                             <StatusBadge tone="warning">{t("users.status.mustChangePassword")}</StatusBadge>
                           ) : (
@@ -290,6 +295,19 @@ export default function UsersPage() {
                             >
                               <Laptop className="h-3.5 w-3.5" />
                             </Button>
+                            {u.is_locked && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-7 w-7 text-emerald-500 hover:text-emerald-500"
+                                onClick={() => unlockMut.mutate(u.id)}
+                                disabled={unlockMut.isPending}
+                                title={t("users.action.unlock")}
+                                aria-label={t("users.action.unlock")}
+                              >
+                                <LockOpen className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
                             {u.totp_enabled && (
                               <Button
                                 size="icon"

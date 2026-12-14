@@ -17,9 +17,15 @@ from app.api.schemas.user import (
     UserOut,
     UserUpdate,
 )
+from app.core.auth_rate_limit import clear_lockout, enforce_auth_rate_limit
 from app.core.config import settings
 from app.core.deps import get_current_admin, get_current_user, oauth2_scheme
-from app.core.security import hash_password, verify_password
+from app.core.password_policy import (
+    assert_password_not_reused,
+    record_password_history,
+    validate_password_policy,
+)
+from app.core.security import decode_access_token, hash_password, verify_password
 from app.db.base import get_db
 from app.db.models.user import User
 
@@ -61,16 +67,19 @@ async def list_users(
 @router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 async def create_user(
     body: UserCreate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     _admin: User = Depends(get_current_admin),
 ) -> UserOut:
+    validate_password_policy(body.password)
     existing = await db.execute(select(User).where(User.username == body.username))
     if existing.scalar_one_or_none() is not None:
         raise HTTPException(status_code=400, detail="Username already taken")
     cleaned_email = await _ensure_unique_email(db, body.email)
+    pw_hash = hash_password(body.password)
     user = User(
         username=body.username,
-        hashed_password=hash_password(body.password),
+        hashed_password=pw_hash,
         email=cleaned_email,
         full_name=body.full_name, phone=body.phone, job_title=body.job_title, department=body.department,
         avatar_data_url=body.avatar_data_url, is_active=body.is_active, profile_id=body.profile_id,
@@ -79,6 +88,10 @@ async def create_user(
         ui_language=settings.DEFAULT_UI_LANGUAGE,
     )
     db.add(user)
+    await db.flush()
+    await record_password_history(db, user.id, pw_hash)
+    from app.core.user_audit import record_user_event
+    record_user_event(db, "user_created", _admin.username, user.id, request, username=user.username)
     await db.commit()
     await db.refresh(user)
     return UserOut.model_validate(user)
@@ -114,11 +127,46 @@ async def change_my_password(
     request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    token: str = Depends(oauth2_scheme),
 ) -> None:
+    enforce_auth_rate_limit(request)
     if not verify_password(body.current_password, current_user.hashed_password):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
-    current_user.hashed_password = hash_password(body.new_password)
+    validate_password_policy(body.new_password)
+    await assert_password_not_reused(db, current_user, body.new_password)
+
+    # Ensure pre-existing users' current hash is present in history before overwriting.
+    from app.db.models.user import UserPasswordHistory
+    existing_hist = (
+        await db.execute(
+            select(UserPasswordHistory.id).where(
+                UserPasswordHistory.user_id == current_user.id,
+                UserPasswordHistory.hashed_password == current_user.hashed_password,
+            ).limit(1)
+        )
+    ).scalar_one_or_none()
+    if existing_hist is None:
+        await record_password_history(db, current_user.id, current_user.hashed_password)
+
+    new_hash = hash_password(body.new_password)
+    current_user.hashed_password = new_hash
     current_user.must_change_password = False
+    await record_password_history(db, current_user.id, new_hash)
+
+    # Revoke all OTHER active sessions for this user (keep current session alive).
+    from sqlalchemy import update
+    from app.core.user_session import session_hash
+    from app.db.models.user_session import UserSession
+    payload = decode_access_token(token) or {}
+    current_hash = session_hash(payload["sid"]) if payload.get("sid") else None
+    revoke_stmt = update(UserSession).where(
+        UserSession.user_id == current_user.id,
+        UserSession.is_active.is_(True),
+    )
+    if current_hash:
+        revoke_stmt = revoke_stmt.where(UserSession.token_hash != current_hash)
+    await db.execute(revoke_stmt.values(is_active=False))
+
     from app.core.user_audit import record_user_event
     record_user_event(db, "password_changed", current_user.username, current_user.id, request)
     await db.commit()
@@ -162,23 +210,60 @@ async def update_user(
                 status_code=400,
                 detail="Cannot demote or deactivate the last active administrator",
             )
+    from sqlalchemy import update
     from app.core.user_audit import record_user_event
+    from app.db.models.user_session import UserSession
+    prev_active = user.is_active
     if "profile_id" in data and data["profile_id"] != user.profile_id:
         record_user_event(db, "profile_changed", _admin.username, user.id, request)
     has_explicit_mcp = "must_change_password" in data and data["must_change_password"] is not None
     if "password" in data:
         raw_password = data.pop("password")
         if raw_password is not None:
-            if len(raw_password) < 4:
-                raise HTTPException(status_code=400, detail="Password must be at least 4 characters")
-            record_user_event(db, "password_changed", _admin.username, user.id, request)
-            user.hashed_password = hash_password(raw_password)
+            validate_password_policy(raw_password)
+            new_hash = hash_password(raw_password)
+            user.hashed_password = new_hash
+            clear_lockout(user)
+            await record_password_history(db, user.id, new_hash)
+            await db.execute(update(UserSession).where(UserSession.user_id == user.id).values(is_active=False))
+            record_user_event(db, "password_admin_reset", _admin.username, user.id, request)
             if not has_explicit_mcp:
                 user.must_change_password = True
     for k, v in data.items():
         if k in {"username", "is_admin", "is_active", "must_change_password"} and v is None:
             continue
         setattr(user, k, v)
+    if user.is_active != prev_active:
+        if not user.is_active:
+            await db.execute(update(UserSession).where(UserSession.user_id == user.id).values(is_active=False))
+        record_user_event(
+            db,
+            "user_activated" if user.is_active else "user_deactivated",
+            _admin.username,
+            user.id,
+            request,
+        )
+    else:
+        record_user_event(db, "user_updated", _admin.username, user.id, request)
+    await db.commit()
+    await db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@router.post("/{user_id}/unlock", response_model=UserOut)
+async def admin_unlock_user(
+    user_id: uuid.UUID,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_admin: User = Depends(get_current_admin),
+) -> UserOut:
+    """Clear temporary login lockout for a user."""
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    clear_lockout(user)
+    from app.core.user_audit import record_user_event
+    record_user_event(db, "user_unlocked", current_admin.username, user.id, request)
     await db.commit()
     await db.refresh(user)
     return UserOut.model_validate(user)
@@ -226,6 +311,7 @@ async def admin_reset_user_2fa(
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user(
     user_id: uuid.UUID,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_admin: User = Depends(get_current_admin),
 ) -> None:
@@ -236,6 +322,8 @@ async def delete_user(
         raise HTTPException(status_code=404, detail="User not found")
     if user.is_admin and user.is_active and await _active_admin_count(db) <= 1:
         raise HTTPException(status_code=400, detail="Cannot delete the last active administrator")
+    from app.core.user_audit import record_user_event
+    record_user_event(db, "user_deleted", current_admin.username, user.id, request, username=user.username)
     await db.delete(user)
     await db.commit()
 

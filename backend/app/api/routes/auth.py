@@ -10,6 +10,7 @@ frontend must call /auth/totp/verify with the 6-digit code to complete
 the login and receive the real JWT.
 """
 import hashlib
+import hmac
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request, status
@@ -27,6 +28,12 @@ from app.core.agent_session import (
     create_agent_session_token,
     is_agent_session,
     request_origin,
+)
+from app.core.auth_rate_limit import (
+    clear_lockout,
+    enforce_auth_rate_limit,
+    record_failed_login,
+    verify_dummy_password,
 )
 from app.core.deps import get_current_user, oauth2_scheme
 from app.core.recaptcha import verify_recaptcha
@@ -87,6 +94,8 @@ async def login_for_access_token(
     remember_me: bool = Form(default=False),
     db: AsyncSession = Depends(get_db),
 ) -> TokenOut:
+    enforce_auth_rate_limit(request)
+
     if not await verify_recaptcha(recaptcha_token):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -96,37 +105,61 @@ async def login_for_access_token(
     result = await db.execute(select(User).where(User.username == form_data.username))
     user: User | None = result.scalar_one_or_none()
 
+    if user is not None and user.is_locked:
+        from app.core.user_audit import record_user_event
+        record_user_event(db, "login_locked", user.username, user.id, request)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="Account temporarily locked due to too many failed attempts",
+        )
+
     authenticated = False
     if user is not None and user.is_active:
         authenticated = verify_password(form_data.password, user.hashed_password)
     elif (
         form_data.username == settings.DEV_USER_USERNAME
-        and form_data.password == settings.DEV_USER_PASSWORD
+        and hmac.compare_digest(form_data.password, settings.DEV_USER_PASSWORD)
         and user is None
     ):
         authenticated = True
+    else:
+        verify_dummy_password(form_data.password)
 
     if not authenticated:
         from app.core.user_audit import record_user_event
+        just_locked = False
+        if user is not None and user.is_active:
+            just_locked = record_failed_login(user)
         record_user_event(db, "login_refused", form_data.username, user.id if user else None, request)
+        if just_locked and user is not None:
+            record_user_event(db, "login_locked", user.username, user.id, request)
         await db.commit()
+        if just_locked:
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail="Account temporarily locked due to too many failed attempts",
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-
     if user is None:
         # Materialize the bootstrap identity so every later sensitive
         # command resolves the same authenticated database principal.
+        from app.core.password_policy import record_password_history
+        pw_hash = hash_password(form_data.password)
         user = User(
             username=form_data.username,
-            hashed_password=hash_password(form_data.password),
+            hashed_password=pw_hash,
             full_name="Admin (bootstrap)", is_active=True, is_admin=True,
             ui_language=settings.DEFAULT_UI_LANGUAGE,
         )
         db.add(user)
+        await db.flush()
+        await record_password_history(db, user.id, pw_hash)
         await db.commit()
         await db.refresh(user)
         user_out = UserOut.model_validate(user)
@@ -146,6 +179,8 @@ async def login_for_access_token(
                 requires_totp=True,
                 totp_pending_token=pending_token,
             )
+        if user.failed_login_attempts or user.locked_until is not None:
+            clear_lockout(user)
         user_out = UserOut.model_validate(user)
         permissions = await _build_permissions(user, db)
         actions = await _build_action_permissions(user, db)
@@ -169,6 +204,7 @@ async def open_agent_session(
     limited by core/agent_session.py. Each agent is allowed in Settings, and
     every attempt, allowed or refused, reaches the access audit.
     """
+    enforce_auth_rate_limit(request)
     origin = request_origin(request)
 
     async def refuse(code: int, reason: str, agent: Agent | None = None) -> HTTPException:

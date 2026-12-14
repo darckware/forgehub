@@ -19,6 +19,7 @@ from app.api.schemas.user import (
     TokenOut,
     UserOut,
 )
+from app.core.auth_rate_limit import clear_lockout, enforce_auth_rate_limit, record_failed_login
 from app.core.deps import get_current_user
 from app.core.security import decode_access_token, verify_password
 from app.core.totp import (
@@ -96,6 +97,7 @@ async def totp_disable(
     current_user: User = Depends(get_current_user),
 ) -> dict[str, bool]:
     """Disable 2FA — requires the current password plus a valid TOTP code."""
+    enforce_auth_rate_limit(request)
     if not current_user.totp_enabled:
         raise HTTPException(status_code=400, detail="2FA is not enabled")
 
@@ -123,6 +125,7 @@ async def totp_regenerate_recovery_codes(
     current_user: User = Depends(get_current_user),
 ) -> TotpRecoveryCodesOut:
     """Regenerate single-use recovery codes — requires current password."""
+    enforce_auth_rate_limit(request)
     if not current_user.totp_enabled:
         raise HTTPException(status_code=400, detail="2FA is not enabled")
 
@@ -148,6 +151,8 @@ async def totp_verify(
     Validates the TOTP code (or a recovery code) against the pending
     token issued by /auth/token, and returns a full access token.
     """
+    enforce_auth_rate_limit(request)
+
     from app.api.routes.auth import _build_action_permissions, _build_permissions
 
     payload = decode_access_token(body.totp_pending_token)
@@ -163,6 +168,15 @@ async def totp_verify(
     user = result.scalar_one_or_none()
     if user is None or not user.is_active or not user.totp_enabled:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid user")
+
+    if user.is_locked:
+        from app.core.user_audit import record_user_event
+        record_user_event(db, "login_locked", user.username, user.id, request)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="Account temporarily locked due to too many failed attempts",
+        )
 
     clean_code = body.code.strip().replace("-", "").replace(" ", "")
 
@@ -187,9 +201,20 @@ async def totp_verify(
 
     if not code_valid:
         from app.core.user_audit import record_user_event
+        just_locked = record_failed_login(user)
         record_user_event(db, "login_refused", user.username, user.id, request)
+        if just_locked:
+            record_user_event(db, "login_locked", user.username, user.id, request)
         await db.commit()
+        if just_locked:
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail="Account temporarily locked due to too many failed attempts",
+            )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid TOTP code")
+
+    if user.failed_login_attempts or user.locked_until is not None:
+        clear_lockout(user)
 
     # Issue the real access token.
     from app.core.user_session import create_session

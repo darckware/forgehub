@@ -47,6 +47,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useUpdateUser: () => ({ mutateAsync: updateMutateAsync, isPending: false, error: null }),
   useDeleteUser: () => ({ mutate: deleteMutate, reset: deleteReset, isPending: false, error: null }),
   useAdminReset2FA: () => ({ mutate: reset2faMutate, reset: reset2faReset, isPending: false, error: null }),
+  useUnlockUser: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
 vi.mock("@/store/authStore", () => ({

@@ -1,10 +1,12 @@
 """User model for authentication and access control."""
 import json
 import uuid
+from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, String, Text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.sql import func
 
 from app.db.base import Base, TimestampMixin
 
@@ -38,6 +40,10 @@ class User(Base, TimestampMixin):
     must_change_password: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    failed_login_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     profile_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("company.profiles.id", ondelete="SET NULL"),
@@ -59,6 +65,15 @@ class User(Base, TimestampMixin):
     )
 
     @property
+    def is_locked(self) -> bool:
+        if self.locked_until is None:
+            return False
+        locked_at = self.locked_until
+        if locked_at.tzinfo is None:
+            locked_at = locked_at.replace(tzinfo=timezone.utc)
+        return locked_at > datetime.now(timezone.utc)
+
+    @property
     def totp_recovery_codes_remaining(self) -> int:
         if not self.totp_enabled or not self.totp_recovery_codes:
             return 0
@@ -67,3 +82,20 @@ class User(Base, TimestampMixin):
             return len(parsed) if isinstance(parsed, list) else 0
         except (ValueError, TypeError):
             return 0
+
+
+class UserPasswordHistory(Base):
+    """Stores recent password hashes (last 5) to prevent password reuse."""
+
+    __tablename__ = "user_password_history"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("company.users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

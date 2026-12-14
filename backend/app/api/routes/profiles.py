@@ -5,7 +5,7 @@ users.  Admin users (is_admin=True) bypass all profile checks.
 """
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -68,6 +68,7 @@ async def list_profiles(
 @router.post("", response_model=ProfileOut, status_code=status.HTTP_201_CREATED)
 async def create_profile(
     body: ProfileCreate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     _admin: User = Depends(get_current_admin),
 ) -> ProfileOut:
@@ -95,6 +96,8 @@ async def create_profile(
             profile_id=profile.id, action_key=action.action_key, allowed=action.allowed
         ))
 
+    from app.core.user_audit import record_user_event
+    record_user_event(db, "profile_created", _admin.username, profile.id, request, profile_name=profile.name)
     await db.commit()
     created = await _get_or_404(db, profile.id)
     return _to_profile_out(created, await _profile_user_counts(db, [created.id]))
@@ -114,6 +117,7 @@ async def get_profile(
 async def update_profile(
     profile_id: uuid.UUID,
     body: ProfileUpdate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     _admin: User = Depends(get_current_admin),
 ) -> ProfileOut:
@@ -155,6 +159,8 @@ async def update_profile(
                 profile_id=profile_id, action_key=action.action_key, allowed=action.allowed
             ))
 
+    from app.core.user_audit import record_user_event
+    record_user_event(db, "profile_updated", _admin.username, profile.id, request, profile_name=profile.name)
     await db.commit()
     updated = await _get_or_404(db, profile_id)
     return _to_profile_out(updated, await _profile_user_counts(db, [updated.id]))
@@ -163,9 +169,12 @@ async def update_profile(
 @router.delete("/{profile_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_profile(
     profile_id: uuid.UUID,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     _admin: User = Depends(get_current_admin),
 ) -> None:
     profile = await _get_or_404(db, profile_id)
+    from app.core.user_audit import record_user_event
+    record_user_event(db, "profile_deleted", _admin.username, profile.id, request, profile_name=profile.name)
     await db.delete(profile)
     await db.commit()
