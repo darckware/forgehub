@@ -1,6 +1,7 @@
 """Public threat-intelligence blocklist feeds, .txt parser, auto-updater, and bridge snapshot sync."""
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import logging
 import re
@@ -110,6 +111,8 @@ def parse_blocklist_entry(raw: str) -> tuple[str | None, str | None]:
     if "/" in token:
         try:
             net = ipaddress.ip_network(token, strict=False)
+            if net.prefixlen == 0:
+                return None, None
             return None, str(net)
         except ValueError:
             # Could be domain/path without scheme
@@ -195,7 +198,7 @@ async def sync_blocklist_feed(db: AsyncSession, blocklist: ControlledBrowserBloc
                         raise ValueError("Feed exceeded 15 MB safety limit")
                     chunks.append(chunk)
         raw_text = b"".join(chunks).decode("utf-8", errors="replace")
-        domains, ip_cidrs = parse_blocklist_text(raw_text)
+        domains, ip_cidrs = await asyncio.to_thread(parse_blocklist_text, raw_text)
         blocklist.domains = domains
         blocklist.ip_cidrs = ip_cidrs
         blocklist.domains_count = len(domains)

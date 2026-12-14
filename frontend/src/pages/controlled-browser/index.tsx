@@ -259,9 +259,12 @@ export default function ControlledBrowserPage() {
     e.preventDefault();
     const raw = newDomain.trim().toLowerCase();
     if (!raw) return;
-    const isCidr = /^\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}$/.test(raw) || raw.includes(":");
+    const isCidrOrIpv6 =
+      !raw.startsWith("http://") &&
+      !raw.startsWith("https://") &&
+      (/^\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}$/.test(raw) || raw.includes("::"));
     const cleaned =
-      policyMode === "blocklist" && isCidr
+      policyMode === "blocklist" && isCidrOrIpv6
         ? raw
         : raw.replace(/^https?:\/\//, "").split("/")[0].replace(/\.$/, "");
     if (!cleaned) return;
