@@ -79,7 +79,7 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
 
   function handleGeneratePassword() {
     clearCopyTimer();
-    const generated = generateStrongPassword(16);
+    const generated = generateStrongPassword(32);
     setValue("password", generated, { shouldDirty: true, shouldValidate: true });
     if (user && !dirtyFields.must_change_password) {
       setValue("must_change_password", true);

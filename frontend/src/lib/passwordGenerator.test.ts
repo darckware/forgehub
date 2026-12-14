@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { generateStrongPassword } from "./passwordGenerator";
 
 describe("generateStrongPassword", () => {
-  it("generates a 16-character password by default with all required classes", () => {
+  it("generates a 32-character password by default with all required classes", () => {
     const pw = generateStrongPassword();
-    expect(pw).toHaveLength(16);
+    expect(pw).toHaveLength(32);
     expect(pw).toMatch(/[A-Z]/);
     expect(pw).toMatch(/[a-z]/);
     expect(pw).toMatch(/[2-9]/);

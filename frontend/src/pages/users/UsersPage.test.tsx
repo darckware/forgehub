@@ -91,7 +91,7 @@ describe("UsersPage ForgeRouter parity", () => {
     fireEvent.click(screen.getByRole("button", { name: /generatePassword/i }));
     const pwInput = screen.getByLabelText("users.form.passwordLabel") as HTMLInputElement;
     expect(pwInput.type).toBe("text");
-    expect(pwInput.value.length).toBeGreaterThanOrEqual(16);
+    expect(pwInput.value.length).toBeGreaterThanOrEqual(32);
   });
 
   it("requires typing exact username in ConfirmDialog before deleting a user", () => {

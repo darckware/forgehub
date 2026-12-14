@@ -22,7 +22,7 @@ function pick(charset: string): string {
  * Generates a cryptographically strong password with at least one uppercase,
  * lowercase, digit and symbol, unbiased via rejection sampling and Fisher-Yates shuffled.
  */
-export function generateStrongPassword(length = 16): string {
+export function generateStrongPassword(length = 32): string {
   const targetLength = Math.max(12, length);
   const chars = [pick(UPPER), pick(LOWER), pick(DIGITS), pick(SYMBOLS)];
   while (chars.length < targetLength) {

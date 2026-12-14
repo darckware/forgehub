@@ -56,7 +56,7 @@
       "showPassword": "Mostrar senha",
       "hidePassword": "Ocultar senha",
       "generatePassword": "Gerar",
-      "generatePasswordTitle": "Gerar senha forte de 16 caracteres",
+      "generatePasswordTitle": "Gerar senha forte de 32 caracteres",
       "copyPassword": "Copiar senha",
       "passwordCopied": "Copiada!",
       "copyError": "Não foi possível copiar a senha para a área de transferência",

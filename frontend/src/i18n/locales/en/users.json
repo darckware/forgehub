@@ -56,7 +56,7 @@
       "showPassword": "Show password",
       "hidePassword": "Hide password",
       "generatePassword": "Generate",
-      "generatePasswordTitle": "Generate strong 16-character password",
+      "generatePasswordTitle": "Generate strong 32-character password",
       "copyPassword": "Copy password",
       "passwordCopied": "Copied!",
       "copyError": "Could not copy password to clipboard",
