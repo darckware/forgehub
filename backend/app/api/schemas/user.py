@@ -18,6 +18,7 @@ class UserCreate(BaseModel):
     avatar_data_url: str | None = None
     is_active: bool = True
     is_admin: bool = False
+    must_change_password: bool = True
     profile_id: uuid.UUID | None = None
 
 
@@ -31,6 +32,7 @@ class UserUpdate(BaseModel):
     full_name: str | None = None
     is_active: bool | None = None
     is_admin: bool | None = None
+    must_change_password: bool | None = None
     password: str | None = None
     profile_id: uuid.UUID | None = None
 
@@ -47,6 +49,7 @@ class UserOut(BaseModel):
     totp_enabled: bool
     is_active: bool
     is_admin: bool
+    must_change_password: bool = False
     profile_id: uuid.UUID | None
     ui_language: str
     created_at: datetime

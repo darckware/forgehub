@@ -6,7 +6,7 @@ authenticated user).
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.user import (
@@ -23,6 +23,29 @@ from app.db.base import get_db
 from app.db.models.user import User
 
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
+
+
+async def _active_admin_count(db: AsyncSession) -> int:
+    res = await db.execute(
+        select(func.count(User.id)).where(User.is_admin.is_(True), User.is_active.is_(True))
+    )
+    return int(res.scalar_one() or 0)
+
+
+async def _ensure_unique_email(
+    db: AsyncSession, email: str | None, exclude_user_id: uuid.UUID | None = None
+) -> str | None:
+    if email is None:
+        return None
+    cleaned = email.strip() or None
+    if cleaned is None:
+        return None
+    stmt = select(User).where(func.lower(User.email) == cleaned.lower())
+    if exclude_user_id is not None:
+        stmt = stmt.where(User.id != exclude_user_id)
+    if (await db.execute(stmt)).scalar_one_or_none() is not None:
+        raise HTTPException(status_code=400, detail="Email already in use")
+    return cleaned
 
 
 @router.get("", response_model=list[UserOut])
@@ -43,13 +66,15 @@ async def create_user(
     existing = await db.execute(select(User).where(User.username == body.username))
     if existing.scalar_one_or_none() is not None:
         raise HTTPException(status_code=400, detail="Username already taken")
+    cleaned_email = await _ensure_unique_email(db, body.email)
     user = User(
         username=body.username,
         hashed_password=hash_password(body.password),
-        email=body.email,
+        email=cleaned_email,
         full_name=body.full_name, phone=body.phone, job_title=body.job_title, department=body.department,
         avatar_data_url=body.avatar_data_url, is_active=body.is_active, profile_id=body.profile_id,
         is_admin=body.is_admin,
+        must_change_password=body.must_change_password,
         ui_language=settings.DEFAULT_UI_LANGUAGE,
     )
     db.add(user)
@@ -89,6 +114,7 @@ async def change_my_password(
     if not verify_password(body.current_password, current_user.hashed_password):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
     current_user.hashed_password = hash_password(body.new_password)
+    current_user.must_change_password = False
     from app.core.user_audit import record_user_event
     record_user_event(db, "password_changed", current_user.username, current_user.id, request)
     await db.commit()
@@ -122,13 +148,28 @@ async def update_user(
         existing = (await db.execute(select(User).where(User.username == data["username"]))).scalar_one_or_none()
         if existing is not None:
             raise HTTPException(status_code=400, detail="Username already taken")
+    if "email" in data:
+        data["email"] = await _ensure_unique_email(db, data["email"], exclude_user_id=user.id)
+    if user.is_admin and user.is_active:
+        next_is_admin = data.get("is_admin", user.is_admin)
+        next_is_active = data.get("is_active", user.is_active)
+        if (not next_is_admin or not next_is_active) and await _active_admin_count(db) <= 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot demote or deactivate the last active administrator",
+            )
     from app.core.user_audit import record_user_event
     if "profile_id" in data and data["profile_id"] != user.profile_id:
         record_user_event(db, "profile_changed", _admin.username, user.id, request)
+    has_explicit_mcp = "must_change_password" in data and data["must_change_password"] is not None
     if "password" in data:
         record_user_event(db, "password_changed", _admin.username, user.id, request)
         user.hashed_password = hash_password(data.pop("password"))
+        if not has_explicit_mcp:
+            user.must_change_password = True
     for k, v in data.items():
+        if k == "must_change_password" and v is None:
+            continue
         setattr(user, k, v)
     await db.commit()
     await db.refresh(user)
@@ -146,6 +187,8 @@ async def delete_user(
     user = await db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
+    if user.is_admin and user.is_active and await _active_admin_count(db) <= 1:
+        raise HTTPException(status_code=400, detail="Cannot delete the last active administrator")
     await db.delete(user)
     await db.commit()
 
