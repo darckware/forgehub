@@ -105,9 +105,9 @@ export default function ProfileForm({ profile, onClose }: Props) {
     e.preventDefault();
     try {
       if (profile) {
-        await updateMut.mutateAsync({ id: profile.id, body: { name, description: description || undefined, permissions: toPayload(), action_permissions: Object.entries(actions).map(([action_key, allowed]) => ({ action_key, allowed })) } });
+        await updateMut.mutateAsync({ id: profile.id, body: { name: name.trim(), description: description.trim(), permissions: toPayload(), action_permissions: Object.entries(actions).map(([action_key, allowed]) => ({ action_key, allowed })) } });
       } else {
-        await createMut.mutateAsync({ name, description: description || undefined, permissions: toPayload(), action_permissions: Object.entries(actions).map(([action_key, allowed]) => ({ action_key, allowed })) });
+        await createMut.mutateAsync({ name: name.trim(), description: description.trim() || undefined, permissions: toPayload(), action_permissions: Object.entries(actions).map(([action_key, allowed]) => ({ action_key, allowed })) });
       }
       onClose();
     } catch {
@@ -119,7 +119,7 @@ export default function ProfileForm({ profile, onClose }: Props) {
 
   return (
     <form noValidate onSubmit={handleSubmit} className="space-y-4">
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1">
           <Label htmlFor="profile-name">{t("profiles.form.name")} *</Label>
           <Input id="profile-name" value={name} onChange={(e) => setName(e.target.value)} required placeholder={t("profiles.form.namePlaceholder")} />
@@ -181,7 +181,7 @@ export default function ProfileForm({ profile, onClose }: Props) {
 
       <div className="flex gap-2 justify-end">
         <Button type="button" variant="ghost" size="sm" onClick={onClose}>{t("profiles.form.cancel")}</Button>
-        <Button type="submit" size="sm" disabled={isPending || !name} className="gap-1.5">
+        <Button type="submit" size="sm" disabled={isPending || !name.trim()} className="gap-1.5">
           {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
           {t("profiles.form.save")}
         </Button>

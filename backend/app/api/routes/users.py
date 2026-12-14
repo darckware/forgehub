@@ -97,7 +97,10 @@ async def update_me(
     """Self-service profile edit -- any authenticated user, not just admins
     (unlike PATCH /{user_id} below). Deliberately can't touch
     password/is_admin/is_active/profile_id -- see SelfUserUpdate."""
-    for k, v in body.model_dump(exclude_unset=True).items():
+    data = body.model_dump(exclude_unset=True)
+    if "email" in data:
+        data["email"] = await _ensure_unique_email(db, data["email"], exclude_user_id=current_user.id)
+    for k, v in data.items():
         setattr(current_user, k, v)
     await db.commit()
     await db.refresh(current_user)
@@ -163,12 +166,16 @@ async def update_user(
         record_user_event(db, "profile_changed", _admin.username, user.id, request)
     has_explicit_mcp = "must_change_password" in data and data["must_change_password"] is not None
     if "password" in data:
-        record_user_event(db, "password_changed", _admin.username, user.id, request)
-        user.hashed_password = hash_password(data.pop("password"))
-        if not has_explicit_mcp:
-            user.must_change_password = True
+        raw_password = data.pop("password")
+        if raw_password is not None:
+            if len(raw_password) < 4:
+                raise HTTPException(status_code=400, detail="Password must be at least 4 characters")
+            record_user_event(db, "password_changed", _admin.username, user.id, request)
+            user.hashed_password = hash_password(raw_password)
+            if not has_explicit_mcp:
+                user.must_change_password = True
     for k, v in data.items():
-        if k == "must_change_password" and v is None:
+        if k in {"username", "is_admin", "is_active", "must_change_password"} and v is None:
             continue
         setattr(user, k, v)
     await db.commit()

@@ -53,6 +53,18 @@ async def test_patch_password_rearms_must_change_password_unless_explicit(admin_
             })
             assert r2.status_code == 200
             assert r2.json()["must_change_password"] is False
+
+            # Explicit null password is ignored; short/empty password is rejected with 400
+            r3 = await client.patch(f"/api/v1/users/{uid}", headers=admin_headers, json={
+                "password": None,
+            })
+            assert r3.status_code == 200
+            assert r3.json()["must_change_password"] is False
+
+            r4 = await client.patch(f"/api/v1/users/{uid}", headers=admin_headers, json={
+                "password": "",
+            })
+            assert r4.status_code == 400
     finally:
         async with AsyncSessionLocal() as db:
             await db.execute(delete(User).where(User.username == uname))

@@ -41,7 +41,7 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
   const copyTimerRef = useRef<number | null>(null);
   const passwordInputId = useId();
 
-  const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm<Values>({
+  const { register, handleSubmit, watch, setValue, formState: { errors, dirtyFields } } = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: {
       username: user?.username ?? "",
@@ -80,6 +80,9 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
     clearCopyTimer();
     const generated = generateStrongPassword(16);
     setValue("password", generated, { shouldDirty: true, shouldValidate: true });
+    if (user && !dirtyFields.must_change_password) {
+      setValue("must_change_password", true);
+    }
     setShowPassword(true);
     setPasswordCopied(false);
     setCopyError(null);
@@ -103,7 +106,7 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
   }
 
   const onSubmit = handleSubmit(async (values) => {
-    if (!user && values.password.length < 4) {
+    if ((!user && values.password.length < 4) || (user && values.password.length > 0 && values.password.length < 4)) {
       setShortPassword(true);
       return;
     }
@@ -137,7 +140,7 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
   const canSave =
     !pending &&
     usernameVal.trim().length > 0 &&
-    (Boolean(user) || passwordVal.length >= 4);
+    (user ? passwordVal.length === 0 || passwordVal.length >= 4 : passwordVal.length >= 4);
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-5">
@@ -185,9 +188,12 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
                 className={showPassword ? "pr-9 font-mono" : "pr-9"}
                 placeholder={!user ? t("users.form.passwordMinHint") : ""}
                 {...register("password", {
-                  onChange: () => {
+                  onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
                     setPasswordCopied(false);
                     setShortPassword(false);
+                    if (user && e.target.value.length > 0 && !dirtyFields.must_change_password) {
+                      setValue("must_change_password", true);
+                    }
                   },
                 })}
               />

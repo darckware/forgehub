@@ -140,7 +140,7 @@ export default function UsersPage() {
                         <td className="px-4 py-2.5 text-muted-foreground">{u.email ?? "—"}</td>
                         <td className="px-4 py-2.5 text-muted-foreground text-sm">
                           {u.is_admin ? (
-                            <span className="italic text-xs">— {t("users.profile.superAdmin")}</span>
+                            <span className="italic text-xs">{t("users.profile.superAdmin")}</span>
                           ) : u.profile_id ? (
                             profileMap[u.profile_id] ?? (
                               <span className="italic text-xs text-muted-foreground/60">

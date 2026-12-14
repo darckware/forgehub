@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useChangeMyPassword, useClearQueryCacheOnLogout } from "@/hooks/useAuth";
+import { apiClient } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 
 export default function ForceChangePasswordPage() {
@@ -24,7 +25,7 @@ export default function ForceChangePasswordPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setValidationError(null);
-    if (newPassword.trim().length < 4) {
+    if (newPassword.length < 4) {
       setValidationError(t("forceChangePassword.minLength"));
       return;
     }
@@ -35,7 +36,7 @@ export default function ForceChangePasswordPage() {
     try {
       await changePassword.mutateAsync({
         current_password: currentPassword,
-        new_password: newPassword.trim(),
+        new_password: newPassword,
       });
     } catch {
       // mutation error shown below
@@ -43,6 +44,7 @@ export default function ForceChangePasswordPage() {
   }
 
   function handleLogout() {
+    void apiClient.post("/api/v1/auth/logout").catch(() => {});
     clearCache();
     clearAuth();
   }
