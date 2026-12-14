@@ -2,10 +2,28 @@
   "profiles": {
     "list": {
       "title": "Perfiles de acceso",
-      "create": "Nuevo perfil"
+      "subtitle": "Conjuntos nombrados de permisos para usuarios no administradores: qué páginas ven (ver) y qué pueden hacer en ellas (consultar, escribir, eliminar). Los administradores omiten los perfiles.",
+      "profiles": "Perfiles",
+      "count_one": "{{count}} perfil",
+      "count_other": "{{count}} perfiles",
+      "create": "Nuevo perfil",
+      "back": "Volver a perfiles",
+      "editTitle": "Editar {{name}}",
+      "empty": "Aún no hay perfiles — los usuarios no administradores no verán módulos hasta que se les asigne uno.",
+      "noModules": "ninguno"
+    },
+    "column": {
+      "name": "Nombre",
+      "description": "Descripción",
+      "visibleModules": "Módulos visibles",
+      "users": "Usuarios",
+      "created": "Creado"
     },
     "delete": {
-      "confirm": "Borrar perfil \"{{name}}?"
+      "confirm": "¿Eliminar perfil \"{{name}}\"?",
+      "description": "Esta acción no se puede deshacer.",
+      "descriptionInUse_one": "{{count}} usuario quedará sin perfil. Esta acción no se puede deshacer.",
+      "descriptionInUse_other": "{{count}} usuarios quedarán sin perfil. Esta acción no se puede deshacer."
     },
     "permissions": {
       "column": {

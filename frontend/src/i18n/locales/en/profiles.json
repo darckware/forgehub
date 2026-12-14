@@ -2,10 +2,28 @@
   "profiles": {
     "list": {
       "title": "Access Profiles",
-      "create": "New profile"
+      "subtitle": "Named permission sets for non-admin users: which pages they see (view) and what they can do there (query, write, delete). Administrators bypass profiles.",
+      "profiles": "Profiles",
+      "count_one": "{{count}} profile",
+      "count_other": "{{count}} profiles",
+      "create": "New profile",
+      "back": "Back to profiles",
+      "editTitle": "Edit {{name}}",
+      "empty": "No profiles yet — non-admin users see nothing until one is assigned.",
+      "noModules": "none"
+    },
+    "column": {
+      "name": "Name",
+      "description": "Description",
+      "visibleModules": "Visible modules",
+      "users": "Users",
+      "created": "Created"
     },
     "delete": {
-      "confirm": "Delete profile \"{{name}}?"
+      "confirm": "Delete profile \"{{name}}\"?",
+      "description": "This action cannot be undone.",
+      "descriptionInUse_one": "{{count}} user will fall back to no profile. This action cannot be undone.",
+      "descriptionInUse_other": "{{count}} users will fall back to no profile. This action cannot be undone."
     },
     "permissions": {
       "column": {

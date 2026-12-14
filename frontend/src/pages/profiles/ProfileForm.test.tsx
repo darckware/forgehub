@@ -26,6 +26,7 @@ it("keeps existing permissions outside the displayed catalog when saving", async
     id: "p", name: "Existing", description: null,
     permissions: [{ module: "legacy_module", can_view: true, can_query: true, can_write: true, can_delete: true }],
     action_permissions: [{ action_key: "legacy.action", allowed: true }],
+    users_count: 0,
     created_at: "", updated_at: "",
   }} />);
   fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
@@ -35,4 +36,27 @@ it("keeps existing permissions outside the displayed catalog when saving", async
       action_permissions: expect.arrayContaining([expect.objectContaining({ action_key: "legacy.action", allowed: true })]),
     }),
   })));
+});
+
+it("couples can_view with query/write/delete checkboxes", async () => {
+  const { fireEvent } = await import("@testing-library/react");
+  render(<ProfileForm onClose={() => undefined} profile={{
+    id: "p2", name: "Empty", description: null,
+    permissions: [], action_permissions: [], users_count: 0, created_at: "", updated_at: "",
+  }} />);
+
+  const viewBox = screen.getByLabelText("Ver — Produtos") as HTMLInputElement;
+  const writeBox = screen.getByLabelText("Escrever — Produtos") as HTMLInputElement;
+  expect(viewBox.checked).toBe(false);
+  expect(writeBox.checked).toBe(false);
+
+  // Enabling write automatically enables view
+  fireEvent.click(writeBox);
+  expect(writeBox.checked).toBe(true);
+  expect(viewBox.checked).toBe(true);
+
+  // Disabling view clears write as well
+  fireEvent.click(viewBox);
+  expect(viewBox.checked).toBe(false);
+  expect(writeBox.checked).toBe(false);
 });

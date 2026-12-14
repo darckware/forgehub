@@ -63,18 +63,37 @@ export default function ProfileForm({ profile, onClose }: Props) {
   const error = createMut.error ?? updateMut.error;
 
   const toggle = (module: string, op: PermOp) => {
-    setPerms((prev) => ({
-      ...prev,
-      [module]: { ...prev[module], [op]: !prev[module][op] },
-    }));
+    setPerms((prev) => {
+      const nextRow: PermRow = { ...prev[module], [op]: !prev[module][op] };
+      // Query/write/delete imply the module is visible; dropping view drops the rest.
+      if (op !== "can_view" && nextRow[op]) {
+        nextRow.can_view = true;
+      }
+      if (op === "can_view" && !nextRow.can_view) {
+        return {
+          ...prev,
+          [module]: { can_view: false, can_query: false, can_write: false, can_delete: false },
+        };
+      }
+      return { ...prev, [module]: nextRow };
+    });
   };
 
-  // Selecting a column: toggle all modules for that op
+  // Selecting a column: toggle all modules for that op, keeping can_view coupling
   const toggleColumn = (op: PermOp) => {
     const allOn = MODULES.every((m) => perms[m][op]);
+    const nextValue = !allOn;
     setPerms((prev) => {
       const next = { ...prev };
-      for (const m of MODULES) next[m] = { ...next[m], [op]: !allOn };
+      for (const m of MODULES) {
+        if (op === "can_view" && !nextValue) {
+          next[m] = { can_view: false, can_query: false, can_write: false, can_delete: false };
+        } else if (op !== "can_view" && nextValue) {
+          next[m] = { ...next[m], [op]: true, can_view: true };
+        } else {
+          next[m] = { ...next[m], [op]: nextValue };
+        }
+      }
       return next;
     });
   };
