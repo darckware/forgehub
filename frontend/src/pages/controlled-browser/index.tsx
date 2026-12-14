@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
+  ArrowRight,
   Bot,
   CheckCircle2,
   Globe,
   GlobeLock,
+  Monitor,
+  Play,
   Plus,
   Power,
   RefreshCw,
   ScrollText,
+  Settings,
   ShieldCheck,
   Trash2,
   XCircle,
@@ -43,6 +47,14 @@ interface BrowserSession {
   expires_in_seconds: number;
 }
 
+interface ScreenshotResponse {
+  scope: string;
+  current_url: string;
+  title: string;
+  mime_type: string;
+  image_base64: string;
+}
+
 interface AuditEntry {
   id: string;
   entity_type: string;
@@ -52,12 +64,23 @@ interface AuditEntry {
   created_at: string | null;
 }
 
+type ActiveTab = "browser" | "settings";
+
+function extractErrorDetail(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && typeof err.body === "object" && err.body && "detail" in err.body) {
+    return String((err.body as { detail: unknown }).detail);
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
 export default function ControlledBrowserPage() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>("browser");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
+  // Policy state
   const [enabled, setEnabled] = useState(false);
   const [policyMode, setPolicyMode] = useState<"allowlist" | "blocklist">("allowlist");
   const [allowedDomains, setAllowedDomains] = useState<string[]>([]);
@@ -72,6 +95,13 @@ export default function ControlledBrowserPage() {
   const [sessions, setSessions] = useState<BrowserSession[]>([]);
   const [bridgeAvailable, setBridgeAvailable] = useState(true);
   const [auditEvents, setAuditEvents] = useState<AuditEntry[]>([]);
+
+  // Live browser viewer state
+  const [selectedScope, setSelectedScope] = useState<string>("");
+  const [addressUrl, setAddressUrl] = useState<string>("https://console.groq.com");
+  const [screenshot, setScreenshot] = useState<ScreenshotResponse | null>(null);
+  const [viewerBusy, setViewerBusy] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(true);
 
   const loadAll = useCallback(async () => {
     setError(null);
@@ -93,9 +123,13 @@ export default function ControlledBrowserPage() {
       setSessions(sess.sessions);
       setBridgeAvailable(sess.bridge_available);
       setAuditEvents(audit.events);
+
+      setSelectedScope((prev) => {
+        if (prev && sess.sessions.some((s) => s.scope === prev)) return prev;
+        return sess.sessions[0]?.scope ?? "";
+      });
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : "Erro ao carregar configuração do Navegador Controlado.";
-      setError(msg);
+      setError(extractErrorDetail(err, "Erro ao carregar configuração do Navegador Controlado."));
     } finally {
       setLoading(false);
     }
@@ -104,6 +138,36 @@ export default function ControlledBrowserPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const fetchScreenshot = useCallback(async (scope: string) => {
+    if (!scope) {
+      setScreenshot(null);
+      return;
+    }
+    try {
+      const shot = await apiClient.get<ScreenshotResponse>(
+        `/api/v1/controlled-browser/sessions/${encodeURIComponent(scope)}/screenshot`,
+      );
+      setScreenshot(shot);
+      if (shot.current_url && shot.current_url !== "about:blank") {
+        setAddressUrl((prev) => (prev === "" || prev === "about:blank" ? shot.current_url : prev));
+      }
+    } catch {
+      // Session may have closed/expired; refresh session list cleanly on next poll
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== "browser" || !selectedScope) {
+      return;
+    }
+    fetchScreenshot(selectedScope);
+    if (!autoRefresh) return;
+    const timer = window.setInterval(() => {
+      fetchScreenshot(selectedScope);
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [activeTab, selectedScope, autoRefresh, fetchScreenshot]);
 
   async function persistPolicy(next: {
     enabled: boolean;
@@ -131,13 +195,7 @@ export default function ControlledBrowserPage() {
       const audit = await apiClient.get<{ events: AuditEntry[] }>("/api/v1/controlled-browser/audit?limit=30");
       setAuditEvents(audit.events);
     } catch (err) {
-      const detail =
-        err instanceof ApiError && typeof err.body === "object" && err.body && "detail" in err.body
-          ? String((err.body as { detail: unknown }).detail)
-          : err instanceof Error
-            ? err.message
-            : "Erro ao salvar política.";
-      setError(detail);
+      setError(extractErrorDetail(err, "Erro ao salvar política."));
     } finally {
       setSaving(false);
     }
@@ -241,26 +299,66 @@ export default function ControlledBrowserPage() {
     });
   }
 
+  async function handleOpenPreviewSession() {
+    setViewerBusy(true);
+    setError(null);
+    try {
+      const res = await apiClient.post<{ scope: string }>("/api/v1/controlled-browser/sessions/open", {});
+      await loadAll();
+      setSelectedScope(res.scope);
+      await fetchScreenshot(res.scope);
+    } catch (err) {
+      setError(extractErrorDetail(err, "Erro ao abrir sessão do navegador controlado."));
+    } finally {
+      setViewerBusy(false);
+    }
+  }
+
+  async function handleNavigate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedScope || !addressUrl.trim() || viewerBusy) return;
+    setViewerBusy(true);
+    setError(null);
+    try {
+      let targetUrl = addressUrl.trim();
+      if (!targetUrl.startsWith("https://") && !targetUrl.startsWith("http://")) {
+        targetUrl = `https://${targetUrl}`;
+      }
+      await apiClient.post(`/api/v1/controlled-browser/sessions/${encodeURIComponent(selectedScope)}/navigate`, {
+        url: targetUrl,
+      });
+      setAddressUrl(targetUrl);
+      setTimeout(() => fetchScreenshot(selectedScope), 900);
+    } catch (err) {
+      setError(extractErrorDetail(err, "Navegação bloqueada ou falhou."));
+    } finally {
+      setViewerBusy(false);
+    }
+  }
+
   async function handleCloseSession(scope: string) {
     setError(null);
     try {
       await apiClient.post(`/api/v1/controlled-browser/sessions/${encodeURIComponent(scope)}/close`, {});
+      if (scope === selectedScope) {
+        setScreenshot(null);
+      }
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao encerrar sessão.");
+      setError(extractErrorDetail(err, "Erro ao encerrar sessão."));
     }
   }
 
   if (loading) {
     return (
       <div className="p-6 text-sm text-muted-foreground">
-        Carregando política do Navegador Controlado...
+        Carregando Navegador Controlado...
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+    <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -297,6 +395,39 @@ export default function ControlledBrowserPage() {
         </div>
       </div>
 
+      {/* Tabs */}
+      <div className="flex items-center gap-1 border-b border-border">
+        <button
+          type="button"
+          onClick={() => setActiveTab("browser")}
+          className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+            activeTab === "browser"
+              ? "border-sky-500 text-sky-400"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Monitor className="h-4 w-4" />
+          Navegador
+          {sessions.length > 0 && (
+            <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
+              {sessions.length}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("settings")}
+          className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+            activeTab === "settings"
+              ? "border-sky-500 text-sky-400"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Settings className="h-4 w-4" />
+          Configurações
+        </button>
+      </div>
+
       {error && (
         <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-200">
           <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
@@ -311,266 +442,411 @@ export default function ControlledBrowserPage() {
         </div>
       )}
 
-      {/* Status summary */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="text-xs text-muted-foreground">Estado Global</div>
-          <div className="mt-1 flex items-center gap-2 text-sm font-semibold">
-            <span className={`h-2.5 w-2.5 rounded-full ${enabled ? "bg-emerald-400" : "bg-rose-500"}`} />
-            {enabled ? "Liberado conforme allowlists" : "Bloqueado (fail-closed)"}
-          </div>
-          {updatedBy && (
-            <div className="mt-1 text-[11px] text-muted-foreground">
-              Atualizado por {updatedBy}
-              {updatedAt ? ` · ${new Date(updatedAt).toLocaleString("pt-BR")}` : ""}
-            </div>
-          )}
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="text-xs text-muted-foreground">Domínios &amp; Agentes Autorizados</div>
-          <div className="mt-1 text-sm font-semibold">
-            {allowedDomains.length} domínio(s) · {allowedAgentIds.length} agente(s)
-          </div>
-          <div className="mt-1 text-[11px] text-muted-foreground">
-            Somente HTTPS público; IPs internos e plataformas Darckware são bloqueados.
-          </div>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="text-xs text-muted-foreground">Bridge Chromium (VPS)</div>
-          <div className="mt-1 flex items-center gap-2 text-sm font-semibold">
-            <span className={`h-2.5 w-2.5 rounded-full ${bridgeAvailable ? "bg-emerald-400" : "bg-amber-400"}`} />
-            {bridgeAvailable ? `${sessions.length} sessão(ões) ativa(s)` : "Bridge indisponível"}
-          </div>
-          <div className="mt-1 text-[11px] text-muted-foreground">
-            TTL da sessão: {Math.round(ttlSeconds / 60)} min (incognito descartável)
-          </div>
-        </div>
-      </div>
+      {/* TAB 1: LIVE BROWSER VIEWER */}
+      {activeTab === "browser" && (
+        <section className="rounded-xl border border-border bg-card overflow-hidden">
+          {/* Toolbar */}
+          <div className="flex flex-col gap-3 border-b border-border bg-background/60 p-3.5 lg:flex-row lg:items-center">
+            <div className="flex flex-wrap items-center gap-2">
+              {sessions.length > 0 ? (
+                <select
+                  value={selectedScope}
+                  onChange={(e) => setSelectedScope(e.target.value)}
+                  className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-medium focus:border-sky-500 focus:outline-none"
+                >
+                  {sessions.map((s) => (
+                    <option key={s.scope} value={s.scope}>
+                      {s.agent_name || s.scope} ({Math.ceil(s.expires_in_seconds / 60)} min)
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <button
+                  type="button"
+                  disabled={viewerBusy}
+                  onClick={handleOpenPreviewSession}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  {viewerBusy ? "Abrindo Chromium..." : "Abrir sessão"}
+                </button>
+              )}
 
-      {/* Main governance panels */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Domain Governance (Allowlist / Blocklist) */}
-        <section className="rounded-xl border border-border bg-card p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="flex items-center gap-2 text-sm font-semibold">
-                <Globe className="h-4 w-4 text-sky-400" />
-                {policyMode === "allowlist" ? "Domínios Autorizados (Lista Branca)" : "Domínios Bloqueados (Lista Negra)"}
-              </h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {policyMode === "allowlist"
-                  ? "Restrito: só navega nos domínios aprovados abaixo (ex.: console.groq.com, openrouter.ai)."
-                  : "Pesquisa livre (HTTPS público), bloqueando sempre rede interna, *.darckware.net e os domínios abaixo."}
-              </p>
-            </div>
-            <div className="inline-flex rounded-lg border border-border bg-background p-0.5 text-xs">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => handleChangePolicyMode("allowlist")}
-                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                  policyMode === "allowlist"
-                    ? "bg-sky-600 text-white"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                Lista Branca
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => handleChangePolicyMode("blocklist")}
-                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                  policyMode === "blocklist"
-                    ? "bg-amber-600 text-white"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                Lista Negra
-              </button>
-            </div>
-          </div>
-
-          <form onSubmit={handleAddDomain} className="flex flex-col gap-2 sm:flex-row">
-            <input
-              type="text"
-              value={newDomain}
-              onChange={(e) => setNewDomain(e.target.value)}
-              placeholder={policyMode === "allowlist" ? "Ex.: console.groq.com" : "Ex.: bancodobrasil.com.br"}
-              className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={saving || !newDomain.trim()}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-            >
-              <Plus className="h-4 w-4" />
-              Adicionar
-            </button>
-          </form>
-
-          {(policyMode === "allowlist" ? allowedDomains : blockedDomains).length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-              {policyMode === "allowlist"
-                ? "Nenhum domínio autorizado. Todas as navegações estão bloqueadas."
-                : "Nenhum domínio extra bloqueado (rede interna e *.darckware.net continuam sempre bloqueados)."}
-            </div>
-          ) : (
-            <ul className="divide-y divide-border rounded-lg border border-border">
-              {(policyMode === "allowlist" ? allowedDomains : blockedDomains).map((domain) => (
-                <li key={domain} className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-                  <span
-                    className={`font-mono break-all ${
-                      policyMode === "allowlist" ? "text-sky-300" : "text-rose-300"
-                    }`}
+              {selectedScope && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => fetchScreenshot(selectedScope)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs hover:bg-accent"
+                    title="Atualizar imagem"
                   >
-                    {domain}
-                  </span>
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  </button>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={autoRefresh}
+                      onChange={(e) => setAutoRefresh(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-sky-500"
+                    />
+                    Ao vivo
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleCloseSession(selectedScope)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+                  >
+                    <XCircle className="h-3.5 w-3.5" />
+                    Encerrar
+                  </button>
+                </>
+              )}
+            </div>
+
+            <form onSubmit={handleNavigate} className="flex flex-1 items-center gap-2">
+              <input
+                type="text"
+                value={addressUrl}
+                onChange={(e) => setAddressUrl(e.target.value)}
+                disabled={!selectedScope || viewerBusy}
+                placeholder="https://console.groq.com"
+                className="flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-mono focus:border-sky-500 focus:outline-none disabled:opacity-50"
+              />
+              <button
+                type="submit"
+                disabled={!selectedScope || viewerBusy || !addressUrl.trim()}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+              >
+                Ir
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </form>
+          </div>
+
+          {/* Live Viewport */}
+          <div className="bg-slate-950 min-h-[480px] flex flex-col items-center justify-center p-4">
+            {!selectedScope ? (
+              <div className="max-w-md text-center space-y-3 py-16">
+                <Monitor className="h-10 w-10 text-slate-600 mx-auto" />
+                <p className="text-sm font-medium text-slate-200">
+                  Nenhuma sessão ativa no Navegador Controlado
+                </p>
+                <p className="text-xs text-slate-400">
+                  Quando um agente autorizado (como a <strong>Lia / Muse</strong>) iniciar uma navegação via MCP, a
+                  tela aparece aqui ao vivo. Você também pode clicar em <strong>Abrir sessão</strong> acima para
+                  testar os domínios permitidos.
+                </p>
+                <div className="pt-2 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    disabled={viewerBusy}
+                    onClick={handleOpenPreviewSession}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    Abrir sessão de teste
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("settings")}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-4 py-2 text-xs font-medium hover:bg-accent"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                    Ir para Configurações
+                  </button>
+                </div>
+              </div>
+            ) : screenshot ? (
+              <div className="w-full space-y-2">
+                <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
+                  <span className="truncate font-mono">{screenshot.current_url}</span>
+                  <span className="truncate ml-3">{screenshot.title}</span>
+                </div>
+                <img
+                  src={`data:${screenshot.mime_type};base64,${screenshot.image_base64}`}
+                  alt="Tela ao vivo do Navegador Controlado"
+                  className="w-full rounded-lg border border-slate-800 shadow-lg"
+                />
+              </div>
+            ) : (
+              <div className="text-xs text-slate-400 py-16">
+                Carregando captura da tela do navegador isolado...
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* TAB 2: SETTINGS & GOVERNANCE */}
+      {activeTab === "settings" && (
+        <div className="space-y-6">
+          {/* Status summary */}
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="rounded-xl border border-border bg-card p-4">
+              <div className="text-xs text-muted-foreground">Estado Global</div>
+              <div className="mt-1 flex items-center gap-2 text-sm font-semibold">
+                <span className={`h-2.5 w-2.5 rounded-full ${enabled ? "bg-emerald-400" : "bg-rose-500"}`} />
+                {enabled ? "Liberado conforme política" : "Bloqueado (fail-closed)"}
+              </div>
+              {updatedBy && (
+                <div className="mt-1 text-[11px] text-muted-foreground">
+                  Atualizado por {updatedBy}
+                  {updatedAt ? ` · ${new Date(updatedAt).toLocaleString("pt-BR")}` : ""}
+                </div>
+              )}
+            </div>
+            <div className="rounded-xl border border-border bg-card p-4">
+              <div className="text-xs text-muted-foreground">Modo &amp; Agentes Autorizados</div>
+              <div className="mt-1 text-sm font-semibold">
+                {policyMode === "allowlist"
+                  ? `Lista Branca (${allowedDomains.length})`
+                  : `Lista Negra (${blockedDomains.length})`}{" "}
+                · {allowedAgentIds.length} agente(s)
+              </div>
+              <div className="mt-1 text-[11px] text-muted-foreground">
+                Somente HTTPS público; IPs internos e plataformas *.darckware.net são sempre bloqueados.
+              </div>
+            </div>
+            <div className="rounded-xl border border-border bg-card p-4">
+              <div className="text-xs text-muted-foreground">Bridge Chromium (VPS)</div>
+              <div className="mt-1 flex items-center gap-2 text-sm font-semibold">
+                <span className={`h-2.5 w-2.5 rounded-full ${bridgeAvailable ? "bg-emerald-400" : "bg-amber-400"}`} />
+                {bridgeAvailable ? `${sessions.length} sessão(ões) ativa(s)` : "Bridge indisponível"}
+              </div>
+              <div className="mt-1 text-[11px] text-muted-foreground">
+                TTL da sessão: {Math.round(ttlSeconds / 60)} min (incognito descartável)
+              </div>
+            </div>
+          </div>
+
+          {/* Main governance panels */}
+          <div className="grid gap-6 lg:grid-cols-2">
+            {/* Domain Governance (Allowlist / Blocklist) */}
+            <section className="rounded-xl border border-border bg-card p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="flex items-center gap-2 text-sm font-semibold">
+                    <Globe className="h-4 w-4 text-sky-400" />
+                    {policyMode === "allowlist"
+                      ? "Domínios Autorizados (Lista Branca)"
+                      : "Domínios Bloqueados (Lista Negra)"}
+                  </h2>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {policyMode === "allowlist"
+                      ? "Restrito: só navega nos domínios aprovados abaixo (ex.: console.groq.com, openrouter.ai)."
+                      : "Pesquisa livre (HTTPS público), bloqueando sempre rede interna, *.darckware.net e os domínios abaixo."}
+                  </p>
+                </div>
+                <div className="inline-flex rounded-lg border border-border bg-background p-0.5 text-xs">
                   <button
                     type="button"
                     disabled={saving}
-                    onClick={() => handleRemoveDomain(domain)}
-                    aria-label={`Remover ${domain}`}
-                    className="rounded-md p-1.5 text-muted-foreground hover:bg-rose-500/15 hover:text-rose-400"
+                    onClick={() => handleChangePolicyMode("allowlist")}
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                      policyMode === "allowlist"
+                        ? "bg-sky-600 text-white"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
                   >
-                    <Trash2 className="h-4 w-4" />
+                    Lista Branca
                   </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleChangePolicyMode("blocklist")}
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                      policyMode === "blocklist"
+                        ? "bg-amber-600 text-white"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Lista Negra
+                  </button>
+                </div>
+              </div>
 
-        {/* Authorized Agents */}
-        <section className="rounded-xl border border-border bg-card p-5 space-y-4">
-          <div>
-            <h2 className="flex items-center gap-2 text-sm font-semibold">
-              <Bot className="h-4 w-4 text-sky-400" />
-              Agentes Autorizados
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Selecione explicitamente quais usuários agentes podem controlar este navegador via MCP.
-            </p>
-          </div>
+              <form onSubmit={handleAddDomain} className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  value={newDomain}
+                  onChange={(e) => setNewDomain(e.target.value)}
+                  placeholder={policyMode === "allowlist" ? "Ex.: console.groq.com" : "Ex.: bancodobrasil.com.br"}
+                  className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={saving || !newDomain.trim()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" />
+                  Adicionar
+                </button>
+              </form>
 
-          {availableAgents.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-              Nenhum agente ativo encontrado.
-            </div>
-          ) : (
-            <ul className="divide-y divide-border rounded-lg border border-border max-h-80 overflow-y-auto">
-              {availableAgents.map((agent) => {
-                const checked = allowedAgentIds.includes(agent.id);
-                return (
-                  <li key={agent.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
-                    <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={saving}
-                        onChange={() => handleToggleAgent(agent.id)}
-                        className="h-4 w-4 rounded border-border accent-sky-500"
-                      />
-                      <span className="font-medium truncate">{agent.name}</span>
-                      <span className="text-[11px] text-muted-foreground truncate">({agent.role})</span>
-                    </label>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                        checked
-                          ? "bg-emerald-500/15 text-emerald-300"
-                          : "bg-muted text-muted-foreground"
-                      }`}
-                    >
-                      {checked ? "Autorizado" : "Bloqueado"}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      </div>
-
-      {/* Active Sessions */}
-      <section className="rounded-xl border border-border bg-card p-5 space-y-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <ShieldCheck className="h-4 w-4 text-sky-400" />
-          Sessões Ativas (Contextos Incognito)
-        </h2>
-        {sessions.length === 0 ? (
-          <p className="text-xs text-muted-foreground">Nenhuma sessão ativa no momento.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border text-muted-foreground">
-                <tr>
-                  <th className="py-2 pr-3">Agente</th>
-                  <th className="py-2 pr-3">URL Atual</th>
-                  <th className="py-2 pr-3">Expira em</th>
-                  <th className="py-2 text-right">Ação</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {sessions.map((s) => (
-                  <tr key={s.scope}>
-                    <td className="py-2.5 pr-3 font-medium">{s.agent_name || s.scope}</td>
-                    <td className="py-2.5 pr-3 font-mono text-sky-300 break-all">{s.current_url}</td>
-                    <td className="py-2.5 pr-3 text-muted-foreground">{Math.ceil(s.expires_in_seconds / 60)} min</td>
-                    <td className="py-2.5 text-right">
+              {(policyMode === "allowlist" ? allowedDomains : blockedDomains).length === 0 ? (
+                <div className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                  {policyMode === "allowlist"
+                    ? "Nenhum domínio autorizado. Todas as navegações estão bloqueadas."
+                    : "Nenhum domínio extra bloqueado (rede interna e *.darckware.net continuam sempre bloqueados)."}
+                </div>
+              ) : (
+                <ul className="divide-y divide-border rounded-lg border border-border">
+                  {(policyMode === "allowlist" ? allowedDomains : blockedDomains).map((domain) => (
+                    <li key={domain} className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
+                      <span
+                        className={`font-mono break-all ${
+                          policyMode === "allowlist" ? "text-sky-300" : "text-rose-300"
+                        }`}
+                      >
+                        {domain}
+                      </span>
                       <button
                         type="button"
-                        onClick={() => handleCloseSession(s.scope)}
-                        className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+                        disabled={saving}
+                        onClick={() => handleRemoveDomain(domain)}
+                        aria-label={`Remover ${domain}`}
+                        className="rounded-md p-1.5 text-muted-foreground hover:bg-rose-500/15 hover:text-rose-400"
                       >
-                        <XCircle className="h-3.5 w-3.5" />
-                        Encerrar
+                        <Trash2 className="h-4 w-4" />
                       </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
 
-      {/* Audit Log */}
-      <section className="rounded-xl border border-border bg-card p-5 space-y-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <ScrollText className="h-4 w-4 text-sky-400" />
-          Auditoria Recente
-        </h2>
-        {auditEvents.length === 0 ? (
-          <p className="text-xs text-muted-foreground">Nenhum evento registrado ainda.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border text-muted-foreground">
-                <tr>
-                  <th className="py-2 pr-3">Horário</th>
-                  <th className="py-2 pr-3">Ator</th>
-                  <th className="py-2 pr-3">Evento</th>
-                  <th className="py-2">Detalhes</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {auditEvents.map((ev) => (
-                  <tr key={ev.id}>
-                    <td className="py-2 pr-3 whitespace-nowrap text-muted-foreground">
-                      {ev.created_at ? new Date(ev.created_at).toLocaleString("pt-BR") : "-"}
-                    </td>
-                    <td className="py-2 pr-3 font-medium">{ev.actor}</td>
-                    <td className="py-2 pr-3 font-mono text-sky-300">{ev.event_type}</td>
-                    <td className="py-2 font-mono text-[11px] text-muted-foreground break-all">
-                      {JSON.stringify(ev.payload)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {/* Authorized Agents */}
+            <section className="rounded-xl border border-border bg-card p-5 space-y-4">
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                  <Bot className="h-4 w-4 text-sky-400" />
+                  Agentes Autorizados
+                </h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Selecione explicitamente quais usuários agentes podem controlar este navegador via MCP.
+                </p>
+              </div>
+
+              {availableAgents.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                  Nenhum agente ativo encontrado.
+                </div>
+              ) : (
+                <ul className="divide-y divide-border rounded-lg border border-border max-h-80 overflow-y-auto">
+                  {availableAgents.map((agent) => {
+                    const checked = allowedAgentIds.includes(agent.id);
+                    return (
+                      <li key={agent.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+                        <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={saving}
+                            onChange={() => handleToggleAgent(agent.id)}
+                            className="h-4 w-4 rounded border-border accent-sky-500"
+                          />
+                          <span className="font-medium truncate">{agent.name}</span>
+                          <span className="text-[11px] text-muted-foreground truncate">({agent.role})</span>
+                        </label>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                            checked ? "bg-emerald-500/15 text-emerald-300" : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {checked ? "Autorizado" : "Bloqueado"}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
           </div>
-        )}
-      </section>
+
+          {/* Active Sessions */}
+          <section className="rounded-xl border border-border bg-card p-5 space-y-3">
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              <ShieldCheck className="h-4 w-4 text-sky-400" />
+              Sessões Ativas (Contextos Incognito)
+            </h2>
+            {sessions.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Nenhuma sessão ativa no momento.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-border text-muted-foreground">
+                    <tr>
+                      <th className="py-2 pr-3">Agente</th>
+                      <th className="py-2 pr-3">URL Atual</th>
+                      <th className="py-2 pr-3">Expira em</th>
+                      <th className="py-2 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {sessions.map((s) => (
+                      <tr key={s.scope}>
+                        <td className="py-2.5 pr-3 font-medium">{s.agent_name || s.scope}</td>
+                        <td className="py-2.5 pr-3 font-mono text-sky-300 break-all">{s.current_url}</td>
+                        <td className="py-2.5 pr-3 text-muted-foreground">
+                          {Math.ceil(s.expires_in_seconds / 60)} min
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleCloseSession(s.scope)}
+                            className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            Encerrar
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Audit Log */}
+          <section className="rounded-xl border border-border bg-card p-5 space-y-3">
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              <ScrollText className="h-4 w-4 text-sky-400" />
+              Auditoria Recente
+            </h2>
+            {auditEvents.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Nenhum evento registrado ainda.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-border text-muted-foreground">
+                    <tr>
+                      <th className="py-2 pr-3">Horário</th>
+                      <th className="py-2 pr-3">Ator</th>
+                      <th className="py-2 pr-3">Evento</th>
+                      <th className="py-2">Detalhes</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {auditEvents.map((ev) => (
+                      <tr key={ev.id}>
+                        <td className="py-2 pr-3 whitespace-nowrap text-muted-foreground">
+                          {ev.created_at ? new Date(ev.created_at).toLocaleString("pt-BR") : "-"}
+                        </td>
+                        <td className="py-2 pr-3 font-medium">{ev.actor}</td>
+                        <td className="py-2 pr-3 font-mono text-sky-300">{ev.event_type}</td>
+                        <td className="py-2 font-mono text-[11px] text-muted-foreground break-all">
+                          {JSON.stringify(ev.payload)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

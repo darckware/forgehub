@@ -33,7 +33,7 @@ from app.db.models.governance import AuditEvent
 router = APIRouter(prefix="/api/v1/controlled-browser", tags=["controlled-browser"])
 
 _BLOCKED_DOMAIN_SUFFIXES = (".local", ".internal", ".localhost", ".lan", ".home")
-_SCOPE_RE = re.compile(r"^controlled:[0-9a-fA-F-]{36}$")
+_SCOPE_RE = re.compile(r"^controlled:(?:admin:)?[0-9a-fA-F-]{36}$")
 
 
 def _sanitize_audit_url(raw: str | None) -> str | None:
@@ -232,6 +232,109 @@ async def list_controlled_browser_sessions(
             return {"sessions": data.get("sessions", []), "bridge_available": True}
     except Exception:
         return {"sessions": [], "bridge_available": False}
+
+
+class AdminNavigateRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+
+
+@router.post("/sessions/open")
+async def admin_open_preview_session(
+    principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    policy = await get_or_create_policy(db)
+    scope = f"controlled:admin:{principal.principal_id}"
+    mode = policy.policy_mode or "allowlist"
+    if mode == "allowlist" and not (policy.allowed_domains or []):
+        raise HTTPException(400, "Adicione pelo menos um domínio autorizado na aba Configurações (ou mude para Lista Negra) antes de abrir a sessão.")
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.post(
+                f"{settings.CHAT_BRIDGE_URL}/v1/controlled-browser/command",
+                headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
+                json={
+                    "scope": scope,
+                    "agent_name": f"Admin ({principal.display_name})",
+                    "action": "open",
+                    "policy_mode": mode,
+                    "allowed_hosts": list(policy.allowed_domains or []),
+                    "blocked_hosts": list(policy.blocked_domains or []),
+                    "ttl_seconds": policy.session_ttl_seconds,
+                },
+            )
+            if resp.status_code >= 400:
+                detail = resp.json().get("detail") if resp.headers.get("content-type", "").startswith("application/json") else resp.text
+                raise HTTPException(resp.status_code, str(detail))
+            data = resp.json()
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(502, "Não foi possível conectar ao bridge Chromium na VPS.") from None
+    return {"scope": scope, **data}
+
+
+@router.get("/sessions/{scope:path}/screenshot")
+async def get_controlled_browser_screenshot(
+    scope: str,
+    _principal: ActorPrincipal = Depends(_require_human_admin),
+):
+    clean_scope = scope.strip()
+    if not _SCOPE_RE.match(clean_scope):
+        raise HTTPException(422, "Invalid session scope")
+    try:
+        encoded_scope = quote(clean_scope, safe="")
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.get(
+                f"{settings.CHAT_BRIDGE_URL}/v1/controlled-browser/sessions/{encoded_scope}/screenshot",
+                headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
+            )
+            if resp.status_code == 404:
+                raise HTTPException(404, "Sessão não encontrada ou encerrada.")
+            resp.raise_for_status()
+            return resp.json()
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(502, "Erro ao capturar tela do navegador controlado.") from None
+
+
+@router.post("/sessions/{scope:path}/navigate")
+async def admin_navigate_controlled_browser(
+    scope: str,
+    payload: AdminNavigateRequest,
+    principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    clean_scope = scope.strip()
+    if not _SCOPE_RE.match(clean_scope):
+        raise HTTPException(422, "Invalid session scope")
+    policy = await get_or_create_policy(db)
+    mode = policy.policy_mode or "allowlist"
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.post(
+                f"{settings.CHAT_BRIDGE_URL}/v1/controlled-browser/command",
+                headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
+                json={
+                    "scope": clean_scope,
+                    "agent_name": f"Admin ({principal.display_name})",
+                    "action": "navigate",
+                    "policy_mode": mode,
+                    "allowed_hosts": list(policy.allowed_domains or []),
+                    "blocked_hosts": list(policy.blocked_domains or []),
+                    "url": payload.url.strip(),
+                    "ttl_seconds": policy.session_ttl_seconds,
+                },
+            )
+            if resp.status_code >= 400:
+                detail = resp.json().get("detail") if resp.headers.get("content-type", "").startswith("application/json") else resp.text
+                raise HTTPException(resp.status_code, str(detail))
+            return resp.json()
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(502, "Erro ao navegar no navegador controlado.") from None
 
 
 @router.post("/sessions/{scope:path}/close")

@@ -216,6 +216,48 @@ class ControlledBrowserBroker:
             for r in rows
         ]
 
+    async def screenshot_session(self, scope: str) -> dict[str, Any]:
+        async with self.lock:
+            now = time.time()
+            with self.connect() as db:
+                row = db.execute(
+                    "SELECT target, current_url, expires, closed FROM controlled_sessions WHERE scope=?",
+                    (scope,),
+                ).fetchone()
+            if not row or row[3] or row[2] <= now or not row[0]:
+                raise HTTPException(404, "Active controlled browser session not found")
+            target_id = row[0]
+            current_url = row[1] or "about:blank"
+            title = ""
+            with contextlib.suppress(Exception):
+                meta = await self.cdp(
+                    target_id,
+                    "Runtime.evaluate",
+                    {"expression": "JSON.stringify({url: location.href, title: document.title})", "returnByValue": True},
+                )
+                raw = meta.get("result", {}).get("value")
+                if raw:
+                    parsed = json.loads(raw) if isinstance(raw, str) else raw
+                    current_url = str(parsed.get("url") or current_url)
+                    title = str(parsed.get("title") or "")
+                    with self.connect() as db:
+                        db.execute("UPDATE controlled_sessions SET current_url=? WHERE scope=?", (current_url, scope))
+            shot = await self.cdp(
+                target_id,
+                "Page.captureScreenshot",
+                {"format": "jpeg", "quality": 80},
+            )
+            data = shot.get("data")
+            if not data:
+                raise HTTPException(502, "Failed to capture browser screenshot")
+            return {
+                "scope": scope,
+                "current_url": current_url,
+                "title": title,
+                "mime_type": "image/jpeg",
+                "image_base64": data,
+            }
+
     async def close_session(self, scope: str) -> dict[str, Any]:
         async with self.lock:
             with self.connect() as db:
@@ -550,6 +592,11 @@ def register_controlled_browser(app, check_token, launch, cdp, path: str | Path,
     async def controlled_sessions(x_bridge_token: str | None = Header(default=None)):
         check_token(x_bridge_token)
         return {"sessions": broker.list_sessions()}
+
+    @app.get("/v1/controlled-browser/sessions/{scope}/screenshot")
+    async def controlled_screenshot(scope: str, x_bridge_token: str | None = Header(default=None)):
+        check_token(x_bridge_token)
+        return await broker.screenshot_session(scope)
 
     @app.post("/v1/controlled-browser/sessions/{scope}/close")
     async def controlled_close(scope: str, x_bridge_token: str | None = Header(default=None)):
