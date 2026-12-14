@@ -8,7 +8,6 @@ import {
   Search,
   PanelLeftClose,
   PanelLeftOpen,
-  ShieldCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { UserSettingsMenu } from "@/components/layout/UserSettingsMenu";
@@ -376,22 +375,17 @@ export function Sidebar() {
 
         <div className="shrink-0 space-y-1 border-t border-border p-3">
           {user && !effectiveCollapsed && (
-            <div className="flex items-center gap-1 rounded-md px-3 py-2 mb-1">
+            <div className="flex items-center gap-1 rounded-md px-1 py-1 mb-1">
               <UserSettingsMenu
                 collapsed={false}
                 stretch={false}
                 avatarTrigger
                 avatarUrl={user.avatar_data_url}
                 usernameInitial={user.username[0]}
+                displayName={user.full_name || user.username}
+                roleLabel={user.is_admin ? t("sidebar.admin") : (user.job_title || t("sidebar.user", { defaultValue: "Usuário" }))}
+                isAdmin={user.is_admin}
               />
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-medium truncate">{user.username}</p>
-                {user.is_admin ? (
-                  <p className="flex items-center gap-0.5 text-[10px] text-amber-600">
-                    <ShieldCheck className="h-2.5 w-2.5" /> {t("sidebar.admin")}
-                  </p>
-                ) : null}
-              </div>
               <NotificationBell collapsed={false} stretch={false} />
             </div>
           )}

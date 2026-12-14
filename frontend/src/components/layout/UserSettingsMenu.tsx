@@ -308,6 +308,9 @@ export function UserSettingsMenu({
   avatarUrl,
   usernameInitial,
   avatarTrigger = false,
+  displayName,
+  roleLabel,
+  isAdmin = false,
 }: {
   collapsed: boolean;
   stretch?: boolean;
@@ -316,9 +319,12 @@ export function UserSettingsMenu({
   avatarUrl?: string | null;
   usernameInitial?: string;
   /** Forces the avatar-photo trigger even outside rail mode -- used
-   * inline in the expanded user row, where the avatar itself opens the
-   * Account/Password/Theme dropdown instead of a separate gear button. */
+   * inline in the expanded user row, where the whole user block
+   * (avatar + name + role) opens the Account/Password/Theme dropdown. */
   avatarTrigger?: boolean;
+  displayName?: string;
+  roleLabel?: string;
+  isAdmin?: boolean;
 }) {
   const { t } = useTranslation("common");
   const [open, setOpen] = useState(false);
@@ -341,18 +347,20 @@ export function UserSettingsMenu({
 
   const railMode = collapsed && stretch;
   const showAvatar = railMode || avatarTrigger;
+  const fullUserTrigger = avatarTrigger && !collapsed && Boolean(displayName);
 
   return (
     <>
-      <div className={cn("relative", stretch && "w-full")} ref={containerRef}>
+      <div className={cn("relative", (stretch || fullUserTrigger) && "w-full min-w-0 flex-1")} ref={containerRef}>
         <Button
           variant="ghost"
-          size={collapsed || avatarTrigger ? "icon" : "default"}
+          size={fullUserTrigger ? "default" : collapsed || avatarTrigger ? "icon" : "default"}
           className={cn(
             "text-muted-foreground",
             stretch && "w-full",
             !collapsed && !avatarTrigger && "justify-start gap-3",
-            avatarTrigger && "h-7 w-7 rounded-full p-0"
+            avatarTrigger && !fullUserTrigger && "h-7 w-7 rounded-full p-0",
+            fullUserTrigger && "h-auto w-full justify-start gap-2.5 px-2 py-1.5 text-left text-foreground hover:bg-accent/60"
           )}
           aria-label={t("userMenu.settings")}
           title={t("userMenu.settings")}
@@ -362,7 +370,7 @@ export function UserSettingsMenu({
             <span
               className={cn(
                 "flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent font-bold uppercase text-accent-foreground",
-                avatarTrigger ? "h-7 w-7 text-xs" : "h-6 w-6 text-[11px]"
+                avatarTrigger ? "h-8 w-8 text-xs" : "h-6 w-6 text-[11px]"
               )}
             >
               {avatarUrl ? (
@@ -374,7 +382,24 @@ export function UserSettingsMenu({
           ) : (
             <Settings className="h-4 w-4 shrink-0" />
           )}
-          {!collapsed && !avatarTrigger && t("userMenu.settings")}
+          {fullUserTrigger ? (
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="block truncate text-xs font-medium text-foreground">{displayName}</span>
+              {roleLabel && (
+                <span
+                  className={cn(
+                    "mt-0.5 flex items-center gap-0.5 truncate text-[10px]",
+                    isAdmin ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"
+                  )}
+                >
+                  {isAdmin && <ShieldCheck className="h-2.5 w-2.5 shrink-0" />}
+                  <span className="truncate">{roleLabel}</span>
+                </span>
+              )}
+            </span>
+          ) : (
+            !collapsed && !avatarTrigger && t("userMenu.settings")
+          )}
         </Button>
         {open && (
           <div

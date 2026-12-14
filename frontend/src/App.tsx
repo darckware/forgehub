@@ -56,6 +56,7 @@ import ProfilesPage from "@/pages/profiles";
 import PipelineTemplatesPage from "@/pages/pipeline-templates";
 import NotificationsPage from "@/pages/notifications";
 import SettingsPage from "@/pages/settings";
+import VersionControlPage from "@/pages/version-control";
 import ConceptionPage from "@/pages/conception";
 import SystemMapPage from "@/pages/system-map";
 import ProjectScopePage from "@/pages/project-scope";
@@ -136,7 +137,10 @@ export default function App() {
         <Route path="foundation" element={<FoundationPage />} />
         <Route path="crons" element={<CronsPage />} />
         <Route path="system-control" element={<SystemControlPage />} />
-        <Route path="settings" element={<SettingsPage />} />
+        <Route path="settings" element={<SettingsPage section="general" />} />
+        <Route path="settings/access" element={<RequireAdmin><SettingsPage section="access" /></RequireAdmin>} />
+        <Route path="settings/maintenance" element={<RequireAdmin><SettingsPage section="maintenance" /></RequireAdmin>} />
+        <Route path="version-control" element={<RequireAdmin><VersionControlPage /></RequireAdmin>} />
         <Route path="auditor" element={<AuditorPage />} />
         <Route path="demands" element={<DemandsPage />} />
         <Route path="suggestions" element={<Navigate to="/personal?tab=suggestions" replace />} />

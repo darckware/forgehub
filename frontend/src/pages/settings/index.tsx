@@ -71,8 +71,13 @@ function linesToList(value: string): string[] {
     .filter(Boolean);
 }
 
-export default function SettingsPage() {
+export type SettingsSection = "all" | "general" | "access" | "maintenance";
+
+export default function SettingsPage({ section = "all" }: { section?: SettingsSection }) {
   const { t } = useTranslation("settings");
+  const showGeneral = section === "all" || section === "general";
+  const showMaintenance = section === "all" || section === "maintenance";
+  const showAccess = section === "all" || section === "access";
   const { data, isLoading, isError, error } = useAppConfig();
   const updateConfig = useUpdateAppConfig();
   const { data: forgeRouterModels = [], isLoading: modelsLoading } = useForgeRouterVirtualModels();
@@ -135,13 +140,22 @@ export default function SettingsPage() {
       <div>
         <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight">
           <Settings2 className="h-7 w-7" />
-          {t("settings.title")}
+          {section === "access"
+            ? t("settings.sections.accessTitle", { defaultValue: "Acesso de Agentes & MCP" })
+            : section === "maintenance"
+              ? t("settings.sections.maintenanceTitle", { defaultValue: "Manutenção & Backups" })
+              : t("settings.title")}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {t("settings.description")}
+          {section === "access"
+            ? t("settings.sections.accessDescription", { defaultValue: "Linhas de serviço, acesso de agentes e permissões MCP." })
+            : section === "maintenance"
+              ? t("settings.sections.maintenanceDescription", { defaultValue: "Controle Git, caminhos de runtime, backups e política de limpeza." })
+              : t("settings.description")}
         </p>
       </div>
 
+      {showGeneral && (
       <Card>
         <CardHeader><CardTitle className="text-xl">{t("settings.sessions.title")}</CardTitle></CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-3">
@@ -155,7 +169,9 @@ export default function SettingsPage() {
           ))}
         </CardContent>
       </Card>
+      )}
 
+      {showGeneral && (
       <Card>
         <CardHeader>
           <CardTitle className="text-xl">{t("settings.tabs.forgeRouterModels")}</CardTitle>
@@ -197,7 +213,10 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+      )}
 
+      {showMaintenance && (
+      <>
       <Card>
         <CardHeader>
           <CardTitle className="text-xl">{t("settings.tabs.gitControl")}</CardTitle>
@@ -318,7 +337,11 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+      </>
+      )}
 
+      {showGeneral && (
+      <>
       <Card>
         <CardHeader>
           <CardTitle className="text-xl">{t("settings.tabs.aiChat")}</CardTitle>
@@ -408,11 +431,19 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+      </>
+      )}
 
-      <ServiceLinesCard />
-      <AgentAccessCard />
-      <AgentMcpAccessCard />
+      {showAccess && (
+        <>
+          <ServiceLinesCard />
+          <AgentAccessCard />
+          <AgentMcpAccessCard />
+        </>
+      )}
 
+      {(showGeneral || showMaintenance) && (
+        <>
       {updateConfig.isError && (
         <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
           {(updateConfig.error as Error)?.message ?? t("settings.messages.saveError")}
@@ -437,6 +468,8 @@ export default function SettingsPage() {
           {t("settings.messages.save")}
         </Button>
       </div>
+        </>
+      )}
     </div>
   );
 }

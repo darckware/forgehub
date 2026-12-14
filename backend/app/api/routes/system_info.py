@@ -33,6 +33,19 @@ def _latest_bundled_migration() -> str | None:
     return ", ".join(head_files) if head_files else None
 
 
+async def _get_current_db_migration() -> str | None:
+    async with AsyncSessionLocal() as session:
+        for schema in ("company", "public"):
+            try:
+                res = await session.execute(text(f"SELECT version_num FROM {schema}.alembic_version LIMIT 1"))
+                row = res.scalar_one_or_none()
+                if row:
+                    return str(row)
+            except Exception:
+                continue
+    return None
+
+
 @router.get("/version")
 async def system_version() -> dict[str, str | None]:
     git_sha = os.environ.get("FORGEHUB_GIT_SHA", "unknown")
@@ -40,6 +53,10 @@ async def system_version() -> dict[str, str | None]:
         postgres_version = await _get_postgres_version()
     except Exception:
         postgres_version = None
+    try:
+        current_db_migration = await _get_current_db_migration()
+    except Exception:
+        current_db_migration = None
     return {
         "app_version": os.environ.get("FORGEHUB_VERSION", "unknown"),
         "git_sha": git_sha,
@@ -51,5 +68,6 @@ async def system_version() -> dict[str, str | None]:
         "build_date": os.environ.get("FORGEHUB_BUILD_DATE", "unknown"),
         "postgres_version": postgres_version,
         "latest_migration_bundled": _latest_bundled_migration(),
+        "current_db_migration": current_db_migration,
         "github_repo_url": FORGEHUB_GITHUB_REPO,
     }
