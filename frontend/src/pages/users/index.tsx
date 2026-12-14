@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, Loader2, Pencil, Plus, ShieldCheck, ShieldOff, Trash2, UsersRound } from "lucide-react";
+import { ArrowLeft, Laptop, Loader2, Pencil, Plus, ShieldCheck, ShieldOff, Trash2, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,7 +8,6 @@ import { UserAvatar } from "@/components/ui/avatar-picker";
 import { useUsers, useDeleteUser, useProfiles } from "@/hooks/useAuth";
 import { useAuthStore, type AuthUser } from "@/store/authStore";
 import UserForm from "./UserForm";
-import UserAudit from "./UserAudit";
 import UserConnections from "./UserConnections";
 import { useTranslation } from "react-i18next";
 
@@ -90,8 +89,6 @@ export default function UsersPage() {
         </Card>
       ) : (
         <>
-          {currentUser?.is_admin && <UserAudit />}
-
           {isLoading && (
             <div className="flex justify-center py-12">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -138,7 +135,7 @@ export default function UsersPage() {
                         </td>
                         <td className="px-4 py-2.5 text-muted-foreground">{u.full_name ?? "—"}</td>
                         <td className="px-4 py-2.5 text-muted-foreground">{u.email ?? "—"}</td>
-                        <td className="px-4 py-2.5 text-muted-foreground text-sm">
+                        <td className="px-4 py-2.5 text-muted-foreground text-sm whitespace-nowrap">
                           {u.is_admin ? (
                             <span className="italic text-xs">{t("users.profile.superAdmin")}</span>
                           ) : u.profile_id ? (
@@ -188,12 +185,14 @@ export default function UsersPage() {
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
                             <Button
-                              size="sm"
+                              size="icon"
                               variant="ghost"
-                              className="h-7 px-2 text-xs"
+                              className="h-7 w-7"
                               onClick={() => setConnections(connections === u.id ? null : u.id)}
+                              title={t("users.connections.title")}
+                              aria-label={t("users.connections.title")}
                             >
-                              {t("users.connections.title")}
+                              <Laptop className="h-3.5 w-3.5" />
                             </Button>
                             {u.id !== currentUser?.id && (
                               <Button

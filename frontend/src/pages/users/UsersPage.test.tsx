@@ -51,7 +51,6 @@ vi.mock("@/store/authStore", () => ({
     selector({ user: mockUsers[0] }),
 }));
 
-vi.mock("./UserAudit", () => ({ default: () => <div data-testid="user-audit" /> }));
 vi.mock("./UserConnections", () => ({ default: () => <div data-testid="user-connections" /> }));
 
 describe("UsersPage ForgeRouter parity", () => {

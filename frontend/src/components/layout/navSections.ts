@@ -29,6 +29,7 @@ import {
   Mail,
   MailCheck,
   Plug,
+  ScrollText,
   Server,
   Settings2,
   Share2,
@@ -192,6 +193,7 @@ export const NAV_SECTIONS: NavSectionEntry[] = [
       { type: "link", to: "/settings/access", labelKey: "nav.settingsAccess", icon: KeyRound, adminOnly: true },
       { type: "link", to: "/settings/maintenance", labelKey: "nav.settingsMaintenance", icon: HardDrive, adminOnly: true },
       { type: "link", to: "/settings", labelKey: "nav.settings", icon: Settings2, adminOnly: true },
+      { type: "link", to: "/access-audit", labelKey: "nav.accessAudit", icon: ScrollText, adminOnly: true },
     ],
   },
 ];

@@ -100,6 +100,7 @@
     "settings": "Settings",
     "settingsAccess": "Agent & MCP Access",
     "settingsMaintenance": "Maintenance & Backups",
+    "accessAudit": "Access Audit",
     "cockpit": "Execution Cockpit",
     "missions": "Missions",
     "conception": "1. Conception & Context",
