@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import json
 import os
 import re
@@ -23,6 +24,7 @@ import signal
 import socket
 import sqlite3
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -66,10 +68,79 @@ def host_matches_allowlist(hostname: str, allowed_hosts: frozenset[str]) -> bool
 
 
 def host_matches_domain_list(hostname: str, domains: frozenset[str]) -> bool:
+    """O(labels) suffix check so 100k+ threat-feed domains stay instant."""
     host = (hostname or "").strip().lower().rstrip(".")
     if not host or not domains:
         return False
-    return host in domains or any(host.endswith(f".{d}") for d in domains)
+    if host in domains:
+        return True
+    parts = host.split(".")
+    for idx in range(1, len(parts) - 1):
+        if ".".join(parts[idx:]) in domains:
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class BlocklistSnapshot:
+    domains: frozenset[str] = frozenset()
+    ips: frozenset[ipaddress.IPv4Address | ipaddress.IPv6Address] = frozenset()
+    networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
+
+    @classmethod
+    def from_raw(cls, domains: list[str] | set[str] | tuple[str, ...], ip_cidrs: list[str] | set[str] | tuple[str, ...]) -> "BlocklistSnapshot":
+        norm_domains = frozenset(
+            d.strip().lower().lstrip("*.").rstrip(".")
+            for d in (domains or ())
+            if isinstance(d, str) and d.strip()
+        )
+        ips: set[ipaddress.IPv4Address | ipaddress.IPv6Address] = set()
+        nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+        for raw in (ip_cidrs or ()):
+            token = (raw or "").strip()
+            if not token:
+                continue
+            if "/" in token:
+                with contextlib.suppress(ValueError):
+                    nets.append(ipaddress.ip_network(token, strict=False))
+            else:
+                with contextlib.suppress(ValueError):
+                    ips.add(ipaddress.ip_address(token))
+        return cls(domains=norm_domains, ips=frozenset(ips), networks=tuple(nets))
+
+    def matches_ip(self, addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+        if addr in self.ips:
+            return True
+        return any(addr in net for net in self.networks)
+
+
+_GLOBAL_BLOCKLIST_SNAPSHOT = BlocklistSnapshot()
+
+
+def set_global_blocklist_snapshot(snapshot: BlocklistSnapshot) -> None:
+    global _GLOBAL_BLOCKLIST_SNAPSHOT
+    _GLOBAL_BLOCKLIST_SNAPSHOT = snapshot
+
+
+def get_global_blocklist_snapshot() -> BlocklistSnapshot:
+    return _GLOBAL_BLOCKLIST_SNAPSHOT
+
+
+def _load_blocklist_snapshot_file(snapshot_path: Path) -> BlocklistSnapshot:
+    try:
+        if not snapshot_path.is_file():
+            return BlocklistSnapshot()
+        data = json.loads(snapshot_path.read_text(encoding="utf-8"))
+        return BlocklistSnapshot.from_raw(data.get("domains") or [], data.get("ip_cidrs") or [])
+    except Exception:
+        return BlocklistSnapshot()
+
+
+def _save_blocklist_snapshot_file(snapshot_path: Path, domains: list[str], ip_cidrs: list[str]) -> None:
+    snapshot_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = snapshot_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"domains": domains, "ip_cidrs": ip_cidrs}), encoding="utf-8")
+    tmp.replace(snapshot_path)
 
 
 def check_controlled_url(
@@ -78,8 +149,9 @@ def check_controlled_url(
     resolve=socket.getaddrinfo,
     policy_mode: str = "allowlist",
     blocked_hosts: frozenset[str] = frozenset(),
+    snapshot: BlocklistSnapshot | None = None,
 ) -> str:
-    """Enforce HTTPS-only, allowlist/blocklist mode, Darckware-origin block, and public-IP SSRF checks."""
+    """Enforce HTTPS-only, allowlist/blocklist mode, threat feeds (domains + IPs/CIDRs), Darckware block, and SSRF checks."""
     if policy_mode not in ("allowlist", "blocklist"):
         raise HTTPException(422, "Invalid controlled browser policy_mode")
     if policy_mode == "allowlist" and not allowed_hosts:
@@ -87,21 +159,40 @@ def check_controlled_url(
     try:
         parts = urlsplit((url or "").strip())
         host = (parts.hostname or "").lower().rstrip(".")
-        _ = parts.port
+        port = parts.port or 443
     except ValueError:
         raise HTTPException(422, "Invalid URL") from None
     if parts.scheme.lower() != "https" or not host or parts.username or parts.password:
         raise HTTPException(422, "Controlled browser requires a public https:// URL without embedded credentials")
     if host == "darckware.net" or host.endswith(".darckware.net"):
         raise HTTPException(403, "Internal Darckware platform domains are blocked in the controlled browser")
+
+    active_snapshot = _GLOBAL_BLOCKLIST_SNAPSHOT if snapshot is None else snapshot
+
     if policy_mode == "allowlist":
         if not host_matches_allowlist(host, allowed_hosts):
             raise HTTPException(403, f"Domain '{host}' is not in the controlled browser allowlist")
     else:
-        if host_matches_domain_list(host, blocked_hosts):
+        if host_matches_domain_list(host, blocked_hosts) or host_matches_domain_list(host, active_snapshot.domains):
             raise HTTPException(403, f"Domain '{host}' is blocked by the controlled browser blocklist")
+
     # Pass empty allowed_hosts to check_navigation_url so SSRF public-IP check is ALWAYS enforced!
     check_navigation_url(url, allowed_hosts=frozenset(), resolve=resolve)
+
+    # In blocklist mode, also verify resolved DNS IPs against blocked IPs/CIDRs
+    if policy_mode == "blocklist" and (active_snapshot.ips or active_snapshot.networks):
+        try:
+            infos = resolve(host, port, type=socket.SOCK_STREAM)
+        except OSError:
+            infos = []
+        for info in infos:
+            raw_ip = info[4][0] if info and len(info) > 4 else ""
+            try:
+                addr = ipaddress.ip_address(raw_ip)
+            except ValueError:
+                continue
+            if active_snapshot.matches_ip(addr):
+                raise HTTPException(403, f"Resolved IP '{addr}' for '{host}' is blocked by the IP/CIDR blocklist")
     return host
 
 
@@ -567,7 +658,26 @@ def register_controlled_browser(app, check_token, launch, cdp, path: str | Path,
         capture_url: str | None = Field(default=None, max_length=2048)
         ttl_seconds: int = Field(default=1800, ge=60, le=3600)
 
+    class BlocklistSyncPayload(BaseModel):
+        domains: list[str] = Field(default_factory=list)
+        ip_cidrs: list[str] = Field(default_factory=list)
+
+    snapshot_path = Path(path).parent / "controlled-browser-blocklists.json"
+    set_global_blocklist_snapshot(_load_blocklist_snapshot_file(snapshot_path))
+
     broker = ControlledBrowserBroker(path, cdp)
+
+    @app.post("/v1/controlled-browser/blocklists/sync")
+    async def sync_blocklists(payload: BlocklistSyncPayload, x_bridge_token: str | None = Header(default=None)):
+        check_token(x_bridge_token)
+        snap = BlocklistSnapshot.from_raw(payload.domains, payload.ip_cidrs)
+        set_global_blocklist_snapshot(snap)
+        _save_blocklist_snapshot_file(snapshot_path, payload.domains, payload.ip_cidrs)
+        return {
+            "status": "synced",
+            "domains_count": len(snap.domains),
+            "ips_count": len(snap.ips) + len(snap.networks),
+        }
 
     @app.post("/v1/controlled-browser/command")
     async def controlled_command(payload: ControlledCommand, x_bridge_token: str | None = Header(default=None)):

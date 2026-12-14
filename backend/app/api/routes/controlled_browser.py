@@ -24,10 +24,17 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.controlled_browser_blocklists import (
+    parse_blocklist_entry,
+    parse_blocklist_text,
+    push_blocklist_snapshot_to_bridge,
+    seed_default_blocklists,
+    sync_blocklist_feed,
+)
 from app.core.deps import ActorPrincipal, get_actor_principal
 from app.db.base import get_db
 from app.db.models.agent import Agent
-from app.db.models.controlled_browser import ControlledBrowserPolicy
+from app.db.models.controlled_browser import ControlledBrowserBlocklist, ControlledBrowserPolicy
 from app.db.models.governance import AuditEvent
 
 router = APIRouter(prefix="/api/v1/controlled-browser", tags=["controlled-browser"])
@@ -74,6 +81,50 @@ def normalize_and_validate_domain(raw: str) -> str:
     return value
 
 
+def normalize_and_validate_blocklist_entry(raw: str) -> str:
+    """Validate a manual blocklist entry: accepts any valid domain, IP, or CIDR (including internal/Darckware)."""
+    dom, ip_val = parse_blocklist_entry(raw)
+    if dom:
+        return dom
+    if ip_val:
+        return ip_val
+    raise HTTPException(422, f"Invalid blocklist domain or IP/CIDR: '{raw}'")
+
+
+async def _list_available_agents(db: AsyncSession) -> list[dict[str, str]]:
+    agents = (
+        await db.execute(
+            select(Agent).where(Agent.is_active == True).order_by(Agent.name)  # noqa: E712
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": str(a.id),
+            "name": a.name,
+            "role": a.default_role or a.agent_type or "agent",
+            "status": a.status,
+        }
+        for a in agents
+    ]
+
+
+def _serialize_blocklist(row: ControlledBrowserBlocklist) -> dict[str, Any]:
+    return {
+        "id": str(row.id),
+        "slug": row.slug,
+        "name": row.name,
+        "category": row.category,
+        "source_type": row.source_type,
+        "source_url": row.source_url,
+        "enabled": row.enabled,
+        "domains_count": row.domains_count,
+        "ips_count": row.ips_count,
+        "last_synced_at": row.last_synced_at.isoformat() if row.last_synced_at else None,
+        "last_error": row.last_error,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
 async def get_or_create_policy(db: AsyncSession) -> ControlledBrowserPolicy:
     policy = await db.get(ControlledBrowserPolicy, 1)
     if policy is None:
@@ -99,6 +150,8 @@ class ControlledBrowserPolicyUpdate(BaseModel):
     blocked_domains: list[str] = Field(default_factory=list, max_length=200)
     allowed_agent_ids: list[str] = Field(default_factory=list, max_length=100)
     session_ttl_seconds: int = Field(default=1800, ge=60, le=3600)
+    blocklist_auto_update: bool | None = None
+    blocklist_update_interval_hours: int | None = Field(default=None, ge=1, le=168)
 
 
 @router.get("/policy")
@@ -107,11 +160,7 @@ async def get_controlled_browser_policy(
     db: AsyncSession = Depends(get_db),
 ):
     policy = await get_or_create_policy(db)
-    agents = (
-        await db.execute(
-            select(Agent).where(Agent.is_active == True).order_by(Agent.name)  # noqa: E712
-        )
-    ).scalars().all()
+    available_agents = await _list_available_agents(db)
     return {
         "enabled": policy.enabled,
         "policy_mode": policy.policy_mode or "allowlist",
@@ -119,17 +168,11 @@ async def get_controlled_browser_policy(
         "blocked_domains": list(policy.blocked_domains or []),
         "allowed_agent_ids": list(policy.allowed_agent_ids or []),
         "session_ttl_seconds": policy.session_ttl_seconds,
+        "blocklist_auto_update": bool(policy.blocklist_auto_update),
+        "blocklist_update_interval_hours": int(policy.blocklist_update_interval_hours or 12),
         "updated_by": policy.updated_by,
         "updated_at": policy.updated_at.isoformat() if policy.updated_at else None,
-        "available_agents": [
-            {
-                "id": str(a.id),
-                "name": a.name,
-                "role": a.default_role or a.agent_type or "agent",
-                "status": a.status,
-            }
-            for a in agents
-        ],
+        "available_agents": available_agents,
     }
 
 
@@ -140,7 +183,7 @@ async def update_controlled_browser_policy(
     db: AsyncSession = Depends(get_db),
 ):
     domains = sorted({normalize_and_validate_domain(d) for d in payload.allowed_domains if d.strip()})
-    blocked = sorted({normalize_and_validate_domain(d) for d in payload.blocked_domains if d.strip()})
+    blocked = sorted({normalize_and_validate_blocklist_entry(d) for d in payload.blocked_domains if d.strip()})
 
     valid_agent_ids: list[str] = []
     for raw_id in payload.allowed_agent_ids:
@@ -162,6 +205,10 @@ async def update_controlled_browser_policy(
     policy.blocked_domains = blocked
     policy.allowed_agent_ids = valid_agent_ids
     policy.session_ttl_seconds = payload.session_ttl_seconds
+    if payload.blocklist_auto_update is not None:
+        policy.blocklist_auto_update = payload.blocklist_auto_update
+    if payload.blocklist_update_interval_hours is not None:
+        policy.blocklist_update_interval_hours = payload.blocklist_update_interval_hours
     policy.updated_by = principal.display_name
     policy.updated_at = datetime.now(timezone.utc)
 
@@ -202,6 +249,8 @@ async def update_controlled_browser_policy(
     )
     await db.commit()
     await db.refresh(policy)
+    await push_blocklist_snapshot_to_bridge(db)
+    available_agents = await _list_available_agents(db)
 
     return {
         "enabled": policy.enabled,
@@ -210,9 +259,200 @@ async def update_controlled_browser_policy(
         "blocked_domains": list(policy.blocked_domains or []),
         "allowed_agent_ids": list(policy.allowed_agent_ids or []),
         "session_ttl_seconds": policy.session_ttl_seconds,
+        "blocklist_auto_update": bool(policy.blocklist_auto_update),
+        "blocklist_update_interval_hours": int(policy.blocklist_update_interval_hours or 12),
         "updated_by": policy.updated_by,
         "updated_at": policy.updated_at.isoformat() if policy.updated_at else None,
+        "available_agents": available_agents,
     }
+
+
+# ---------------------------------------------------------------------------
+# Blocklist Feeds & Custom .txt Lists
+# ---------------------------------------------------------------------------
+
+
+class BlocklistUploadRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1, max_length=5_000_000)
+
+
+class BlocklistPatchRequest(BaseModel):
+    enabled: bool | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+@router.get("/blocklists")
+async def list_controlled_browser_blocklists(
+    _principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = await seed_default_blocklists(db)
+    policy = await get_or_create_policy(db)
+    total_domains = sum(r.domains_count for r in rows if r.enabled)
+    total_ips = sum(r.ips_count for r in rows if r.enabled)
+    active_lists = sum(1 for r in rows if r.enabled)
+    return {
+        "blocklists": [_serialize_blocklist(r) for r in rows],
+        "auto_update": bool(policy.blocklist_auto_update),
+        "update_interval_hours": int(policy.blocklist_update_interval_hours or 12),
+        "active_lists_count": active_lists,
+        "total_domains_count": total_domains,
+        "total_ips_count": total_ips,
+    }
+
+
+@router.post("/blocklists/upload")
+async def upload_custom_blocklist(
+    payload: BlocklistUploadRequest,
+    principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    domains, ip_cidrs = parse_blocklist_text(payload.content)
+    if not domains and not ip_cidrs:
+        raise HTTPException(422, "Nenhum domínio ou IP/CIDR válido encontrado no arquivo .txt.")
+    clean_name = payload.name.strip()
+    base_slug = re.sub(r"[^a-z0-9]+", "-", clean_name.lower()).strip("-") or "custom-list"
+    slug = f"custom-{base_slug[:80]}-{uuid.uuid4().hex[:6]}"
+    category = "domains" if domains and not ip_cidrs else "ips" if ip_cidrs and not domains else "mixed"
+    row = ControlledBrowserBlocklist(
+        id=uuid.uuid4(),
+        slug=slug,
+        name=clean_name,
+        category=category,
+        source_type="custom_txt",
+        source_url=None,
+        enabled=True,
+        domains=domains,
+        ip_cidrs=ip_cidrs,
+        domains_count=len(domains),
+        ips_count=len(ip_cidrs),
+        last_synced_at=datetime.now(timezone.utc),
+        last_error=None,
+    )
+    db.add(row)
+    db.add(
+        AuditEvent(
+            entity_type="controlled_browser_policy",
+            entity_id=row.id,
+            event_type="blocklist_uploaded",
+            actor=f"user:{principal.display_name}"[:150],
+            payload={"name": clean_name, "domains_count": len(domains), "ips_count": len(ip_cidrs)},
+        )
+    )
+    await db.commit()
+    await db.refresh(row)
+    bridge_sync = await push_blocklist_snapshot_to_bridge(db)
+    return {"blocklist": _serialize_blocklist(row), "bridge_sync": bridge_sync}
+
+
+@router.patch("/blocklists/{blocklist_id}")
+async def update_controlled_browser_blocklist(
+    blocklist_id: uuid.UUID,
+    payload: BlocklistPatchRequest,
+    principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    row = await db.get(ControlledBrowserBlocklist, blocklist_id)
+    if row is None:
+        raise HTTPException(404, "Lista negra não encontrada.")
+    if payload.enabled is not None:
+        row.enabled = payload.enabled
+    if payload.name is not None:
+        row.name = payload.name.strip()
+    db.add(
+        AuditEvent(
+            entity_type="controlled_browser_policy",
+            entity_id=row.id,
+            event_type="blocklist_updated",
+            actor=f"user:{principal.display_name}"[:150],
+            payload={"slug": row.slug, "enabled": row.enabled, "name": row.name},
+        )
+    )
+    await db.commit()
+    await db.refresh(row)
+    bridge_sync = await push_blocklist_snapshot_to_bridge(db)
+    return {"blocklist": _serialize_blocklist(row), "bridge_sync": bridge_sync}
+
+
+@router.post("/blocklists/sync-all")
+async def sync_all_controlled_browser_blocklists(
+    principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = await seed_default_blocklists(db)
+    synced_rows: list[ControlledBrowserBlocklist] = []
+    for row in rows:
+        if row.source_type == "feed" and row.enabled:
+            synced_rows.append(await sync_blocklist_feed(db, row))
+        else:
+            synced_rows.append(row)
+    bridge_sync = await push_blocklist_snapshot_to_bridge(db)
+    db.add(
+        AuditEvent(
+            entity_type="controlled_browser_policy",
+            entity_id=uuid.uuid5(uuid.NAMESPACE_DNS, "forgehub.controlled_browser_policy"),
+            event_type="blocklists_synced_all",
+            actor=f"user:{principal.display_name}"[:150],
+            payload=bridge_sync,
+        )
+    )
+    await db.commit()
+    return {
+        "blocklists": [_serialize_blocklist(r) for r in synced_rows],
+        "bridge_sync": bridge_sync,
+    }
+
+
+@router.post("/blocklists/{blocklist_id}/sync")
+async def sync_single_controlled_browser_blocklist(
+    blocklist_id: uuid.UUID,
+    principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    row = await db.get(ControlledBrowserBlocklist, blocklist_id)
+    if row is None:
+        raise HTTPException(404, "Lista negra não encontrada.")
+    if row.source_type != "feed":
+        raise HTTPException(400, "Apenas feeds públicos suportam sincronização remota.")
+    row = await sync_blocklist_feed(db, row)
+    bridge_sync = await push_blocklist_snapshot_to_bridge(db)
+    db.add(
+        AuditEvent(
+            entity_type="controlled_browser_policy",
+            entity_id=row.id,
+            event_type="blocklist_synced",
+            actor=f"user:{principal.display_name}"[:150],
+            payload={"slug": row.slug, "domains_count": row.domains_count, "ips_count": row.ips_count, "error": row.last_error},
+        )
+    )
+    await db.commit()
+    return {"blocklist": _serialize_blocklist(row), "bridge_sync": bridge_sync}
+
+
+@router.delete("/blocklists/{blocklist_id}", status_code=204)
+async def delete_controlled_browser_blocklist(
+    blocklist_id: uuid.UUID,
+    principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    row = await db.get(ControlledBrowserBlocklist, blocklist_id)
+    if row is None:
+        raise HTTPException(404, "Lista negra não encontrada.")
+    if row.source_type == "feed":
+        raise HTTPException(400, "Feeds do catálogo não podem ser excluídos — desative o feed se não quiser usá-lo.")
+    db.add(
+        AuditEvent(
+            entity_type="controlled_browser_policy",
+            entity_id=row.id,
+            event_type="blocklist_deleted",
+            actor=f"user:{principal.display_name}"[:150],
+            payload={"slug": row.slug, "name": row.name},
+        )
+    )
+    await db.delete(row)
+    await db.commit()
+    await push_blocklist_snapshot_to_bridge(db)
 
 
 @router.get("/sessions")

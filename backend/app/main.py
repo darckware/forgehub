@@ -1128,6 +1128,23 @@ async def _machine_status_poll_loop() -> None:
         await asyncio.sleep(MACHINE_STATUS_POLL_SECONDS)
 
 
+async def _blocklist_auto_update_loop() -> None:
+    """Periodically refresh enabled public controlled-browser threat blocklists."""
+    from app.core.controlled_browser_blocklists import run_due_blocklist_updates
+    from app.db.base import AsyncSessionLocal
+
+    await asyncio.sleep(45)
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                updated = await run_due_blocklist_updates(db)
+                if updated:
+                    logger.info("Auto-updated %d controlled-browser blocklist feed(s)", updated)
+        except Exception:
+            logger.exception("Controlled-browser blocklist auto-update failed")
+        await asyncio.sleep(900)
+
+
 async def _start_background_tasks() -> None:
     """Start each independent maintenance loop exactly once."""
     global _background_tasks
@@ -1141,6 +1158,7 @@ async def _start_background_tasks() -> None:
 
     workers = (
         ("message-triage", message_triage_loop),
+        ("blocklist-auto-update", _blocklist_auto_update_loop),
         ("tool-version-poll", _tool_version_poll_loop),
         ("scheduled-dispatch-poll", _scheduled_dispatch_poll_loop),
         ("dispatch-timeout-poll", _dispatch_timeout_poll_loop),

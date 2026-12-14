@@ -142,3 +142,57 @@ def test_controlled_broker_flow_and_capture_to_vault(tmp_path):
     res_close = asyncio.run(broker.act(scope="muse:1", agent_name="Muse", action="close", allowed_hosts=allowed))
     assert res_close["closed"] is True
     assert broker.list_sessions() == []
+
+
+def test_blocklist_snapshot_blocks_domains_subdomains_and_resolved_ip_cidrs():
+    from controlled_browser import BlocklistSnapshot, check_controlled_url
+
+    snap = BlocklistSnapshot.from_raw(
+        domains=["malware.example.com"],
+        ip_cidrs=["198.51.100.77", "203.0.113.0/24"],
+    )
+
+    def _public_resolve(ip: str):
+        return lambda host, port, *a, **kw: [(2, 1, 6, "", (ip, 443))]
+
+    # Clean domain resolving to clean public IP is allowed in blocklist mode
+    assert check_controlled_url(
+        "https://docs.python.org/3/",
+        allowed_hosts=frozenset(),
+        resolve=_public_resolve("1.1.1.1"),
+        policy_mode="blocklist",
+        snapshot=snap,
+    ) == "docs.python.org"
+
+    # Subdomain of blocked domain is rejected
+    with pytest.raises(HTTPException) as exc1:
+        check_controlled_url(
+            "https://cdn.malware.example.com/payload",
+            allowed_hosts=frozenset(),
+            resolve=_public_resolve("1.1.1.1"),
+            policy_mode="blocklist",
+            snapshot=snap,
+        )
+    assert exc1.value.status_code == 403
+
+    # Clean domain resolving to blocked single IP is rejected
+    with pytest.raises(HTTPException) as exc2:
+        check_controlled_url(
+            "https://innocent-looking.org/",
+            allowed_hosts=frozenset(),
+            resolve=_public_resolve("198.51.100.77"),
+            policy_mode="blocklist",
+            snapshot=snap,
+        )
+    assert exc2.value.status_code == 403
+
+    # Clean domain resolving to IP inside blocked CIDR is rejected
+    with pytest.raises(HTTPException) as exc3:
+        check_controlled_url(
+            "https://another-domain.org/",
+            allowed_hosts=frozenset(),
+            resolve=_public_resolve("203.0.113.42"),
+            policy_mode="blocklist",
+            snapshot=snap,
+        )
+    assert exc3.value.status_code == 403

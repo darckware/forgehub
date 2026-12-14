@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   Globe,
   GlobeLock,
+  Maximize2,
+  Minimize2,
   Monitor,
   Play,
   Plus,
@@ -15,9 +17,11 @@ import {
   Settings,
   ShieldCheck,
   Trash2,
+  X,
   XCircle,
 } from "lucide-react";
 import { apiClient, ApiError } from "@/lib/api";
+import { BlocklistsPanel, type BlocklistItem } from "./BlocklistsPanel";
 
 interface AvailableAgent {
   id: string;
@@ -33,9 +37,20 @@ interface PolicyResponse {
   blocked_domains: string[];
   allowed_agent_ids: string[];
   session_ttl_seconds: number;
+  blocklist_auto_update?: boolean;
+  blocklist_update_interval_hours?: number;
   updated_by: string | null;
   updated_at: string | null;
-  available_agents: AvailableAgent[];
+  available_agents?: AvailableAgent[];
+}
+
+interface BlocklistsResponse {
+  blocklists: BlocklistItem[];
+  auto_update: boolean;
+  update_interval_hours: number;
+  active_lists_count: number;
+  total_domains_count: number;
+  total_ips_count: number;
 }
 
 interface BrowserSession {
@@ -87,9 +102,14 @@ export default function ControlledBrowserPage() {
   const [blockedDomains, setBlockedDomains] = useState<string[]>([]);
   const [allowedAgentIds, setAllowedAgentIds] = useState<string[]>([]);
   const [ttlSeconds, setTtlSeconds] = useState(1800);
+  const [blocklistAutoUpdate, setBlocklistAutoUpdate] = useState(true);
+  const [blocklistUpdateIntervalHours, setBlocklistUpdateIntervalHours] = useState(12);
   const [updatedBy, setUpdatedBy] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [availableAgents, setAvailableAgents] = useState<AvailableAgent[]>([]);
+  const [blocklists, setBlocklists] = useState<BlocklistItem[]>([]);
+  const [syncingBlocklistId, setSyncingBlocklistId] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const [newDomain, setNewDomain] = useState("");
   const [sessions, setSessions] = useState<BrowserSession[]>([]);
@@ -106,10 +126,11 @@ export default function ControlledBrowserPage() {
   const loadAll = useCallback(async () => {
     setError(null);
     try {
-      const [policy, sess, audit] = await Promise.all([
+      const [policy, sess, audit, bl] = await Promise.all([
         apiClient.get<PolicyResponse>("/api/v1/controlled-browser/policy"),
         apiClient.get<{ sessions: BrowserSession[]; bridge_available: boolean }>("/api/v1/controlled-browser/sessions"),
         apiClient.get<{ events: AuditEntry[] }>("/api/v1/controlled-browser/audit?limit=30"),
+        apiClient.get<BlocklistsResponse>("/api/v1/controlled-browser/blocklists"),
       ]);
       setEnabled(policy.enabled);
       setPolicyMode(policy.policy_mode || "allowlist");
@@ -117,9 +138,12 @@ export default function ControlledBrowserPage() {
       setBlockedDomains(policy.blocked_domains || []);
       setAllowedAgentIds(policy.allowed_agent_ids);
       setTtlSeconds(policy.session_ttl_seconds);
+      setBlocklistAutoUpdate(policy.blocklist_auto_update ?? bl.auto_update ?? true);
+      setBlocklistUpdateIntervalHours(policy.blocklist_update_interval_hours ?? bl.update_interval_hours ?? 12);
       setUpdatedBy(policy.updated_by);
       setUpdatedAt(policy.updated_at);
-      setAvailableAgents(policy.available_agents);
+      setAvailableAgents(policy.available_agents ?? []);
+      setBlocklists(bl.blocklists ?? []);
       setSessions(sess.sessions);
       setBridgeAvailable(sess.bridge_available);
       setAuditEvents(audit.events);
@@ -138,6 +162,21 @@ export default function ControlledBrowserPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setIsFullscreen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isFullscreen]);
+
+  useEffect(() => {
+    if (activeTab === "settings" && !loading && availableAgents.length === 0) {
+      void loadAll();
+    }
+  }, [activeTab, loading, availableAgents.length, loadAll]);
 
   const fetchScreenshot = useCallback(async (scope: string) => {
     if (!scope) {
@@ -176,18 +215,33 @@ export default function ControlledBrowserPage() {
     blocked_domains: string[];
     allowed_agent_ids: string[];
     session_ttl_seconds: number;
+    blocklist_auto_update?: boolean;
+    blocklist_update_interval_hours?: number;
   }) {
     setSaving(true);
     setError(null);
     setSavedMsg(null);
     try {
-      const updated = await apiClient.put<PolicyResponse>("/api/v1/controlled-browser/policy", next);
+      const updated = await apiClient.put<PolicyResponse>("/api/v1/controlled-browser/policy", {
+        blocklist_auto_update: blocklistAutoUpdate,
+        blocklist_update_interval_hours: blocklistUpdateIntervalHours,
+        ...next,
+      });
       setEnabled(updated.enabled);
       setPolicyMode(updated.policy_mode || "allowlist");
       setAllowedDomains(updated.allowed_domains);
       setBlockedDomains(updated.blocked_domains || []);
       setAllowedAgentIds(updated.allowed_agent_ids);
       setTtlSeconds(updated.session_ttl_seconds);
+      if (typeof updated.blocklist_auto_update === "boolean") {
+        setBlocklistAutoUpdate(updated.blocklist_auto_update);
+      }
+      if (typeof updated.blocklist_update_interval_hours === "number") {
+        setBlocklistUpdateIntervalHours(updated.blocklist_update_interval_hours);
+      }
+      if (Array.isArray(updated.available_agents)) {
+        setAvailableAgents(updated.available_agents);
+      }
       setUpdatedBy(updated.updated_by);
       setUpdatedAt(updated.updated_at);
       setSavedMsg("Política salva com sucesso.");
@@ -203,12 +257,13 @@ export default function ControlledBrowserPage() {
 
   function handleAddDomain(e: React.FormEvent) {
     e.preventDefault();
-    const cleaned = newDomain
-      .trim()
-      .toLowerCase()
-      .replace(/^https?:\/\//, "")
-      .split("/")[0]
-      .replace(/\.$/, "");
+    const raw = newDomain.trim().toLowerCase();
+    if (!raw) return;
+    const isCidr = /^\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}$/.test(raw) || raw.includes(":");
+    const cleaned =
+      policyMode === "blocklist" && isCidr
+        ? raw
+        : raw.replace(/^https?:\/\//, "").split("/")[0].replace(/\.$/, "");
     if (!cleaned) return;
     if (policyMode === "allowlist") {
       if (allowedDomains.includes(cleaned)) {
@@ -299,6 +354,92 @@ export default function ControlledBrowserPage() {
     });
   }
 
+  function handleToggleAutoUpdate(nextAuto: boolean, nextInterval: number) {
+    persistPolicy({
+      enabled,
+      policy_mode: policyMode,
+      allowed_domains: allowedDomains,
+      blocked_domains: blockedDomains,
+      allowed_agent_ids: allowedAgentIds,
+      session_ttl_seconds: ttlSeconds,
+      blocklist_auto_update: nextAuto,
+      blocklist_update_interval_hours: nextInterval,
+    });
+  }
+
+  async function handleSyncAllBlocklists() {
+    setSyncingBlocklistId("all");
+    setError(null);
+    try {
+      const res = await apiClient.post<{ blocklists: BlocklistItem[] }>("/api/v1/controlled-browser/blocklists/sync-all", {});
+      setBlocklists(res.blocklists ?? []);
+      setSavedMsg("Listas negras sincronizadas com sucesso.");
+      setTimeout(() => setSavedMsg(null), 2500);
+    } catch (err) {
+      setError(extractErrorDetail(err, "Erro ao sincronizar listas negras."));
+    } finally {
+      setSyncingBlocklistId(null);
+    }
+  }
+
+  async function handleSyncSingleBlocklist(id: string) {
+    setSyncingBlocklistId(id);
+    setError(null);
+    try {
+      const res = await apiClient.post<{ blocklist: BlocklistItem }>(`/api/v1/controlled-browser/blocklists/${id}/sync`, {});
+      setBlocklists((prev) => prev.map((b) => (b.id === id ? res.blocklist : b)));
+      setSavedMsg(`Lista "${res.blocklist.name}" sincronizada.`);
+      setTimeout(() => setSavedMsg(null), 2500);
+    } catch (err) {
+      setError(extractErrorDetail(err, "Erro ao sincronizar lista negra."));
+    } finally {
+      setSyncingBlocklistId(null);
+    }
+  }
+
+  async function handleToggleBlocklist(id: string, nextEnabled: boolean) {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await apiClient.patch<{ blocklist: BlocklistItem }>(`/api/v1/controlled-browser/blocklists/${id}`, {
+        enabled: nextEnabled,
+      });
+      setBlocklists((prev) => prev.map((b) => (b.id === id ? res.blocklist : b)));
+    } catch (err) {
+      setError(extractErrorDetail(err, "Erro ao atualizar lista negra."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleUploadTxtBlocklist(name: string, content: string) {
+    setError(null);
+    try {
+      const res = await apiClient.post<{ blocklist: BlocklistItem }>("/api/v1/controlled-browser/blocklists/upload", {
+        name,
+        content,
+      });
+      setBlocklists((prev) => [...prev, res.blocklist]);
+      setSavedMsg(`Lista "${res.blocklist.name}" importada (${res.blocklist.domains_count} domínios, ${res.blocklist.ips_count} IPs/CIDRs).`);
+      setTimeout(() => setSavedMsg(null), 3000);
+    } catch (err) {
+      setError(extractErrorDetail(err, "Erro ao importar arquivo .txt."));
+    }
+  }
+
+  async function handleDeleteBlocklist(id: string) {
+    setSaving(true);
+    setError(null);
+    try {
+      await apiClient.delete(`/api/v1/controlled-browser/blocklists/${id}`);
+      setBlocklists((prev) => prev.filter((b) => b.id !== id));
+    } catch (err) {
+      setError(extractErrorDetail(err, "Erro ao remover lista negra."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleOpenPreviewSession() {
     setViewerBusy(true);
     setError(null);
@@ -357,40 +498,61 @@ export default function ControlledBrowserPage() {
     );
   }
 
+  const powerLabel = enabled ? "Ativado (clique para bloquear)" : "Desativado (Kill-switch OFF — clique para ativar)";
+  const fullscreenLabel = isFullscreen ? "Sair da tela cheia (Esc)" : "Tela cheia";
+
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
+    <div
+      data-testid="controlled-browser-root"
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-50 flex h-dvh w-screen flex-col space-y-4 overflow-y-auto bg-background p-4 sm:p-6"
+          : "mx-auto max-w-6xl space-y-5 p-4 sm:p-6"
+      }
+    >
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="flex items-center gap-2.5 text-xl font-semibold sm:text-2xl">
-            <GlobeLock className="h-6 w-6 text-sky-400" />
+            <GlobeLock className="h-6 w-6 shrink-0 text-sky-400" />
             Navegador Controlado
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Navegador anônimo e isolado na VPS para agentes autorizados (separado do navegador do Workspace).
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={loadAll}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium hover:bg-accent"
+            title="Atualizar"
+            aria-label="Atualizar"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-accent"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Atualizar
+            <RefreshCw className="h-4 w-4" />
           </button>
           <button
             type="button"
             disabled={saving}
             onClick={handleToggleEnabled}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+            title={powerLabel}
+            aria-label={powerLabel}
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-lg transition-colors disabled:opacity-50 ${
               enabled
                 ? "bg-emerald-600 text-white hover:bg-emerald-500"
                 : "bg-rose-600/90 text-white hover:bg-rose-500"
             }`}
           >
             <Power className="h-4 w-4" />
-            {enabled ? "Ativado (clique para bloquear)" : "Desativado (Kill-switch OFF)"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((v) => !v)}
+            title={fullscreenLabel}
+            aria-label={fullscreenLabel}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-accent"
+          >
+            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
         </div>
       </div>
@@ -429,9 +591,20 @@ export default function ControlledBrowserPage() {
       </div>
 
       {error && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-200">
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
-          <span>{error}</span>
+        <div role="alert" className="flex items-start justify-between gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-200">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+            <span className="break-words">{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            title="Fechar alerta"
+            aria-label="Fechar alerta"
+            className="rounded-md p-0.5 text-rose-300 hover:bg-rose-500/20 hover:text-rose-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
@@ -444,7 +617,7 @@ export default function ControlledBrowserPage() {
 
       {/* TAB 1: LIVE BROWSER VIEWER */}
       {activeTab === "browser" && (
-        <section className="rounded-xl border border-border bg-card overflow-hidden">
+        <section className={`rounded-xl border border-border bg-card overflow-hidden ${isFullscreen ? "flex flex-1 flex-col min-h-0" : ""}`}>
           {/* Toolbar */}
           <div className="flex flex-col gap-3 border-b border-border bg-background/60 p-3.5 lg:flex-row lg:items-center">
             <div className="flex flex-wrap items-center gap-2">
@@ -524,7 +697,7 @@ export default function ControlledBrowserPage() {
           </div>
 
           {/* Live Viewport */}
-          <div className="bg-slate-950 min-h-[480px] flex flex-col items-center justify-center p-4">
+          <div className={`bg-slate-950 flex flex-col items-center justify-center p-4 ${isFullscreen ? "flex-1 min-h-0 overflow-auto" : "min-h-[480px]"}`}>
             {!selectedScope ? (
               <div className="max-w-md text-center space-y-3 py-16">
                 <Monitor className="h-10 w-10 text-slate-600 mx-auto" />
@@ -762,6 +935,21 @@ export default function ControlledBrowserPage() {
               )}
             </section>
           </div>
+
+          {/* Blocklist Feeds & Custom .txt Lists */}
+          <BlocklistsPanel
+            blocklists={blocklists}
+            autoUpdate={blocklistAutoUpdate}
+            updateIntervalHours={blocklistUpdateIntervalHours}
+            busy={saving}
+            syncingId={syncingBlocklistId}
+            onToggleAutoUpdate={handleToggleAutoUpdate}
+            onSyncAll={handleSyncAllBlocklists}
+            onSyncOne={handleSyncSingleBlocklist}
+            onToggleBlocklist={handleToggleBlocklist}
+            onUploadTxt={handleUploadTxtBlocklist}
+            onDeleteBlocklist={handleDeleteBlocklist}
+          />
 
           {/* Active Sessions */}
           <section className="rounded-xl border border-border bg-card p-5 space-y-3">
