@@ -154,7 +154,7 @@ async def login_for_access_token(
         user = User(
             username=form_data.username,
             hashed_password=pw_hash,
-            full_name="Admin (bootstrap)", is_active=True, is_admin=True,
+            full_name="Admin (bootstrap)", is_active=True, is_admin=True, user_type="admin",
             ui_language=settings.DEFAULT_UI_LANGUAGE,
         )
         db.add(user)

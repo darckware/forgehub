@@ -15,7 +15,7 @@
       "user": "User",
       "name": "Name",
       "email": "Email",
-      "role": "Role",
+      "role": "Type",
       "profile": "Profile",
       "status": "Status",
       "created": "Created",
@@ -23,7 +23,8 @@
     },
     "badge": {
       "admin": "Admin",
-      "user": "User"
+      "user": "User",
+      "agent": "Agent"
     },
     "profile": {
       "superAdmin": "— (super admin)",
@@ -87,7 +88,8 @@
         "phone": "Phone",
         "job_title": "Job title",
         "department": "Department"
-      }
+      },
+      "userTypeLabel": "User type"
     },
     "audit": {
       "title": "User access audit",
@@ -140,7 +142,8 @@
       "searchPlaceholder": "Search by login, name, or email…",
       "allStatuses": "All statuses",
       "allProfiles": "All profiles",
-      "empty": "No users match the selected filters."
+      "empty": "No users match the selected filters.",
+      "allTypes": "All types"
     },
     "reset2fa": {
       "title": "Reset 2FA for \"{{username}}\"?",
@@ -148,6 +151,11 @@
       "confirm": "Reset 2FA",
       "reasonLabel": "Justification (recorded in audit log)",
       "reasonPlaceholder": "e.g., User lost device and requested recovery via ticket #123"
+    },
+    "type": {
+      "userOption": "User (profile-based access)",
+      "agentOption": "Agent (technical account by profile)",
+      "adminOption": "Admin (full access, bypasses profiles)"
     }
   }
 }

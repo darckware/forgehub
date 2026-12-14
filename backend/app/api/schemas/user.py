@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.db.models.user import UI_LANGUAGES
+from app.db.models.user import UI_LANGUAGES, USER_TYPES
 
 
 class UserCreate(BaseModel):
@@ -18,8 +18,16 @@ class UserCreate(BaseModel):
     avatar_data_url: str | None = None
     is_active: bool = True
     is_admin: bool = False
+    user_type: str | None = None
     must_change_password: bool = True
     profile_id: uuid.UUID | None = None
+
+    @field_validator("user_type")
+    @classmethod
+    def _check_create_user_type(cls, v: str | None) -> str | None:
+        if v is not None and v not in USER_TYPES:
+            raise ValueError(f"user_type must be one of {USER_TYPES}")
+        return v
 
 
 class UserUpdate(BaseModel):
@@ -32,9 +40,17 @@ class UserUpdate(BaseModel):
     full_name: str | None = None
     is_active: bool | None = None
     is_admin: bool | None = None
+    user_type: str | None = None
     must_change_password: bool | None = None
     password: str | None = None
     profile_id: uuid.UUID | None = None
+
+    @field_validator("user_type")
+    @classmethod
+    def _check_update_user_type(cls, v: str | None) -> str | None:
+        if v is not None and v not in USER_TYPES:
+            raise ValueError(f"user_type must be one of {USER_TYPES}")
+        return v
 
 
 class UserOut(BaseModel):
@@ -50,6 +66,7 @@ class UserOut(BaseModel):
     totp_recovery_codes_remaining: int = 0
     is_active: bool
     is_admin: bool
+    user_type: str = "user"
     must_change_password: bool = False
     is_locked: bool = False
     locked_until: datetime | None = None

@@ -11,6 +11,7 @@ from sqlalchemy.sql import func
 from app.db.base import Base, TimestampMixin
 
 UI_LANGUAGES = ("en", "pt-BR", "es")
+USER_TYPES = ("admin", "user", "agent")
 
 
 class User(Base, TimestampMixin):
@@ -37,6 +38,9 @@ class User(Base, TimestampMixin):
     totp_recovery_codes: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    user_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="user", server_default="user"
+    )
     must_change_password: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
@@ -62,6 +66,7 @@ class User(Base, TimestampMixin):
 
     __table_args__ = (
         CheckConstraint("ui_language IN ('en', 'pt-BR', 'es')", name="ck_users_ui_language"),
+        CheckConstraint("user_type IN ('admin', 'user', 'agent')", name="ck_users_user_type"),
     )
 
     @property

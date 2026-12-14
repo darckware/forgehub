@@ -64,6 +64,29 @@ async def list_users(
     return [UserOut.model_validate(u) for u in result.scalars().all()]
 
 
+def _resolve_user_type_and_admin(
+    requested_type: str | None,
+    requested_admin: bool | None,
+    *,
+    current_type: str = "user",
+    current_admin: bool = False,
+) -> tuple[str, bool]:
+    """Keep user_type ('admin' | 'user' | 'agent') and is_admin strictly synchronized.
+
+    Security invariant (IDENTITY_ACCESS_AND_SECURITY_STANDARD.md):
+    an 'agent' account can NEVER hold admin privileges.
+    """
+    if requested_type == "agent" and requested_admin is True:
+        raise HTTPException(status_code=400, detail="Agent accounts cannot hold administrator privileges")
+    if requested_type is not None:
+        return requested_type, (requested_type == "admin")
+    if requested_admin is not None:
+        if requested_admin:
+            return "admin", True
+        return ("user" if current_type == "admin" else current_type), False
+    return current_type, current_admin
+
+
 @router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 async def create_user(
     body: UserCreate,
@@ -76,14 +99,18 @@ async def create_user(
     if existing.scalar_one_or_none() is not None:
         raise HTTPException(status_code=400, detail="Username already taken")
     cleaned_email = await _ensure_unique_email(db, body.email)
+    resolved_type, resolved_admin = _resolve_user_type_and_admin(body.user_type, body.is_admin)
     pw_hash = hash_password(body.password)
     user = User(
         username=body.username,
         hashed_password=pw_hash,
         email=cleaned_email,
         full_name=body.full_name, phone=body.phone, job_title=body.job_title, department=body.department,
-        avatar_data_url=body.avatar_data_url, is_active=body.is_active, profile_id=body.profile_id,
-        is_admin=body.is_admin,
+        avatar_data_url=body.avatar_data_url,
+        is_active=body.is_active,
+        profile_id=None if resolved_admin else body.profile_id,
+        is_admin=resolved_admin,
+        user_type=resolved_type,
         must_change_password=body.must_change_password,
         ui_language=settings.DEFAULT_UI_LANGUAGE,
     )
@@ -91,7 +118,7 @@ async def create_user(
     await db.flush()
     await record_password_history(db, user.id, pw_hash)
     from app.core.user_audit import record_user_event
-    record_user_event(db, "user_created", _admin.username, user.id, request, username=user.username)
+    record_user_event(db, "user_created", _admin.username, user.id, request, username=user.username, user_type=resolved_type)
     await db.commit()
     await db.refresh(user)
     return UserOut.model_validate(user)
@@ -202,6 +229,19 @@ async def update_user(
             raise HTTPException(status_code=400, detail="Username already taken")
     if "email" in data:
         data["email"] = await _ensure_unique_email(db, data["email"], exclude_user_id=user.id)
+    if "user_type" in data or "is_admin" in data:
+        next_type, next_admin = _resolve_user_type_and_admin(
+            data.get("user_type"),
+            data.get("is_admin"),
+            current_type=user.user_type,
+            current_admin=user.is_admin,
+        )
+        if user.id == _admin.id and next_type != user.user_type:
+            raise HTTPException(status_code=400, detail="Cannot change your own user type")
+        data["user_type"] = next_type
+        data["is_admin"] = next_admin
+        if next_admin:
+            data["profile_id"] = None
     if user.is_admin and user.is_active:
         next_is_admin = data.get("is_admin", user.is_admin)
         next_is_active = data.get("is_active", user.is_active)
@@ -230,7 +270,7 @@ async def update_user(
             if not has_explicit_mcp:
                 user.must_change_password = True
     for k, v in data.items():
-        if k in {"username", "is_admin", "is_active", "must_change_password"} and v is None:
+        if k in {"username", "is_admin", "user_type", "is_active", "must_change_password"} and v is None:
             continue
         setattr(user, k, v)
     if user.is_active != prev_active:

@@ -15,7 +15,7 @@
       "user": "Usuário",
       "name": "Nome",
       "email": "Email",
-      "role": "Função",
+      "role": "Tipo",
       "profile": "Perfil",
       "status": "Status",
       "created": "Criado em",
@@ -23,7 +23,8 @@
     },
     "badge": {
       "admin": "Admin",
-      "user": "Usuário"
+      "user": "Usuário",
+      "agent": "Agente"
     },
     "profile": {
       "superAdmin": "— (super admin)",
@@ -87,7 +88,8 @@
         "phone": "Telefone",
         "job_title": "Cargo",
         "department": "Departamento"
-      }
+      },
+      "userTypeLabel": "Tipo de usuário"
     },
     "audit": {
       "title": "Auditoria de acesso",
@@ -140,7 +142,8 @@
       "searchPlaceholder": "Buscar por login, nome ou e-mail…",
       "allStatuses": "Todos os status",
       "allProfiles": "Todos os perfis",
-      "empty": "Nenhum usuário corresponde aos filtros selecionados."
+      "empty": "Nenhum usuário corresponde aos filtros selecionados.",
+      "allTypes": "Todos os tipos"
     },
     "reset2fa": {
       "title": "Resetar 2FA de \"{{username}}\"?",
@@ -148,6 +151,11 @@
       "confirm": "Resetar 2FA",
       "reasonLabel": "Justificativa (registrada na auditoria)",
       "reasonPlaceholder": "Ex.: Usuário perdeu o celular e solicitou recuperação via chamado #123"
+    },
+    "type": {
+      "userOption": "Usuário (acesso por perfil)",
+      "agentOption": "Agente (conta técnica por perfil)",
+      "adminOption": "Admin (acesso total, ignora perfis)"
     }
   }
 }

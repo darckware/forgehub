@@ -20,8 +20,8 @@ const schema = z.object({
   password: z.string(),
   email: z.union([z.literal(""), z.string().email()]),
   full_name: z.string(),
+  user_type: z.enum(["admin", "user", "agent"]),
   profile_id: z.string(),
-  is_admin: z.boolean(),
   is_active: z.boolean(),
   must_change_password: z.boolean(),
 });
@@ -41,6 +41,9 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
   const copyTimerRef = useRef<number | null>(null);
   const passwordInputId = useId();
 
+  const initialType: "admin" | "user" | "agent" =
+    user?.user_type ?? (user?.is_admin ? "admin" : "user");
+
   const { register, handleSubmit, watch, setValue, formState: { errors, dirtyFields } } = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -48,8 +51,8 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
       password: "",
       email: user?.email ?? "",
       full_name: user?.full_name ?? "",
+      user_type: initialType,
       profile_id: user?.profile_id ?? "",
-      is_admin: user?.is_admin ?? false,
       is_active: user?.is_active ?? true,
       must_change_password: user ? Boolean(user.must_change_password) : true,
     },
@@ -63,7 +66,8 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
 
   const usernameVal = watch("username");
   const passwordVal = watch("password");
-  const isAdminVal = watch("is_admin");
+  const userTypeVal = watch("user_type");
+  const isAdminVal = userTypeVal === "admin";
   const pending = create.isPending || update.isPending;
 
   function clearCopyTimer() {
@@ -112,23 +116,28 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
       return;
     }
     setWeakPassword(false);
-    const { password, profile_id, ...rest } = values;
+    const { password, profile_id, user_type, ...rest } = values;
+    const is_admin = user_type === "admin";
     try {
       if (user) {
         await update.mutateAsync({
           id: user.id,
           body: {
             ...rest,
+            user_type,
+            is_admin,
             password: password || undefined,
-            profile_id: values.is_admin ? null : profile_id || null,
+            profile_id: is_admin ? null : profile_id || null,
             avatar_data_url: avatar,
           },
         });
       } else {
         await create.mutateAsync({
           ...rest,
+          user_type,
+          is_admin,
           password,
-          profile_id: values.is_admin ? undefined : profile_id || undefined,
+          profile_id: is_admin ? undefined : profile_id || undefined,
           avatar_data_url: avatar,
         });
       }
@@ -228,6 +237,19 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
           {copyError && <span className="text-xs text-destructive">{copyError}</span>}
         </div>
 
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="user-type">{t("users.form.userTypeLabel")} *</Label>
+          <select
+            id="user-type"
+            {...register("user_type")}
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          >
+            <option value="user">{t("users.type.userOption")}</option>
+            <option value="agent">{t("users.type.agentOption")}</option>
+            <option value="admin">{t("users.type.adminOption")}</option>
+          </select>
+        </div>
+
         {!isAdminVal && (
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="user-profile">{t("users.form.profileLabel")}</Label>
@@ -261,13 +283,6 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
           <label className="flex items-center gap-2 text-sm cursor-pointer">
             <input type="checkbox" {...register("must_change_password")} className="h-4 w-4" />
             {t("users.form.mustChangePasswordLabel")}
-          </label>
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox" {...register("is_admin")} className="h-4 w-4" />
-            <span>
-              {t("users.form.superAdminLabel")}{" "}
-              <span className="text-xs text-muted-foreground">({t("users.form.superAdminDesc")})</span>
-            </span>
           </label>
           {user && (
             <label className="flex items-center gap-2 text-sm cursor-pointer">

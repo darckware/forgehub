@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, KeyRound, Laptop, Loader2, LockOpen, Pencil, Plus, Search, ShieldCheck, ShieldOff, Trash2, UsersRound } from "lucide-react";
+import { ArrowLeft, Bot, KeyRound, Laptop, Loader2, LockOpen, Pencil, Plus, Search, ShieldCheck, Trash2, User as UserIcon, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -36,28 +36,31 @@ export default function UsersPage() {
   const [deleting, setDeleting] = useState<{ id: string; username: string } | null>(null);
   const [resetting2FA, setResetting2FA] = useState<{ id: string; username: string } | null>(null);
   const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"all" | "admin" | "user" | "agent">("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive" | "locked" | "must_change_password">("all");
   const [profileFilter, setProfileFilter] = useState<string>("all");
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (users ?? []).filter((u) => {
+      const effectiveType = u.user_type ?? (u.is_admin ? "admin" : "user");
       if (q) {
         const hay = `${u.username} ${u.full_name ?? ""} ${u.email ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
+      if (typeFilter !== "all" && effectiveType !== typeFilter) return false;
       if (statusFilter === "active" && (!u.is_active || u.is_locked)) return false;
       if (statusFilter === "inactive" && u.is_active) return false;
       if (statusFilter === "locked" && !u.is_locked) return false;
       if (statusFilter === "must_change_password" && !u.must_change_password) return false;
-      if (profileFilter === "__admin__" && !u.is_admin) return false;
-      if (profileFilter === "__none__" && (u.is_admin || u.profile_id)) return false;
+      if (profileFilter === "__admin__" && effectiveType !== "admin") return false;
+      if (profileFilter === "__none__" && (effectiveType === "admin" || u.profile_id)) return false;
       if (profileFilter !== "all" && profileFilter !== "__admin__" && profileFilter !== "__none__" && u.profile_id !== profileFilter) {
         return false;
       }
       return true;
     });
-  }, [users, search, statusFilter, profileFilter]);
+  }, [users, search, typeFilter, statusFilter, profileFilter]);
 
   return (
     <div className="md:p-6 max-w-6xl mx-auto space-y-4">
@@ -164,6 +167,17 @@ export default function UsersPage() {
                     />
                   </div>
                   <select
+                    value={typeFilter}
+                    onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}
+                    aria-label={t("users.column.role")}
+                    className="h-8 rounded-md border border-input bg-background px-2.5 text-xs"
+                  >
+                    <option value="all">{t("users.filter.allTypes")}</option>
+                    <option value="admin">{t("users.badge.admin")}</option>
+                    <option value="user">{t("users.badge.user")}</option>
+                    <option value="agent">{t("users.badge.agent")}</option>
+                  </select>
+                  <select
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
                     aria-label={t("users.column.status")}
@@ -244,13 +258,17 @@ export default function UsersPage() {
                           )}
                         </td>
                         <td className="px-4 py-2.5">
-                          {u.is_admin ? (
-                            <Badge variant="outline" className="gap-1 text-amber-600 border-amber-500/30 whitespace-nowrap">
+                          {(u.user_type ?? (u.is_admin ? "admin" : "user")) === "admin" ? (
+                            <Badge variant="outline" className="gap-1 text-amber-500 border-amber-500/30 whitespace-nowrap">
                               <ShieldCheck className="h-3 w-3" /> {t("users.badge.admin")}
+                            </Badge>
+                          ) : (u.user_type ?? "user") === "agent" ? (
+                            <Badge variant="outline" className="gap-1 text-sky-400 border-sky-500/30 whitespace-nowrap">
+                              <Bot className="h-3 w-3" /> {t("users.badge.agent")}
                             </Badge>
                           ) : (
                             <Badge variant="outline" className="gap-1 text-muted-foreground whitespace-nowrap">
-                              <ShieldOff className="h-3 w-3" /> {t("users.badge.user")}
+                              <UserIcon className="h-3 w-3" /> {t("users.badge.user")}
                             </Badge>
                           )}
                         </td>

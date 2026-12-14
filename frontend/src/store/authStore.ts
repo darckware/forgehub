@@ -40,6 +40,8 @@ const authStorage: StateStorage = {
   },
 };
 
+export type UserType = "admin" | "user" | "agent";
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -53,6 +55,7 @@ export interface AuthUser {
   totp_recovery_codes_remaining?: number;
   is_active: boolean;
   is_admin: boolean;
+  user_type?: UserType;
   must_change_password?: boolean;
   is_locked?: boolean;
   locked_until?: string | null;
