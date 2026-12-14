@@ -42,6 +42,7 @@ from app.api.routes import (
     ai_draft,
     artifact,
     audit,
+    audit_maintenance,
     auth,
     backlog,
     chat,
@@ -517,6 +518,7 @@ app.include_router(mcp_catalog.router)
 app.include_router(tool.router)
 app.include_router(artifact.router)
 app.include_router(audit.router)
+app.include_router(audit_maintenance.router)
 app.include_router(governance.router)
 app.include_router(governed_approval.router)
 app.include_router(hindsight.router)
@@ -1146,6 +1148,19 @@ async def _machine_status_poll_loop() -> None:
         await asyncio.sleep(MACHINE_STATUS_POLL_SECONDS)
 
 
+async def _audit_retention_loop() -> None:
+    from app.core.audit_maintenance import run_due_audit_retentions
+    from app.db.base import AsyncSessionLocal
+    await asyncio.sleep(90)
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                await run_due_audit_retentions(db)
+        except Exception as exc:
+            logger.warning("Audit retention loop error: %s", exc)
+        await asyncio.sleep(6 * 3600)
+
+
 async def _blocklist_auto_update_loop() -> None:
     """Periodically refresh enabled public controlled-browser threat blocklists."""
     from app.core.controlled_browser_blocklists import run_due_blocklist_updates
@@ -1177,6 +1192,7 @@ async def _start_background_tasks() -> None:
     workers = (
         ("message-triage", message_triage_loop),
         ("blocklist-auto-update", _blocklist_auto_update_loop),
+        ("audit-retention", _audit_retention_loop),
         ("tool-version-poll", _tool_version_poll_loop),
         ("scheduled-dispatch-poll", _scheduled_dispatch_poll_loop),
         ("dispatch-timeout-poll", _dispatch_timeout_poll_loop),

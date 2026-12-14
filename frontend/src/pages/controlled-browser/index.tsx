@@ -21,6 +21,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { apiClient, ApiError } from "@/lib/api";
+import { AuditMaintenanceBar } from "@/components/audit/AuditMaintenanceBar";
 import { BlocklistsPanel, type BlocklistItem } from "./BlocklistsPanel";
 
 interface AvailableAgent {
@@ -1033,10 +1034,21 @@ export default function ControlledBrowserPage() {
 
           {/* Audit Log */}
           <section className="rounded-xl border border-border bg-card p-5 space-y-3">
-            <h2 className="flex items-center gap-2 text-sm font-semibold">
-              <ScrollText className="h-4 w-4 text-sky-400" />
-              Auditoria Recente
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 text-sm font-semibold">
+                <ScrollText className="h-4 w-4 text-sky-400" />
+                Auditoria Recente
+              </h2>
+              <AuditMaintenanceBar
+                scope="controlled_browser"
+                onPurged={() => {
+                  void apiClient
+                    .get<{ events: AuditEntry[] }>("/api/v1/controlled-browser/audit?limit=30")
+                    .then((res) => setAuditEvents(res.events))
+                    .catch(() => {});
+                }}
+              />
+            </div>
             {auditEvents.length === 0 ? (
               <p className="text-xs text-muted-foreground">Nenhum evento registrado ainda.</p>
             ) : (

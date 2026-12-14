@@ -118,7 +118,8 @@
         "user_unlocked": "User unlocked",
         "profile_created": "Profile created",
         "profile_updated": "Profile updated",
-        "profile_deleted": "Profile deleted"
+        "profile_deleted": "Profile deleted",
+        "audit_purged": "Audit log purged"
       }
     },
     "connections": {

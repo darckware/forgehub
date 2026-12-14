@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2, RefreshCw, ScrollText } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { apiClient } from "@/lib/api";
+import { AuditMaintenanceBar } from "@/components/audit/AuditMaintenanceBar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -39,6 +40,7 @@ const EVENT_KINDS = [
   "profile_created",
   "profile_updated",
   "profile_deleted",
+  "audit_purged",
 ] as const;
 
 export default function AccessAuditPage() {
@@ -68,17 +70,26 @@ export default function AccessAuditPage() {
             })}
           </p>
         </div>
-        <Button
-          type="button"
-          size="icon"
-          variant="outline"
-          disabled={isFetching}
-          onClick={() => void refetch()}
-          title={t("users.audit.refresh", { defaultValue: "Atualizar" })}
-          aria-label={t("users.audit.refresh", { defaultValue: "Atualizar" })}
-        >
-          <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <AuditMaintenanceBar
+            scope="user_access"
+            actorFilter={actor}
+            eventFilter={event}
+            onPurged={() => void refetch()}
+          />
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            className="h-8 w-8"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+            title={t("users.audit.refresh", { defaultValue: "Atualizar" })}
+            aria-label={t("users.audit.refresh", { defaultValue: "Atualizar" })}
+          >
+            <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
+          </Button>
+        </div>
       </div>
 
       <Card>

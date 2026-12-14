@@ -118,7 +118,8 @@
         "user_unlocked": "Usuario desbloqueado",
         "profile_created": "Perfil creado",
         "profile_updated": "Perfil actualizado",
-        "profile_deleted": "Perfil eliminado"
+        "profile_deleted": "Perfil eliminado",
+        "audit_purged": "Auditoría depurada"
       }
     },
     "connections": {

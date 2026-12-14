@@ -31,7 +31,7 @@ cross-cutting by design.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, func, text
 from sqlalchemy import false as sa_false
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -130,6 +130,20 @@ class AuditEvent(Base, TimestampMixin):
 
     __table_args__ = (
         Index("ix_audit_events_entity", "entity_type", "entity_id"),
+    )
+
+
+class AuditRetentionPolicy(Base):
+    """Per-scope automatic retention policy for AuditEvent records."""
+
+    __tablename__ = "audit_retention_policies"
+
+    scope: Mapped[str] = mapped_column(String(64), primary_key=True)
+    retention_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    last_purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
 
 
