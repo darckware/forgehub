@@ -663,25 +663,27 @@ class ControlledBrowserBroker:
                     db.execute("UPDATE controlled_sessions SET closed=1 WHERE scope=?", (scope,))
 
 
+class ControlledCommand(BaseModel):
+    scope: str = Field(min_length=1, max_length=200)
+    agent_name: str = Field(default="", max_length=100)
+    action: Literal["open", "navigate", "read", "click", "fill", "submit", "capture_to_vault", "close"]
+    policy_mode: Literal["allowlist", "blocklist"] = "allowlist"
+    allowed_hosts: list[str] = Field(default_factory=list)
+    blocked_hosts: list[str] = Field(default_factory=list)
+    url: str | None = Field(default=None, max_length=2048)
+    selector: str | None = Field(default=None, max_length=1000)
+    text: str | None = Field(default=None, max_length=10000)
+    capture_url: str | None = Field(default=None, max_length=2048)
+    ttl_seconds: int = Field(default=1800, ge=60, le=3600)
+
+
+class BlocklistSyncPayload(BaseModel):
+    domains: list[str] = Field(default_factory=list)
+    ip_cidrs: list[str] = Field(default_factory=list)
+
+
 def register_controlled_browser(app, check_token, launch, cdp, path: str | Path, port: int | None = None):
     """Register /v1/controlled-browser/* endpoints on the host-bridge FastAPI app."""
-
-    class ControlledCommand(BaseModel):
-        scope: str = Field(min_length=1, max_length=200)
-        agent_name: str = Field(default="", max_length=100)
-        action: Literal["open", "navigate", "read", "click", "fill", "submit", "capture_to_vault", "close"]
-        policy_mode: Literal["allowlist", "blocklist"] = "allowlist"
-        allowed_hosts: list[str] = Field(default_factory=list)
-        blocked_hosts: list[str] = Field(default_factory=list)
-        url: str | None = Field(default=None, max_length=2048)
-        selector: str | None = Field(default=None, max_length=1000)
-        text: str | None = Field(default=None, max_length=10000)
-        capture_url: str | None = Field(default=None, max_length=2048)
-        ttl_seconds: int = Field(default=1800, ge=60, le=3600)
-
-    class BlocklistSyncPayload(BaseModel):
-        domains: list[str] = Field(default_factory=list)
-        ip_cidrs: list[str] = Field(default_factory=list)
 
     snapshot_path = Path(path).parent / "controlled-browser-blocklists.json"
     snapshot_lock = asyncio.Lock()

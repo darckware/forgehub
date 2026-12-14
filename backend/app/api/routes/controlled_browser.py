@@ -474,15 +474,41 @@ async def list_controlled_browser_sessions(
         return {"sessions": [], "bridge_available": False}
 
 
+class AdminOpenSessionRequest(BaseModel):
+    url: str = Field(default="", max_length=2048)
+
+
 class AdminNavigateRequest(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
 
 
+def _validate_admin_session_url(raw_url: str) -> str:
+    cleaned = (raw_url or "").strip()
+    if not cleaned:
+        raise HTTPException(
+            400,
+            "Informe um link/URL para iniciar a sessão (ex.: https://console.groq.com).",
+        )
+    if not cleaned.startswith(("http://", "https://")):
+        cleaned = f"https://{cleaned}"
+    from urllib.parse import urlparse
+    parsed = urlparse(cleaned)
+    host = (parsed.hostname or "").strip()
+    if parsed.scheme not in {"http", "https"} or not host or ("." not in host and host != "localhost"):
+        raise HTTPException(
+            400,
+            "Link inválido. Informe uma URL válida (ex.: https://console.groq.com).",
+        )
+    return cleaned
+
+
 @router.post("/sessions/open")
 async def admin_open_preview_session(
+    payload: AdminOpenSessionRequest | None = None,
     principal: ActorPrincipal = Depends(_require_human_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    target_url = _validate_admin_session_url(payload.url if payload else "")
     policy = await get_or_create_policy(db)
     scope = f"controlled:admin:{principal.principal_id}"
     mode = policy.policy_mode or "allowlist"
@@ -496,7 +522,8 @@ async def admin_open_preview_session(
                 json={
                     "scope": scope,
                     "agent_name": f"Admin ({principal.display_name})",
-                    "action": "open",
+                    "action": "navigate",
+                    "url": target_url,
                     "policy_mode": mode,
                     "allowed_hosts": list(policy.allowed_domains or []),
                     "blocked_hosts": list(policy.blocked_domains or []),

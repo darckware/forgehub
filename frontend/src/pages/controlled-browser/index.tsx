@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -90,6 +90,7 @@ function extractErrorDetail(err: unknown, fallback: string): string {
 
 export default function ControlledBrowserPage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("browser");
+  const addressInputRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -443,14 +444,42 @@ export default function ControlledBrowserPage() {
     }
   }
 
+  function normalizeAndValidateUrl(raw: string): string | null {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setError("Informe um link/URL para iniciar a sessão (ex.: https://console.groq.com).");
+      addressInputRef.current?.focus();
+      return null;
+    }
+    const candidate = trimmed.startsWith("https://") || trimmed.startsWith("http://")
+      ? trimmed
+      : `https://${trimmed}`;
+    try {
+      const parsed = new URL(candidate);
+      if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || !parsed.hostname || (!parsed.hostname.includes(".") && parsed.hostname !== "localhost")) {
+        throw new Error("invalid");
+      }
+      return candidate;
+    } catch {
+      setError("Link inválido. Informe uma URL válida (ex.: https://console.groq.com).");
+      addressInputRef.current?.focus();
+      return null;
+    }
+  }
+
   async function handleOpenPreviewSession() {
+    const targetUrl = normalizeAndValidateUrl(addressUrl);
+    if (!targetUrl) return;
     setViewerBusy(true);
     setError(null);
     try {
-      const res = await apiClient.post<{ scope: string }>("/api/v1/controlled-browser/sessions/open", {});
+      const res = await apiClient.post<{ scope: string }>("/api/v1/controlled-browser/sessions/open", {
+        url: targetUrl,
+      });
+      setAddressUrl(targetUrl);
       await loadAll();
       setSelectedScope(res.scope);
-      await fetchScreenshot(res.scope);
+      setTimeout(() => fetchScreenshot(res.scope), 700);
     } catch (err) {
       setError(extractErrorDetail(err, "Erro ao abrir sessão do navegador controlado."));
     } finally {
@@ -460,14 +489,16 @@ export default function ControlledBrowserPage() {
 
   async function handleNavigate(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedScope || !addressUrl.trim() || viewerBusy) return;
+    if (viewerBusy) return;
+    if (!selectedScope) {
+      await handleOpenPreviewSession();
+      return;
+    }
+    const targetUrl = normalizeAndValidateUrl(addressUrl);
+    if (!targetUrl) return;
     setViewerBusy(true);
     setError(null);
     try {
-      let targetUrl = addressUrl.trim();
-      if (!targetUrl.startsWith("https://") && !targetUrl.startsWith("http://")) {
-        targetUrl = `https://${targetUrl}`;
-      }
       await apiClient.post(`/api/v1/controlled-browser/sessions/${encodeURIComponent(selectedScope)}/navigate`, {
         url: targetUrl,
       });
@@ -681,16 +712,17 @@ export default function ControlledBrowserPage() {
 
             <form onSubmit={handleNavigate} className="flex flex-1 items-center gap-2">
               <input
+                ref={addressInputRef}
                 type="text"
                 value={addressUrl}
                 onChange={(e) => setAddressUrl(e.target.value)}
-                disabled={!selectedScope || viewerBusy}
+                disabled={viewerBusy}
                 placeholder="https://console.groq.com"
                 className="flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-mono focus:border-sky-500 focus:outline-none disabled:opacity-50"
               />
               <button
                 type="submit"
-                disabled={!selectedScope || viewerBusy || !addressUrl.trim()}
+                disabled={viewerBusy || !addressUrl.trim()}
                 className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
               >
                 Ir
