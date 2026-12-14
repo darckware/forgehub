@@ -346,6 +346,95 @@ async def upload_custom_blocklist(
     return {"blocklist": _serialize_blocklist(row), "bridge_sync": bridge_sync}
 
 
+class CustomBlocklistFeedRequest(BaseModel):
+    name: str = Field(default="", max_length=120)
+    url: str = Field(min_length=8, max_length=2048)
+
+
+def _validate_public_feed_url(raw_url: str) -> str:
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    url = (raw_url or "").strip()
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").strip().lower()
+    if parsed.scheme not in {"https", "http"} or not host or "." not in host:
+        raise HTTPException(400, "Informe uma URL pública válida (https://... ou http://...).")
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except OSError:
+        raise HTTPException(400, f"Não foi possível resolver o domínio do feed: {host}") from None
+    for info in infos:
+        ip_str = info[4][0]
+        addr = ipaddress.ip_address(ip_str)
+        if getattr(addr, "ipv4_mapped", None) is not None:
+            addr = addr.ipv4_mapped
+        if not addr.is_global:
+            raise HTTPException(400, "URL do feed bloqueada: endereço privado ou interno não é permitido.")
+    return url
+
+
+@router.post("/blocklists/feed", status_code=201)
+async def add_custom_blocklist_feed(
+    payload: CustomBlocklistFeedRequest,
+    principal: ActorPrincipal = Depends(_require_human_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    from urllib.parse import urlparse
+
+    clean_url = _validate_public_feed_url(payload.url)
+    parsed = urlparse(clean_url)
+    clean_name = (payload.name or "").strip() or (parsed.hostname or "Feed personalizado")
+    base_slug = re.sub(r"[^a-z0-9]+", "-", clean_name.lower()).strip("-") or "custom-feed"
+    slug = f"custom-feed-{base_slug[:70]}-{uuid.uuid4().hex[:6]}"
+    row = ControlledBrowserBlocklist(
+        id=uuid.uuid4(),
+        slug=slug,
+        name=clean_name[:120],
+        category="mixed",
+        source_type="custom_feed",
+        source_url=clean_url,
+        enabled=True,
+        domains=[],
+        ip_cidrs=[],
+        domains_count=0,
+        ips_count=0,
+    )
+    db.add(row)
+    await db.flush()
+    row = await sync_blocklist_feed(db, row)
+    if row.last_error:
+        await db.rollback()
+        raise HTTPException(400, f"Não foi possível baixar o feed: {row.last_error}")
+    if row.domains_count == 0 and row.ips_count == 0:
+        await db.rollback()
+        raise HTTPException(400, "O link não retornou nenhum domínio, IP ou CIDR válido.")
+    row.category = (
+        "domains" if row.domains_count > 0 and row.ips_count == 0
+        else "ips" if row.ips_count > 0 and row.domains_count == 0
+        else "mixed"
+    )
+    db.add(
+        AuditEvent(
+            entity_type="controlled_browser_policy",
+            entity_id=row.id,
+            event_type="blocklist_feed_added",
+            actor=f"user:{principal.display_name}"[:150],
+            payload={
+                "name": clean_name,
+                "url": clean_url,
+                "domains_count": row.domains_count,
+                "ips_count": row.ips_count,
+            },
+        )
+    )
+    await db.commit()
+    await db.refresh(row)
+    bridge_sync = await push_blocklist_snapshot_to_bridge(db)
+    return {"blocklist": _serialize_blocklist(row), "bridge_sync": bridge_sync}
+
+
 @router.patch("/blocklists/{blocklist_id}")
 async def update_controlled_browser_blocklist(
     blocklist_id: uuid.UUID,
@@ -383,7 +472,7 @@ async def sync_all_controlled_browser_blocklists(
     rows = await seed_default_blocklists(db)
     synced_rows: list[ControlledBrowserBlocklist] = []
     for row in rows:
-        if row.source_type == "feed" and row.enabled:
+        if row.source_type in ("feed", "custom_feed") and row.enabled:
             synced_rows.append(await sync_blocklist_feed(db, row))
         else:
             synced_rows.append(row)
@@ -413,8 +502,8 @@ async def sync_single_controlled_browser_blocklist(
     row = await db.get(ControlledBrowserBlocklist, blocklist_id)
     if row is None:
         raise HTTPException(404, "Lista negra não encontrada.")
-    if row.source_type != "feed":
-        raise HTTPException(400, "Apenas feeds públicos suportam sincronização remota.")
+    if row.source_type not in ("feed", "custom_feed"):
+        raise HTTPException(400, "Apenas feeds remotos suportam sincronização.")
     row = await sync_blocklist_feed(db, row)
     bridge_sync = await push_blocklist_snapshot_to_bridge(db)
     db.add(

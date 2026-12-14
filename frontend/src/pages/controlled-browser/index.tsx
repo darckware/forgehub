@@ -432,6 +432,21 @@ export default function ControlledBrowserPage() {
     }
   }
 
+  async function handleAddFeedUrlBlocklist(name: string, url: string) {
+    setError(null);
+    try {
+      const res = await apiClient.post<{ blocklist: BlocklistItem }>("/api/v1/controlled-browser/blocklists/feed", {
+        name,
+        url,
+      });
+      setBlocklists((prev) => [...prev, res.blocklist]);
+      setSavedMsg(`Feed "${res.blocklist.name}" adicionado (${res.blocklist.domains_count} domínios, ${res.blocklist.ips_count} IPs/CIDRs).`);
+      setTimeout(() => setSavedMsg(null), 3500);
+    } catch (err) {
+      setError(extractErrorDetail(err, "Erro ao adicionar link de lista negra."));
+    }
+  }
+
   async function handleDeleteBlocklist(id: string) {
     setSaving(true);
     setError(null);
@@ -984,6 +999,7 @@ export default function ControlledBrowserPage() {
             onSyncOne={handleSyncSingleBlocklist}
             onToggleBlocklist={handleToggleBlocklist}
             onUploadTxt={handleUploadTxtBlocklist}
+            onAddFeedUrl={handleAddFeedUrlBlocklist}
             onDeleteBlocklist={handleDeleteBlocklist}
           />
 

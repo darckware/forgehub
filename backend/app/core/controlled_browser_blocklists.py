@@ -184,7 +184,7 @@ async def seed_default_blocklists(db: AsyncSession) -> list[ControlledBrowserBlo
 
 async def sync_blocklist_feed(db: AsyncSession, blocklist: ControlledBrowserBlocklist) -> ControlledBrowserBlocklist:
     """Download and parse a single public blocklist feed."""
-    if blocklist.source_type != "feed" or not blocklist.source_url:
+    if blocklist.source_type not in ("feed", "custom_feed") or not blocklist.source_url:
         return blocklist
     try:
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
@@ -268,7 +268,7 @@ async def run_due_blocklist_updates(db: AsyncSession) -> int:
     feeds = await seed_default_blocklists(db)
     updated_count = 0
     for item in feeds:
-        if item.source_type != "feed" or not item.enabled:
+        if item.source_type not in ("feed", "custom_feed") or not item.enabled:
             continue
         if item.last_synced_at is None or item.last_synced_at < cutoff:
             await sync_blocklist_feed(db, item)

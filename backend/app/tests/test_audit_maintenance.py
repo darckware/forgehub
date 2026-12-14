@@ -139,3 +139,22 @@ async def test_audit_purge_and_retention_policy(admin_headers):
             await db.execute(delete(AuditEvent).where(AuditEvent.entity_id.in_([old_id, recent_id])))
             await db.execute(delete(AuditRetentionPolicy).where(AuditRetentionPolicy.scope == "controlled_browser"))
             await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_custom_blocklist_feed_rejects_private_and_invalid_urls(admin_headers):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        r_bad = await client.post(
+            "/api/v1/controlled-browser/blocklists/feed",
+            headers=admin_headers,
+            json={"name": "Bad", "url": "ftp://example.com/list.txt"},
+        )
+        assert r_bad.status_code == 400
+
+        r_local = await client.post(
+            "/api/v1/controlled-browser/blocklists/feed",
+            headers=admin_headers,
+            json={"name": "SSRF", "url": "http://127.0.0.1:8000/secret.txt"},
+        )
+        assert r_local.status_code == 400
+

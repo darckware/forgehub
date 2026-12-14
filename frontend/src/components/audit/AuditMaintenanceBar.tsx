@@ -190,7 +190,7 @@ export function AuditMaintenanceBar({
         title="Exportar auditoria em CSV (Excel)"
       >
         {exporting === "csv" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-        CSV
+        Exportar CSV
       </Button>
 
       <Button
@@ -203,7 +203,7 @@ export function AuditMaintenanceBar({
         title="Exportar auditoria em JSON"
       >
         {exporting === "json" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileJson className="h-3.5 w-3.5" />}
-        JSON
+        Exportar JSON
       </Button>
 
       <Button
@@ -218,7 +218,7 @@ export function AuditMaintenanceBar({
         title="Limpar registros antigos de auditoria"
       >
         <Trash2 className="h-3.5 w-3.5" />
-        Limpar
+        Limpar dados
       </Button>
 
       {feedback && (
