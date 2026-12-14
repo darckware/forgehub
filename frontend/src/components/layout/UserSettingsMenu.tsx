@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, Check, ExternalLink, Info, KeyRound, Laptop, LogOut, Loader2, Moon, Settings, Settings2, ShieldCheck, Sun, User as UserIcon } from "lucide-react";
+import { Check, ExternalLink, Info, KeyRound, Laptop, LogOut, Loader2, Moon, Settings, Settings2, ShieldCheck, Sun, User as UserIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/lib/api";
 import { useClickOutside } from "@/hooks/useClickOutside";
@@ -11,6 +11,7 @@ import { UI_LANGUAGE_OPTIONS, type UiLanguage } from "@/i18n";
 import { useAuthStore } from "@/store/authStore";
 import { useUpdateMe, useChangeMyPassword, useClearQueryCacheOnLogout } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { AvatarPicker } from "@/components/ui/avatar-picker";
 import { TwoFactorModal } from "./TwoFactorModal";
 import UserConnections from "@/pages/users/UserConnections";
 
@@ -129,15 +130,7 @@ function AccountModal({ onClose }: { onClose: () => void }) {
   // left you on the new language). Now it only takes effect on Save, same
   // as every other field in this modal.
   const [uiLanguage, setUiLanguage] = useState<UiLanguage>((user?.ui_language as UiLanguage) ?? "pt-BR");
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  function handlePickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setAvatarPreview(reader.result as string);
-    reader.readAsDataURL(file);
-  }
+  const [avatarError, setAvatarError] = useState<string | null>(null);
 
   function handleSave() {
     updateMe.mutate(
@@ -162,27 +155,16 @@ function AccountModal({ onClose }: { onClose: () => void }) {
         <div className="grid gap-3 sm:grid-cols-2">
           {([["phone", phone, setPhone], ["jobTitle", jobTitle, setJobTitle], ["department", department, setDepartment]] as const).map(([key, value, set]) => <label key={key} className="text-sm space-y-1"><span>{t(`userMenu.${key}`)}</span><input className="flex h-9 w-full rounded-md border bg-background px-3" value={value} onChange={e => set(e.target.value)} /></label>)}
         </div>
-        <div className="flex justify-center">
-          <button
-            type="button"
-            className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-full bg-accent"
-            onClick={() => fileInputRef.current?.click()}
-            aria-label={t("userMenu.changeUserPhoto")}
-            title={t("userMenu.changePhoto")}
-          >
-            {avatarPreview ? (
-              <img src={avatarPreview} alt="" className="h-full w-full object-cover" />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-lg font-bold uppercase text-accent-foreground">
-                {user?.username?.[0]}
-              </div>
-            )}
-            <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
-              <Camera className="h-5 w-5 text-white" />
-            </div>
-          </button>
-          <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handlePickPhoto} />
-        </div>
+        <AvatarPicker
+          username={user?.username ?? "?"}
+          value={avatarPreview}
+          onChange={(next) => {
+            setAvatarError(null);
+            setAvatarPreview(next);
+          }}
+          onError={setAvatarError}
+        />
+        {avatarError && <p className="text-xs text-destructive">{avatarError}</p>}
         <div className="space-y-1">
           <label className="text-xs text-muted-foreground">{t("userMenu.username")}</label>
           <p className="text-sm">{user?.username}</p>
