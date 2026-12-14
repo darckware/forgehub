@@ -11,12 +11,19 @@ describe("NewVersionBanner (MSG-052)", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("asks for a reload and reloads only on click", async () => {
+  it("asks for a reload in top-right toast, reloads on click, and can be dismissed", async () => {
     const reload = vi.fn();
     render(<NewVersionBanner viewModel={{ status: "available", reload }} />);
-    expect(screen.getByRole("status")).toHaveTextContent(/nova versão|new version|nueva versión/i);
-    fireEvent.click(screen.getByRole("button"));
+    const banner = screen.getByRole("status");
+    expect(banner).toHaveTextContent(/nova versão|new version|nueva versión/i);
+    expect(banner.className).toContain("sm:right-4");
+    expect(banner.className).toContain("sm:top-4");
+
+    fireEvent.click(screen.getByRole("button", { name: /Recarregar|Reload|Recargar/i }));
     expect(reload).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole("button", { name: /Agora não|Later|Ahora no/i }));
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("checks right away when a schema error asks for it", async () => {

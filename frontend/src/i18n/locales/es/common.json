@@ -243,7 +243,9 @@
     "close": "Cerrar"
   },
   "newVersion": {
+    "title": "Nueva versión disponible",
     "message": "Hay una nueva versión de ForgeHub. Recargue la página para seguir con los datos actualizados.",
-    "reload": "Recargar"
+    "reload": "Recargar",
+    "dismiss": "Ahora no"
   }
 }
