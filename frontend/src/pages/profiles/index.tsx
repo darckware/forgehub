@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Table, TableBody } from "@/components/ui/table";
 import { useProfiles, useDeleteProfile, type Profile } from "@/hooks/useAuth";
 import ProfileForm, { PROFILE_MODULES } from "./ProfileForm";
 import { useTranslation } from "react-i18next";
@@ -130,8 +131,8 @@ export default function ProfilesPage() {
                   {t("profiles.list.count", { count: profiles.length })}
                 </span>
               </div>
-              <CardContent className="p-0 overflow-x-auto">
-                <table className="w-full text-sm">
+              <CardContent className="p-0">
+                <Table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border">
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">{t("profiles.column.name")}</th>
@@ -142,7 +143,7 @@ export default function ProfilesPage() {
                       <th className="px-4 py-2.5" />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/50">
+                  <TableBody className="divide-y divide-border/50">
                     {profiles.map((p) => {
                       const visible = p.permissions.filter((perm) => perm.can_view);
                       return (
@@ -203,8 +204,8 @@ export default function ProfilesPage() {
                         </td>
                       </tr>
                     )}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </CardContent>
             </Card>
           )}
@@ -215,8 +216,8 @@ export default function ProfilesPage() {
                 <span className="text-sm font-medium">{t("profiles.tabs.matrix")}</span>
                 <span className="text-xs text-muted-foreground">{t("profiles.matrix.legend")}</span>
               </div>
-              <CardContent className="p-0 overflow-x-auto">
-                <table className="w-full text-xs">
+              <CardContent className="p-0">
+                <Table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-border bg-muted/40">
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground sticky left-0 bg-muted/40">
@@ -229,7 +230,7 @@ export default function ProfilesPage() {
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/40">
+                  <TableBody className="divide-y divide-border/40">
                     {PROFILE_MODULES.map((mod) => (
                       <tr key={mod} className="hover:bg-muted/20">
                         <td className="px-4 py-2 font-medium whitespace-nowrap sticky left-0 bg-card">
@@ -260,8 +261,8 @@ export default function ProfilesPage() {
                         })}
                       </tr>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </CardContent>
             </Card>
           )}

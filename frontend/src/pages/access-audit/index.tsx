@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Table, TableBody } from "@/components/ui/table";
 
 type AuditEventRow = {
   id: string;
@@ -116,7 +117,7 @@ export default function AccessAuditPage() {
           </select>
         </div>
 
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0">
           {isLoading ? (
             <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -131,7 +132,7 @@ export default function AccessAuditPage() {
               {t("users.audit.empty", { defaultValue: "Nenhum evento de acesso encontrado." })}
             </p>
           ) : (
-            <table className="w-full text-sm">
+            <Table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-muted-foreground">
                   <th className="px-4 py-2.5 font-medium whitespace-nowrap">
@@ -145,7 +146,7 @@ export default function AccessAuditPage() {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/50">
+              <TableBody className="divide-y divide-border/50">
                 {data.map((row) => {
                   const isRefused = row.event === "login_refused";
                   return (
@@ -180,8 +181,8 @@ export default function AccessAuditPage() {
                     </tr>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           )}
         </CardContent>
       </Card>

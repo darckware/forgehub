@@ -37,6 +37,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Table, TableBody } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import {
   useInstallations,
@@ -272,14 +273,14 @@ function GroupsModal({ groups, onClose }: { groups: DeployGroup[]; onClose: () =
             <p className="text-sm text-muted-foreground text-center py-6">{t("groupsModal.messages.noGroups")}</p>
           ) : (
             <div className="rounded-lg border border-border overflow-hidden">
-              <table className="w-full text-sm">
+              <Table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border bg-muted/40">
                     <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">{t("groupsModal.tableHeaders.name")}</th>
                     <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground w-24">{t("groupsModal.tableHeaders.actions")}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
+                <TableBody className="divide-y divide-border">
                   {groups.map((g) => (
                     <tr key={g.id} className="hover:bg-muted/20 transition-colors">
                       <td className="px-3 py-2">
@@ -323,8 +324,8 @@ function GroupsModal({ groups, onClose }: { groups: DeployGroup[]; onClose: () =
                       </td>
                     </tr>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
           <p className="text-xs text-muted-foreground">
@@ -1201,8 +1202,8 @@ function VolumesTab({
   const bindMounts = volumes.filter((v) => v.driver === "bind");
 
   const renderTable = (list: DockerVolume[]) => (
-        <div className="rounded-lg border border-border overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className="rounded-lg border border-border">
+          <Table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border bg-muted/40">
                 <th className="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground">{t("volumesTab.table.headers.name")}</th>
@@ -1213,7 +1214,7 @@ function VolumesTab({
                 <th className="px-4 py-2.5 w-12" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <TableBody className="divide-y divide-border">
               {list.map((v) => {
                 const usedByRunning = v.containers.some((c) =>
                   liveContainers.some((lc) => lc.name === c && lc.state === "running")
@@ -1299,8 +1300,8 @@ function VolumesTab({
                 </tr>
                 );
               })}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
   );
 
@@ -1515,14 +1516,14 @@ function NetworksTab({
                       <div>
                         <span className="text-xs font-medium text-foreground">{t("networksTab.connectedContainers")}</span>
                         <div className="mt-1.5 rounded border border-border overflow-hidden">
-                          <table className="w-full text-xs">
+                          <Table className="w-full text-xs">
                             <thead>
                               <tr className="bg-muted/40 border-b border-border">
                                 <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("networksTab.container")}</th>
                                 <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">IPv4</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-border">
+                            <TableBody className="divide-y divide-border">
                               {n.containers.map((c, i) => {
                                 const inst = installations.find((inst) => inst.container_name === c.name);
                                 const live = liveContainers.find((lc) => lc.name === c.name);
@@ -1550,8 +1551,8 @@ function NetworksTab({
                                   </tr>
                                 );
                               })}
-                            </tbody>
-                          </table>
+                            </TableBody>
+                          </Table>
                         </div>
                       </div>
                     )}
@@ -1697,7 +1698,7 @@ function ImagesTab() {
         <div className="py-12 text-center text-sm text-muted-foreground">{t("imagesTab.empty")}</div>
       ) : (
         <div className="rounded-lg border border-border overflow-hidden">
-          <table className="w-full text-sm">
+          <Table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border bg-muted/40">
                 <th className="pl-4 py-2.5 w-8">
@@ -1718,7 +1719,7 @@ function ImagesTab() {
                 <th className="px-4 py-2.5 w-12" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <TableBody className="divide-y divide-border">
               {images.map((img) => {
                 const ref = imageRef(img);
                 const removing =
@@ -1783,8 +1784,8 @@ function ImagesTab() {
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       )}
 

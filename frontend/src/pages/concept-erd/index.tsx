@@ -26,6 +26,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { Table, TableBody } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Markdown } from "@/components/Markdown";
@@ -526,7 +527,7 @@ export default function ConceptErdViewerPage() {
                       )}
 
                       <div className="rounded-md border overflow-hidden">
-                        <table className="w-full text-left text-xs">
+                        <Table className="w-full text-left text-xs">
                           <thead className="bg-muted/50 border-b font-semibold text-muted-foreground">
                             <tr>
                               <th className="p-2.5">{t("columns.column")}</th>
@@ -534,7 +535,7 @@ export default function ConceptErdViewerPage() {
                               <th className="p-2.5">{t("columns.attributes")}</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y">
+                          <TableBody className="divide-y">
                             {selectedTable.columns.map((col) => (
                               <tr key={col.name} className="hover:bg-muted/20">
                                 <td className="p-2.5 font-mono font-medium flex items-center gap-1.5">
@@ -548,8 +549,8 @@ export default function ConceptErdViewerPage() {
                                 </td>
                               </tr>
                             ))}
-                          </tbody>
-                        </table>
+                          </TableBody>
+                        </Table>
                       </div>
                     </CardContent>
                   </Card>

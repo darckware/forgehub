@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { apiClient, ApiError } from "@/lib/api";
 import { AuditMaintenanceBar } from "@/components/audit/AuditMaintenanceBar";
+import { Table, TableBody } from "@/components/ui/table";
 import { BlocklistsPanel, type BlocklistItem } from "./BlocklistsPanel";
 
 interface AvailableAgent {
@@ -1012,39 +1013,37 @@ export default function ControlledBrowserPage() {
             {sessions.length === 0 ? (
               <p className="text-xs text-muted-foreground">Nenhuma sessão ativa no momento.</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-border text-muted-foreground">
-                    <tr>
-                      <th className="py-2 pr-3">Agente</th>
-                      <th className="py-2 pr-3">URL Atual</th>
-                      <th className="py-2 pr-3">Expira em</th>
-                      <th className="py-2 text-right">Ação</th>
+              <Table className="w-full text-left text-xs">
+                <thead className="border-b border-border text-muted-foreground">
+                  <tr>
+                    <th className="py-2 pr-3">Agente</th>
+                    <th className="py-2 pr-3">URL Atual</th>
+                    <th className="py-2 pr-3">Expira em</th>
+                    <th className="py-2 text-right">Ação</th>
+                  </tr>
+                </thead>
+                <TableBody className="divide-y divide-border">
+                  {sessions.map((s) => (
+                    <tr key={s.scope}>
+                      <td className="py-2.5 pr-3 font-medium">{s.agent_name || s.scope}</td>
+                      <td className="py-2.5 pr-3 font-mono text-sky-300 break-all">{s.current_url}</td>
+                      <td className="py-2.5 pr-3 text-muted-foreground">
+                        {Math.ceil(s.expires_in_seconds / 60)} min
+                      </td>
+                      <td className="py-2.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleCloseSession(s.scope)}
+                          className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                          Encerrar
+                        </button>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {sessions.map((s) => (
-                      <tr key={s.scope}>
-                        <td className="py-2.5 pr-3 font-medium">{s.agent_name || s.scope}</td>
-                        <td className="py-2.5 pr-3 font-mono text-sky-300 break-all">{s.current_url}</td>
-                        <td className="py-2.5 pr-3 text-muted-foreground">
-                          {Math.ceil(s.expires_in_seconds / 60)} min
-                        </td>
-                        <td className="py-2.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleCloseSession(s.scope)}
-                            className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
-                          >
-                            <XCircle className="h-3.5 w-3.5" />
-                            Encerrar
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </TableBody>
+              </Table>
             )}
           </section>
 
@@ -1068,32 +1067,30 @@ export default function ControlledBrowserPage() {
             {auditEvents.length === 0 ? (
               <p className="text-xs text-muted-foreground">Nenhum evento registrado ainda.</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-border text-muted-foreground">
-                    <tr>
-                      <th className="py-2 pr-3">Horário</th>
-                      <th className="py-2 pr-3">Ator</th>
-                      <th className="py-2 pr-3">Evento</th>
-                      <th className="py-2">Detalhes</th>
+              <Table className="w-full text-left text-xs">
+                <thead className="border-b border-border text-muted-foreground">
+                  <tr>
+                    <th className="py-2 pr-3">Horário</th>
+                    <th className="py-2 pr-3">Ator</th>
+                    <th className="py-2 pr-3">Evento</th>
+                    <th className="py-2">Detalhes</th>
+                  </tr>
+                </thead>
+                <TableBody className="divide-y divide-border">
+                  {auditEvents.map((ev) => (
+                    <tr key={ev.id}>
+                      <td className="py-2 pr-3 whitespace-nowrap text-muted-foreground">
+                        {ev.created_at ? new Date(ev.created_at).toLocaleString("pt-BR") : "-"}
+                      </td>
+                      <td className="py-2 pr-3 font-medium">{ev.actor}</td>
+                      <td className="py-2 pr-3 font-mono text-sky-300">{ev.event_type}</td>
+                      <td className="py-2 font-mono text-[11px] text-muted-foreground break-all">
+                        {JSON.stringify(ev.payload)}
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {auditEvents.map((ev) => (
-                      <tr key={ev.id}>
-                        <td className="py-2 pr-3 whitespace-nowrap text-muted-foreground">
-                          {ev.created_at ? new Date(ev.created_at).toLocaleString("pt-BR") : "-"}
-                        </td>
-                        <td className="py-2 pr-3 font-medium">{ev.actor}</td>
-                        <td className="py-2 pr-3 font-mono text-sky-300">{ev.event_type}</td>
-                        <td className="py-2 font-mono text-[11px] text-muted-foreground break-all">
-                          {JSON.stringify(ev.payload)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </TableBody>
+              </Table>
             )}
           </section>
         </div>

@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Table, TableBody } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import {
   useDatabaseTable,
@@ -445,7 +446,7 @@ function TablesSection() {
             <div>
               <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">{t("schema.columns")}</h3>
               <div className="rounded border border-border overflow-hidden">
-                <table className="w-full text-xs">
+                <Table className="w-full text-xs">
                   <thead><tr className="bg-muted/40 border-b border-border">
                     <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.name")}</th>
                     <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.type")}</th>
@@ -454,7 +455,7 @@ function TablesSection() {
                     <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.flags")}</th>
                     <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.ref")}</th>
                   </tr></thead>
-                  <tbody className="divide-y divide-border">
+                  <TableBody className="divide-y divide-border">
                     {detail.columns.map((col) => (
                       <tr key={col.name} className="hover:bg-muted/10">
                         <td className="px-3 py-1.5 font-mono font-medium">{col.name}</td>
@@ -470,8 +471,8 @@ function TablesSection() {
                         <td className="px-3 py-1.5 font-mono text-[10px] text-muted-foreground">{col.references ?? "—"}</td>
                       </tr>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             </div>
 
@@ -479,12 +480,12 @@ function TablesSection() {
               <div>
                 <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">{t("schema.foreignKeys")}</h3>
                 <div className="rounded border border-border overflow-hidden">
-                  <table className="w-full text-xs"><thead><tr className="bg-muted/40 border-b border-border">
+                  <Table className="w-full text-xs"><thead><tr className="bg-muted/40 border-b border-border">
                     <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.column")}</th>
                     <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.reference")}</th>
                     <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.refColumn")}</th>
                   </tr></thead>
-                    <tbody className="divide-y divide-border">
+                    <TableBody className="divide-y divide-border">
                       {detail.foreign_keys.map((fk) => (
                         <tr key={fk.column} className="hover:bg-muted/10">
                           <td className="px-3 py-1.5 font-mono">{fk.column}</td>
@@ -492,8 +493,8 @@ function TablesSection() {
                           <td className="px-3 py-1.5 font-mono text-muted-foreground">{fk.ref_column}</td>
                         </tr>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               </div>
             )}
@@ -502,12 +503,12 @@ function TablesSection() {
               <div>
                 <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">{t("schema.indexesTitle")}</h3>
                 <div className="rounded border border-border overflow-hidden">
-                  <table className="w-full text-xs"><thead><tr className="bg-muted/40 border-b border-border">
+                  <Table className="w-full text-xs"><thead><tr className="bg-muted/40 border-b border-border">
                     <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.name")}</th>
                     <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.columns")}</th>
                     <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.type")}</th>
                   </tr></thead>
-                    <tbody className="divide-y divide-border">
+                    <TableBody className="divide-y divide-border">
                       {detail.indexes.map((idx) => (
                         <tr key={idx.name} className="hover:bg-muted/10">
                           <td className="px-3 py-1.5 font-mono text-[10px]">{idx.name}</td>
@@ -519,8 +520,8 @@ function TablesSection() {
                           </td>
                         </tr>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               </div>
             )}
@@ -749,7 +750,7 @@ function IndexesSection() {
               <span className="text-[10px] text-muted-foreground">{t("schema.indexCount", { count: idxs.length })}</span>
             </div>
             <div className="rounded-lg border border-border overflow-hidden">
-              <table className="w-full text-xs">
+              <Table className="w-full text-xs">
                 <thead><tr className="bg-muted/40 border-b border-border">
                   <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.name")}</th>
                   <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.columns")}</th>
@@ -757,7 +758,7 @@ function IndexesSection() {
                   <th className="px-3 py-1.5 text-left font-medium text-muted-foreground">{t("schema.indexDefinition")}</th>
                   <th className="px-3 py-1.5 w-10"></th>
                 </tr></thead>
-                <tbody className="divide-y divide-border">
+                <TableBody className="divide-y divide-border">
                   {idxs.map((idx) => (
                     <tr key={idx.name} className="hover:bg-muted/10 group">
                       <td className="px-3 py-1.5 font-mono text-[10px]">{idx.name}</td>
@@ -777,8 +778,8 @@ function IndexesSection() {
                       </td>
                     </tr>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </div>
         ))}

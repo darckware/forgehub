@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { FileText, Globe, Link2, Loader2, Plus, RefreshCw, ShieldAlert, Trash2, Upload } from "lucide-react";
+import { Table, TableBody } from "@/components/ui/table";
 
 export interface BlocklistItem {
   id: string;
@@ -235,8 +236,8 @@ export function BlocklistsPanel({
       </p>
 
       {/* Lists table */}
-      <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full text-left text-xs">
+      <div className="rounded-lg border border-border">
+        <Table className="w-full text-left text-xs">
           <thead className="border-b border-border bg-background/60 text-muted-foreground">
             <tr>
               <th className="px-3 py-2 w-10">Ativa</th>
@@ -248,7 +249,7 @@ export function BlocklistsPanel({
               <th className="px-3 py-2 text-right">Ações</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <TableBody className="divide-y divide-border">
             {blocklists.map((item) => (
               <tr key={item.id} className="hover:bg-accent/20">
                 <td className="px-3 py-2">
@@ -345,8 +346,8 @@ export function BlocklistsPanel({
                 </td>
               </tr>
             )}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
     </section>
   );

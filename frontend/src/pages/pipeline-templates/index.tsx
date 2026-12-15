@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Table, TableBody } from "@/components/ui/table";
 import {
   usePipelineTemplates, useCreateTemplate, useUpdateTemplate, useDeleteTemplate,
   useTemplateStages, useCreateTemplateStage, useUpdateTemplateStage, useDeleteTemplateStage,
@@ -197,23 +198,21 @@ function TemplateCard({ template }: { template: PipelineTemplate }) {
             </div>
           )}
           {stages && stages.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-y border-border/50 bg-muted/30">
-                    <th className="px-3 py-1.5 text-left text-muted-foreground w-10">#</th>
-                    <th className="px-3 py-1.5 text-left text-muted-foreground">{t("templates.table.nameHeader")}</th>
-                    <th className="px-3 py-1.5 text-left text-muted-foreground">{t("templates.table.typeHeader")}</th>
-                    <th className="px-3 py-1.5 text-center text-muted-foreground">{t("templates.table.approvalHeader")}</th>
-                    <th className="px-3 py-1.5 text-center text-muted-foreground">{t("templates.table.verificationHeader")}</th>
-                    <th className="px-3 py-1.5 w-16" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/30">
-                  {stages.map((s) => <StageRow key={s.id} stage={s} templateId={template.id} />)}
-                </tbody>
-              </table>
-            </div>
+            <Table className="w-full text-xs">
+              <thead>
+                <tr className="border-y border-border/50 bg-muted/30">
+                  <th className="px-3 py-1.5 text-left text-muted-foreground w-10">#</th>
+                  <th className="px-3 py-1.5 text-left text-muted-foreground">{t("templates.table.nameHeader")}</th>
+                  <th className="px-3 py-1.5 text-left text-muted-foreground">{t("templates.table.typeHeader")}</th>
+                  <th className="px-3 py-1.5 text-center text-muted-foreground">{t("templates.table.approvalHeader")}</th>
+                  <th className="px-3 py-1.5 text-center text-muted-foreground">{t("templates.table.verificationHeader")}</th>
+                  <th className="px-3 py-1.5 w-16" />
+                </tr>
+              </thead>
+              <TableBody className="divide-y divide-border/30">
+                {stages.map((s) => <StageRow key={s.id} stage={s} templateId={template.id} />)}
+              </TableBody>
+            </Table>
           )}
           {stages && stages.length === 0 && !addingStage && (
             <p className="px-4 py-3 text-xs text-muted-foreground italic">{t("templates.card.noStagesYet")}</p>

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { Table, TableBody } from "@/components/ui/table";
 import { UserAvatar } from "@/components/ui/avatar-picker";
 import { useUsers, useDeleteUser, useProfiles, useAdminReset2FA, useUnlockUser } from "@/hooks/useAuth";
 import { useAuthStore, type AuthUser } from "@/store/authStore";
@@ -209,8 +210,8 @@ export default function UsersPage() {
                   {t("users.list.count", { count: filteredUsers.length })}
                 </span>
               </div>
-              <CardContent className="p-0 overflow-x-auto">
-                <table className="w-full text-sm">
+              <CardContent className="p-0">
+                <Table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border">
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">{t("users.column.user")}</th>
@@ -224,7 +225,7 @@ export default function UsersPage() {
                       <th className="px-4 py-2.5" />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/50">
+                  <TableBody className="divide-y divide-border/50">
                     {filteredUsers.map((u) => (
                       <tr key={u.id} className={`hover:bg-muted/30 ${!u.is_active ? "opacity-60" : ""}`}>
                         <td className="px-4 py-2.5 font-mono font-medium">
@@ -362,8 +363,8 @@ export default function UsersPage() {
                         </td>
                       </tr>
                     )}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </CardContent>
             </Card>
           )}

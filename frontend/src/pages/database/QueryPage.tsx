@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Table, TableBody } from "@/components/ui/table";
 import { useExecuteQuery } from "@/hooks/useDatabase";
 import type { QueryResult } from "@/hooks/useDatabase";
 import { useSchema } from "./SchemaContext";
@@ -100,7 +101,7 @@ export function ResultsTable({ result }: { result: QueryResult }) {
   return (
     <>
       {/* Data table */}
-      <table className="text-xs border-collapse" style={{ minWidth: "100%", width: "max-content" }}>
+      <Table sortable={false} className="text-xs border-collapse" style={{ minWidth: "100%", width: "max-content" }}>
         <thead className="sticky top-0 z-10">
           <tr>
             {/* Row number column — not sortable/resizable */}
@@ -133,7 +134,7 @@ export function ResultsTable({ result }: { result: QueryResult }) {
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-border/50">
+        <TableBody className="divide-y divide-border/50">
           {sortedRows.map((row, i) => (
             <tr key={i} className="hover:bg-muted/30 transition-colors">
               <td className="px-3 py-1.5 text-muted-foreground/50 text-right font-mono">{i + 1}</td>
@@ -155,8 +156,8 @@ export function ResultsTable({ result }: { result: QueryResult }) {
               })}
             </tr>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
 
       {result.rows.length === 0 && (
         <div className="py-12 text-center text-xs text-muted-foreground">{t("query.noResults")}</div>

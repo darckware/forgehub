@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Table, TableBody } from "@/components/ui/table";
 import {
   AlertCircle,
   ArrowDown,
@@ -580,7 +581,7 @@ function DetailsView(props: ItemViewProps & { dateFormatter: Intl.DateTimeFormat
     { key: "size", label: t("columns.size"), className: "w-24 text-right" },
   ];
   return (
-    <table className="w-full table-fixed border-collapse text-sm">
+    <Table sortable={false} className="w-full table-fixed border-collapse text-sm">
       <thead className="sticky top-0 z-[5] bg-card">
         <tr className="border-b border-border text-left text-xs text-muted-foreground">
           <th className="w-9 py-1.5 pl-3">
@@ -608,7 +609,7 @@ function DetailsView(props: ItemViewProps & { dateFormatter: Intl.DateTimeFormat
           ))}
         </tr>
       </thead>
-      <tbody>
+      <TableBody>
         {vm.entries.map((entry) => {
           const selected = vm.selected.has(entry.path);
           return (
@@ -649,8 +650,8 @@ function DetailsView(props: ItemViewProps & { dateFormatter: Intl.DateTimeFormat
             </tr>
           );
         })}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table>
   );
 }
 

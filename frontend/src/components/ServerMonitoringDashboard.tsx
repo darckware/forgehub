@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Activity, Database, Globe, HardDrive, Network, ShieldCheck, Users } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Table, TableBody } from '@/components/ui/table';
 import { useServerMonitoring, type MonitoringSnapshot, type ProcessRow, type Source } from '@/hooks/useServerMonitoring';
 import { useVpnStatus, type VpnStatus } from '@/hooks/useVpn';
 import { useDockerUsage, type DockerUsage } from '@/hooks/useSystemControl';
@@ -48,10 +49,10 @@ export function MonitoringPanels({snapshot: s, pending, failed, vpn, backups, do
     <CardContent className="space-y-3 text-sm">{children}{footer}</CardContent>
   </Card></div>;
   const metric = (name: string, value: ReactNode) => <div className="min-w-0 rounded-md bg-muted/50 p-3"><p className="text-xs text-muted-foreground">{label(name)}</p><p className="mt-1 break-words font-semibold tabular-nums">{value}</p></div>;
-  const table = (headers: string[], rows: ReactNode[][]) => <div className="max-h-80 overflow-auto rounded-md border" tabIndex={0} role="region" aria-label={headers.map(label).join(', ')}><table className="w-full text-left text-xs">
+  const table = (headers: string[], rows: ReactNode[][]) => <div className="rounded-md border" tabIndex={0} role="region" aria-label={headers.map(label).join(', ')}><Table className="w-full text-left text-xs">
     <thead className="sticky top-0 bg-card"><tr>{headers.map(h => <th key={h} className="whitespace-nowrap border-b px-3 py-2 font-medium text-muted-foreground">{label(h)}</th>)}</tr></thead>
-    <tbody>{rows.map((row, index) => <tr key={index} className="border-b last:border-0">{row.map((cell, col) => <td key={col} className="max-w-64 break-words px-3 py-2 align-top">{cell}</td>)}</tr>)}</tbody>
-  </table></div>;
+    <TableBody>{rows.map((row, index) => <tr key={index} className="border-b last:border-0">{row.map((cell, col) => <td key={col} className="max-w-64 break-words px-3 py-2 align-top">{cell}</td>)}</tr>)}</TableBody>
+  </Table></div>;
   const details = (name: string, children: ReactNode) => <details className="rounded-md border p-3"><summary className="cursor-pointer font-medium focus-visible:outline focus-visible:outline-2">{label(name)}</summary><div className="mt-3 space-y-3">{children}</div></details>;
   const truncated = (value?: boolean) => value ? <p className="text-xs text-muted-foreground">{label('truncated')}</p> : null;
   const mem = s?.memory.data;
