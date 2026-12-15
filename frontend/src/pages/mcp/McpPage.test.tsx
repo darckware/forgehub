@@ -67,5 +67,6 @@ describe("McpPage tabs", () => {
     expect(screen.getByText("Athos")).toBeInTheDocument();
     expect(screen.getByText("Dartan")).toBeInTheDocument();
     expect(screen.queryByText("coreti")).not.toBeInTheDocument();
+    expect(screen.getByText("Exibindo 1–2 de 2 registros")).toBeInTheDocument();
   });
 });

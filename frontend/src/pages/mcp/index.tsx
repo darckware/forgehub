@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import {
@@ -23,6 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Pager, TABLE_PAGE_SIZE_OPTIONS } from "@/components/ui/pager";
 import { McpServerManager } from "@/components/mcp/McpServerManager";
 import {
   useAgentsMcpOverview,
@@ -121,6 +122,8 @@ function AgentPanel({ agent }: { agent: AgentMcpOverviewItem }) {
 export default function McpPage() {
   const { t } = useTranslation("agent");
   const [activeTab, setActiveTab] = useState<"coverage" | "byAgent">("coverage");
+  const [agentPage, setAgentPage] = useState(1);
+  const [agentPageSize, setAgentPageSize] = useState(10);
   const { data, isLoading, isError, error, isFetching, refetch } = useAgentsMcpOverview();
   // The real sync: reads each runtime off the host instead of the Foundation
   // docs, which is what left an installed agent showing as "no runtime".
@@ -128,6 +131,18 @@ export default function McpPage() {
 
   const agents = useMemo(() => data?.agents ?? [], [data]);
   const supported = useMemo(() => agents.filter((a) => a.supported), [agents]);
+
+  useEffect(() => {
+    const maxPage = Math.max(1, Math.ceil(agents.length / Math.max(1, agentPageSize)));
+    if (agentPage > maxPage) {
+      setAgentPage(maxPage);
+    }
+  }, [agents.length, agentPage, agentPageSize]);
+
+  const paginatedAgents = useMemo(() => {
+    const start = (agentPage - 1) * agentPageSize;
+    return agents.slice(start, start + agentPageSize);
+  }, [agents, agentPage, agentPageSize]);
   const serverNames = useMemo(() => {
     const names = new Set<string>();
     for (const agent of agents) for (const server of agent.servers) names.add(server.name);
@@ -322,10 +337,23 @@ export default function McpPage() {
                 <CardDescription>{t("mcp.page.byAgentDescription")}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
-                {agents.map((agent) => (
+                {paginatedAgents.map((agent) => (
                   <AgentPanel key={agent.agent_id} agent={agent} />
                 ))}
               </CardContent>
+              {agents.length > 0 && (
+                <Pager
+                  page={agentPage}
+                  pageSize={agentPageSize}
+                  total={agents.length}
+                  pageSizeOptions={TABLE_PAGE_SIZE_OPTIONS}
+                  onPageChange={setAgentPage}
+                  onPageSizeChange={(nextSize) => {
+                    setAgentPageSize(nextSize);
+                    setAgentPage(1);
+                  }}
+                />
+              )}
             </Card>
           )}
         </>
