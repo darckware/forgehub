@@ -338,6 +338,7 @@
       "title": "MCP Servers",
       "subtitle": "Which MCP servers each agent loads, across every runtime in the ecosystem.",
       "coverageTitle": "Coverage",
+      "coverageTab": "Coverage by application",
       "coverageDescription": "One row per server, one column per agent that can load MCP servers.",
       "serverColumn": "Server",
       "present": "Installed",

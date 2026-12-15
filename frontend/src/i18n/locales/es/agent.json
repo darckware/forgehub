@@ -344,6 +344,7 @@
       "title": "Servidores MCP",
       "subtitle": "Qué servidores MCP cada agente carga, a través de cada tiempo de ejecución en el ecosistema.",
       "coverageTitle": "Cobertura",
+      "coverageTab": "Cobertura por aplicación",
       "coverageDescription": "Una fila por servidor, una columna por agente que puede cargar servidores MCP.",
       "serverColumn": "Servidor",
       "present": "Instalado",

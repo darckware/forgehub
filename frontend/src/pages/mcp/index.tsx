@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import {
   AlertCircle,
   AlertTriangle,
+  Bot,
   ChevronDown,
   ChevronRight,
   Loader2,
@@ -119,6 +120,7 @@ function AgentPanel({ agent }: { agent: AgentMcpOverviewItem }) {
 
 export default function McpPage() {
   const { t } = useTranslation("agent");
+  const [activeTab, setActiveTab] = useState<"coverage" | "byAgent">("coverage");
   const { data, isLoading, isError, error, isFetching, refetch } = useAgentsMcpOverview();
   // The real sync: reads each runtime off the host instead of the Foundation
   // docs, which is what left an installed agent showing as "no runtime".
@@ -223,23 +225,60 @@ export default function McpPage() {
 
       {!isLoading && !isError && (
         <>
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-xl">
-                <Server className="h-5 w-5" />
-                {t("mcp.page.coverageTitle")}
-              </CardTitle>
-              <CardDescription>{t("mcp.page.coverageDescription")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {serverNames.length === 0 ? (
-                <p className="rounded-md border border-dashed p-6 text-center text-sm italic text-muted-foreground">
-                  {t("mcp.page.noServers")}
-                </p>
-              ) : (
-                // Thirteen agents -- the matrix scrolls sideways inside the
-                // card rather than making the page scroll.
-                <div className="overflow-x-auto">
+          <div role="tablist" aria-label={t("mcp.page.title")} className="flex items-center gap-1 border-b border-border">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "coverage"}
+              onClick={() => setActiveTab("coverage")}
+              className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+                activeTab === "coverage"
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Server className="h-4 w-4" />
+              {t("mcp.page.coverageTab", { defaultValue: "Cobertura por aplicação" })}
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                {serverNames.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "byAgent"}
+              onClick={() => setActiveTab("byAgent")}
+              className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+                activeTab === "byAgent"
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Bot className="h-4 w-4" />
+              {t("mcp.page.byAgentTitle")}
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                {agents.length}
+              </span>
+            </button>
+          </div>
+
+          {activeTab === "coverage" && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-xl">
+                  <Server className="h-5 w-5" />
+                  {t("mcp.page.coverageTab", { defaultValue: "Cobertura por aplicação" })}
+                </CardTitle>
+                <CardDescription>{t("mcp.page.coverageDescription")}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {serverNames.length === 0 ? (
+                  <p className="rounded-md border border-dashed p-6 text-center text-sm italic text-muted-foreground">
+                    {t("mcp.page.noServers")}
+                  </p>
+                ) : (
+                  // Thirteen agents -- the matrix scrolls sideways inside the
+                  // card rather than making the page scroll.
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -268,22 +307,27 @@ export default function McpPage() {
                       ))}
                     </TableBody>
                   </Table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-xl">{t("mcp.page.byAgentTitle")}</CardTitle>
-              <CardDescription>{t("mcp.page.byAgentDescription")}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {agents.map((agent) => (
-                <AgentPanel key={agent.agent_id} agent={agent} />
-              ))}
-            </CardContent>
-          </Card>
+          {activeTab === "byAgent" && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-xl">
+                  <Bot className="h-5 w-5" />
+                  {t("mcp.page.byAgentTitle")}
+                </CardTitle>
+                <CardDescription>{t("mcp.page.byAgentDescription")}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {agents.map((agent) => (
+                  <AgentPanel key={agent.agent_id} agent={agent} />
+                ))}
+              </CardContent>
+            </Card>
+          )}
         </>
       )}
     </div>
