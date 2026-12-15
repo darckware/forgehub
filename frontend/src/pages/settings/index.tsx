@@ -16,14 +16,7 @@ import { type AppConfig, useAppConfig, useUpdateAppConfig } from "@/hooks/useApp
 import { useForgeRouterServices } from "@/hooks/useAgent";
 import { useForgeRouterVirtualModels } from "@/hooks/useOrchestration";
 
-// Every IANA zone name as <datalist> suggestions (2026-07-29, Marcelo:
-// "adicione o timezone para todos os países" -- the previous list only had
-// 6 hand-picked entries). Intl.supportedValuesOf("timeZone") returns the
-// full ~400-entry tz database the browser itself ships (all countries,
-// every region), so there's no static list to maintain here. Falls back to
-// a small hand-picked set for the rare pre-2022 browser that doesn't
-// implement it -- the field still accepts any valid zone name typed by
-// hand regardless, validated by the backend (zoneinfo) on save.
+// Older browsers may lack the IANA catalog. Keep the saved zone selectable too.
 const FALLBACK_TIMEZONES = [
   "America/Sao_Paulo",
   "America/New_York",
@@ -40,12 +33,7 @@ type IntlWithSupportedValuesOf = typeof Intl & { supportedValuesOf?: (key: "time
 const ALL_TIMEZONES: string[] =
   (Intl as IntlWithSupportedValuesOf).supportedValuesOf?.("timeZone") ?? FALLBACK_TIMEZONES;
 
-// UTC offset per zone (e.g. "GMT-3") -- 2026-07-29, Marcelo: "adicione a
-// diferença da hora: America/Sao_Paulo -3h". Computed once at module load,
-// today's offset (DST-observing zones can differ by season, but this is a
-// picker label, not a live clock). The <option>'s text content becomes the
-// datalist suggestion's visible label in Chrome/Firefox while `value`
-// (the bare zone name) stays what actually gets typed into the field.
+// Display the current offset while storing only the IANA name.
 function utcOffsetLabel(tz: string): string {
   try {
     const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "shortOffset" }).formatToParts(new Date());
@@ -54,7 +42,7 @@ function utcOffsetLabel(tz: string): string {
     return "";
   }
 }
-const TIMEZONE_OPTIONS: { tz: string; label: string }[] = ALL_TIMEZONES.map((tz) => ({
+const TIMEZONE_OPTIONS = [...new Set([...ALL_TIMEZONES, "UTC"])].map((tz) => ({
   tz,
   label: `${tz} (${utcOffsetLabel(tz)})`,
 }));
@@ -411,21 +399,22 @@ export default function SettingsPage({ section = "all" }: { section?: SettingsSe
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="timezone">{t("settings.general.timezone.label")}</Label>
-            <Input
+            <Select
               id="timezone"
-              list="timezone-suggestions"
+              aria-describedby="timezone-help"
               value={form.timezone}
               onChange={(e) => setForm({ ...form, timezone: e.target.value })}
-              placeholder="America/Sao_Paulo"
-            />
-            <datalist id="timezone-suggestions">
+            >
+              {data?.timezone && !TIMEZONE_OPTIONS.some(({ tz }) => tz === data.timezone) && (
+                <option value={data.timezone}>{data.timezone}</option>
+              )}
               {TIMEZONE_OPTIONS.map(({ tz, label }) => (
                 <option key={tz} value={tz}>
                   {label}
                 </option>
               ))}
-            </datalist>
-            <p className="text-xs text-muted-foreground">
+            </Select>
+            <p id="timezone-help" className="text-xs text-muted-foreground">
               {t("settings.general.timezone.help")}
             </p>
           </div>

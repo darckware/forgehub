@@ -67,6 +67,18 @@ describe("UsersPage ForgeRouter parity", () => {
     updateMutateAsync.mockReset();
   });
 
+  it.each([390, 1440])("keeps connections in the editor only at %ipx", (width) => {
+    vi.stubGlobal("innerWidth", width);
+    try {
+      render(<UsersPage />);
+      expect(screen.queryAllByRole("button", { name: "users.connections.title" })).toHaveLength(0);
+      fireEvent.click(screen.getAllByRole("button", { name: "users.action.edit" })[0]);
+      expect(screen.getByTestId("user-connections")).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("renders editor in place of table, generates strong password, and defaults must_change_password to true", () => {
     render(<UsersPage />);
 

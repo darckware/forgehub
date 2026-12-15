@@ -23,7 +23,7 @@ const mutateAsync = vi.fn(async (payload) => payload);
 
 vi.mock("@/hooks/useAppConfig", () => ({
   useAppConfig: () => ({ data: appConfig, isLoading: false, isError: false }),
-  useUpdateAppConfig: () => ({ mutateAsync, isPending: false, isSuccess: false, isError: false }),
+  useUpdateAppConfig: () => ({ mutate: mutateAsync, mutateAsync, isPending: false, isSuccess: false, isError: false }),
 }));
 vi.mock("@/hooks/useAgent", () => ({ useForgeRouterServices: () => ({ data: [] }) }));
 vi.mock("@/hooks/useOrchestration", () => ({ useForgeRouterVirtualModels: () => ({ data: [], isLoading: false }) }));
@@ -35,6 +35,16 @@ beforeEach(async () => {
     avatar_data_url: null, totp_enabled: false, is_active: true,
     is_admin: true, profile_id: null, ui_language: "en",
   }, {});
+});
+
+it("selects the saved timezone and submits only the IANA name", () => {
+  render(<QueryClientProvider client={new QueryClient()}><SettingsPage section="general" /></QueryClientProvider>);
+  const zone = screen.getByRole("combobox", { name: "Timezone" });
+  expect(zone).toHaveValue("America/Sao_Paulo");
+  expect(screen.getByRole("option", { name: /America\/Sao_Paulo .*GMT/ })).toBeInTheDocument();
+  fireEvent.change(zone, { target: { value: "UTC" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(mutateAsync).toHaveBeenCalledWith({ ...appConfig, timezone: "UTC" });
 });
 
 it("separates the current account language from the default for new users", async () => {

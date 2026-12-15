@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, Bot, KeyRound, Laptop, Loader2, LockOpen, Pencil, Plus, Search, ShieldCheck, Trash2, User as UserIcon, UsersRound } from "lucide-react";
+import { ArrowLeft, Bot, KeyRound, Loader2, LockOpen, Pencil, Plus, Search, ShieldCheck, Trash2, User as UserIcon, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -301,16 +301,6 @@ export default function UsersPage() {
                               aria-label={t("users.action.edit")}
                             >
                               <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-7 w-7"
-                              onClick={() => setEditing(u)}
-                              title={t("users.connections.title")}
-                              aria-label={t("users.connections.title")}
-                            >
-                              <Laptop className="h-3.5 w-3.5" />
                             </Button>
                             {u.is_locked && (
                               <Button
