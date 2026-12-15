@@ -438,7 +438,9 @@ class ControlledBrowserBroker:
         if action != "close" and policy_mode == "allowlist" and not normalized_hosts:
             raise HTTPException(403, "Controlled browser has no allowed domains configured")
 
-        if action == "navigate":
+        # Reject denied previews before allocating a slot. Navigation still
+        # validates the destination independently before contacting Chromium.
+        if action == "navigate" or (action == "open" and url):
             await asyncio.to_thread(
                 check_controlled_url,
                 url or "",
@@ -481,6 +483,10 @@ class ControlledBrowserBroker:
                     ).fetchone()[0]
                     if active_count >= 4:
                         raise HTTPException(409, "Controlled browser session capacity reached")
+                    # Reopening can beat the periodic expiration sweep. Dispose
+                    # before replacing the only reference to the old context.
+                    if session and not session[3] and session[0]:
+                        await self.cdp(None, "Target.disposeBrowserContext", {"browserContextId": session[0]})
                     ttl = max(60, min(int(ttl_seconds), 3600))
                     db.execute(
                         "INSERT OR REPLACE INTO controlled_sessions(scope, agent_name, context, target, current_url, created_at, expires, closed) "

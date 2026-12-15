@@ -55,6 +55,8 @@ interface BlocklistsResponse {
   total_ips_count: number;
 }
 
+const DEFAULT_ADDRESS = "https://google.com";
+
 interface BrowserSession {
   scope: string;
   agent_name: string;
@@ -121,7 +123,11 @@ export default function ControlledBrowserPage() {
 
   // Live browser viewer state
   const [selectedScope, setSelectedScope] = useState<string>("");
-  const [addressUrl, setAddressUrl] = useState<string>("https://console.groq.com");
+  const [addressUrl, setAddressUrl] = useState(DEFAULT_ADDRESS);
+  useEffect(() => {
+    const current = sessions.find((session) => session.scope === selectedScope)?.current_url;
+    setAddressUrl(current && current !== "about:blank" ? current : DEFAULT_ADDRESS);
+  }, [selectedScope]);
   const [screenshot, setScreenshot] = useState<ScreenshotResponse | null>(null);
   const [viewerBusy, setViewerBusy] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -464,7 +470,7 @@ export default function ControlledBrowserPage() {
   function normalizeAndValidateUrl(raw: string): string | null {
     const trimmed = raw.trim();
     if (!trimmed) {
-      setError("Informe um link/URL para iniciar a sessão (ex.: https://console.groq.com).");
+      setError(`Informe um endereço para iniciar a sessão (ex.: ${DEFAULT_ADDRESS}).`);
       addressInputRef.current?.focus();
       return null;
     }
@@ -478,7 +484,7 @@ export default function ControlledBrowserPage() {
       }
       return candidate;
     } catch {
-      setError("Link inválido. Informe uma URL válida (ex.: https://console.groq.com).");
+      setError(`Link inválido. Informe uma URL válida (ex.: ${DEFAULT_ADDRESS}).`);
       addressInputRef.current?.focus();
       return null;
     }
@@ -734,7 +740,7 @@ export default function ControlledBrowserPage() {
                 value={addressUrl}
                 onChange={(e) => setAddressUrl(e.target.value)}
                 disabled={viewerBusy}
-                placeholder="https://console.groq.com"
+                placeholder={DEFAULT_ADDRESS}
                 className="flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-mono focus:border-sky-500 focus:outline-none disabled:opacity-50"
               />
               <button

@@ -83,6 +83,19 @@ describe("ControlledBrowserPage", () => {
     });
   });
 
+  it("defaults to Google and opens the session only on request", async () => {
+    render(<ControlledBrowserPage />);
+    const address = await screen.findByDisplayValue("https://google.com");
+    expect(postMock).not.toHaveBeenCalled();
+    fireEvent.change(address, { target: { value: "https://example.org" } });
+    expect(address).toHaveValue("https://example.org");
+    fireEvent.change(address, { target: { value: "https://google.com" } });
+    postMock.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(screen.getByRole("button", { name: "Ir" }));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith(
+      "/api/v1/controlled-browser/sessions/open", { url: "https://google.com" }));
+  });
+
   it("renders icon-only header buttons with accessible labels and toggles fullscreen with Escape exit", async () => {
     render(<ControlledBrowserPage />);
     await waitFor(() => expect(screen.getByText("Navegador Controlado")).toBeInTheDocument());

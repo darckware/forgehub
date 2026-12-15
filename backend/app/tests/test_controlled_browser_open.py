@@ -1,10 +1,13 @@
 """Regression tests for controlled browser open session validation and bridge schema."""
 import importlib.util
 import sys
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 
 from app.main import app
@@ -64,3 +67,53 @@ async def test_open_controlled_browser_session_requires_valid_url(admin_headers)
             json={"url": "not-a-valid-host"},
         )
         assert r_invalid.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_admin_session_lifecycle(tmp_path, monkeypatch):
+    from app.api.routes import controlled_browser as routes
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "host-bridge"))
+    import controlled_browser as bridge
+
+    calls = []
+
+    async def cdp(target, method, params):
+        calls.append(method)
+        return {"browserContextId": "ctx", "targetId": "tab", "frameId": "frame"}
+
+    local = FastAPI()
+    bridge.register_controlled_browser(local, lambda _: None, AsyncMock(), cdp, tmp_path / "test.db")
+    monkeypatch.setattr(routes.httpx, "AsyncClient", lambda **kw: AsyncClient(
+        transport=ASGITransport(app=local), base_url="http://bridge"))
+    policy = SimpleNamespace(policy_mode="allowlist", allowed_domains=["1.1.1.1"],
+                             blocked_domains=[], session_ttl_seconds=600)
+    monkeypatch.setattr(routes, "get_or_create_policy", AsyncMock(return_value=policy))
+    admin = SimpleNamespace(principal_id=uuid4(), display_name="Test")
+    scope = f"controlled:admin:{admin.principal_id}"
+    with pytest.raises(HTTPException) as blocked:
+        await routes.admin_open_preview_session(
+            routes.AdminOpenSessionRequest(url="https://example.org"), admin, None)
+    assert blocked.value.status_code == 403
+    assert calls == []
+    url = "https://1.1.1.1/"
+    result = await routes.admin_open_preview_session(routes.AdminOpenSessionRequest(url=url), admin, None)
+    assert result["scope"] == scope and result["url"] == url
+    assert calls == ["Target.createBrowserContext", "Target.createTarget", "Page.navigate"]
+    nav = routes.AdminNavigateRequest(url=url)
+    await routes.admin_navigate_controlled_browser(scope, nav, admin, None)
+    assert calls.count("Target.createTarget") == 1
+    broker = bridge.ControlledBrowserBroker(tmp_path / "test.db", cdp)
+    with broker.connect() as db:
+        db.execute("UPDATE controlled_sessions SET expires=0 WHERE scope=?", (scope,))
+    await routes.admin_navigate_controlled_browser(scope, nav, admin, None)
+    assert calls.count("Target.createTarget") == 2
+    assert calls[-4:] == ["Target.disposeBrowserContext", "Target.createBrowserContext",
+                          "Target.createTarget", "Page.navigate"]
+    with pytest.raises(HTTPException) as expired:
+        await routes.admin_navigate_controlled_browser(f"controlled:{uuid4()}", nav, admin, None)
+    assert expired.value.status_code == 409 and "sessão" in expired.value.detail.lower()
+    with pytest.raises(HTTPException) as denied:
+        await routes.admin_navigate_controlled_browser(
+            scope, routes.AdminNavigateRequest(url="https://example.org"), admin, None)
+    assert denied.value.status_code == 403
+    assert calls.count("Target.createTarget") == 2 and calls.count("Page.navigate") == 3

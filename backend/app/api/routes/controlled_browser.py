@@ -576,7 +576,7 @@ def _validate_admin_session_url(raw_url: str) -> str:
     if not cleaned:
         raise HTTPException(
             400,
-            "Informe um link/URL para iniciar a sessão (ex.: https://console.groq.com).",
+            "Informe um link/URL para iniciar a sessão (ex.: https://google.com).",
         )
     if not cleaned.startswith(("http://", "https://")):
         cleaned = f"https://{cleaned}"
@@ -586,7 +586,7 @@ def _validate_admin_session_url(raw_url: str) -> str:
     if parsed.scheme not in {"http", "https"} or not host or ("." not in host and host != "localhost"):
         raise HTTPException(
             400,
-            "Link inválido. Informe uma URL válida (ex.: https://console.groq.com).",
+            "Link inválido. Informe uma URL válida (ex.: https://google.com).",
         )
     return cleaned
 
@@ -598,36 +598,53 @@ async def admin_open_preview_session(
     db: AsyncSession = Depends(get_db),
 ):
     target_url = _validate_admin_session_url(payload.url if payload else "")
-    policy = await get_or_create_policy(db)
     scope = f"controlled:admin:{principal.principal_id}"
+    data = await _navigate_preview(scope, target_url, principal, db)
+    return {"scope": scope, **data}
+
+
+async def _navigate_preview(scope: str, url: str, principal: ActorPrincipal, db: AsyncSession):
+    policy = await get_or_create_policy(db)
     mode = policy.policy_mode or "allowlist"
-    if mode == "allowlist" and not (policy.allowed_domains or []):
-        raise HTTPException(400, "Adicione pelo menos um domínio autorizado na aba Configurações (ou mude para Lista Negra) antes de abrir a sessão.")
+    if mode == "allowlist" and not policy.allowed_domains:
+        raise HTTPException(400, "Adicione um domínio autorizado em Configurações antes de navegar.")
+    command = {
+        "scope": scope,
+        "agent_name": f"Admin ({principal.display_name})",
+        "policy_mode": mode,
+        "allowed_hosts": list(policy.allowed_domains or []),
+        "blocked_hosts": list(policy.blocked_domains or []),
+        "ttl_seconds": policy.session_ttl_seconds,
+    }
+
+    async def send(client: httpx.AsyncClient, action: str, **params):
+        response = await client.post(
+            f"{settings.CHAT_BRIDGE_URL}/v1/controlled-browser/command",
+            headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
+            json={**command, "action": action, **params},
+        )
+        if response.status_code >= 400:
+            if response.status_code == 409 and "capacity reached" in response.text:
+                raise HTTPException(409, "Limite de sessões atingido. Encerre uma sessão e tente novamente.")
+            if response.status_code == 409 and "session missing" in response.text:
+                raise HTTPException(409, "Sessão indisponível ou expirada. Atualize a lista de sessões.")
+            messages = {
+                403: "A política de navegação não permite acessar este endereço.",
+                422: "Informe um endereço HTTPS público válido, sem credenciais.",
+            }
+            raise HTTPException(response.status_code, messages.get(
+                response.status_code, "Não foi possível concluir a operação no navegador controlado."))
+        return response.json()
+
     try:
         async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.post(
-                f"{settings.CHAT_BRIDGE_URL}/v1/controlled-browser/command",
-                headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
-                json={
-                    "scope": scope,
-                    "agent_name": f"Admin ({principal.display_name})",
-                    "action": "navigate",
-                    "url": target_url,
-                    "policy_mode": mode,
-                    "allowed_hosts": list(policy.allowed_domains or []),
-                    "blocked_hosts": list(policy.blocked_domains or []),
-                    "ttl_seconds": policy.session_ttl_seconds,
-                },
-            )
-            if resp.status_code >= 400:
-                detail = resp.json().get("detail") if resp.headers.get("content-type", "").startswith("application/json") else resp.text
-                raise HTTPException(resp.status_code, str(detail))
-            data = resp.json()
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(502, "Não foi possível conectar ao bridge Chromium na VPS.") from None
-    return {"scope": scope, **data}
+            # The bridge reuses a live session without extending its TTL.
+            # Never create sessions on behalf of an agent or another admin.
+            if scope == f"controlled:admin:{principal.principal_id}":
+                await send(client, "open", url=url)
+            return await send(client, "navigate", url=url)
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(502, "Falha na comunicação com o navegador controlado.") from None
 
 
 @router.get("/sessions/{scope:path}/screenshot")
@@ -665,32 +682,7 @@ async def admin_navigate_controlled_browser(
     clean_scope = scope.strip()
     if not _SCOPE_RE.match(clean_scope):
         raise HTTPException(422, "Invalid session scope")
-    policy = await get_or_create_policy(db)
-    mode = policy.policy_mode or "allowlist"
-    try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.post(
-                f"{settings.CHAT_BRIDGE_URL}/v1/controlled-browser/command",
-                headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
-                json={
-                    "scope": clean_scope,
-                    "agent_name": f"Admin ({principal.display_name})",
-                    "action": "navigate",
-                    "policy_mode": mode,
-                    "allowed_hosts": list(policy.allowed_domains or []),
-                    "blocked_hosts": list(policy.blocked_domains or []),
-                    "url": payload.url.strip(),
-                    "ttl_seconds": policy.session_ttl_seconds,
-                },
-            )
-            if resp.status_code >= 400:
-                detail = resp.json().get("detail") if resp.headers.get("content-type", "").startswith("application/json") else resp.text
-                raise HTTPException(resp.status_code, str(detail))
-            return resp.json()
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(502, "Erro ao navegar no navegador controlado.") from None
+    return await _navigate_preview(clean_scope, _validate_admin_session_url(payload.url), principal, db)
 
 
 @router.post("/sessions/{scope:path}/close")
