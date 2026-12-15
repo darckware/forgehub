@@ -720,11 +720,7 @@ export default function ControlledBrowserPage() {
   return (
     <div
       data-testid="controlled-browser-root"
-      className={
-        isFullscreen
-          ? "fixed inset-0 z-50 flex h-dvh w-screen flex-col space-y-4 overflow-y-auto bg-background p-4 sm:p-6"
-          : "mx-auto max-w-6xl space-y-5 p-4 sm:p-6"
-      }
+      className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
@@ -760,15 +756,6 @@ export default function ControlledBrowserPage() {
             }`}
           >
             <Power className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsFullscreen((v) => !v)}
-            title={fullscreenLabel}
-            aria-label={fullscreenLabel}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-accent"
-          >
-            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
         </div>
       </div>
@@ -833,7 +820,14 @@ export default function ControlledBrowserPage() {
 
       {/* TAB 1: LIVE BROWSER VIEWER */}
       {activeTab === "browser" && (
-        <section className={`rounded-xl border border-border bg-card overflow-hidden ${isFullscreen ? "flex flex-1 flex-col min-h-0" : ""}`}>
+        <section
+          data-testid="controlled-browser-viewer"
+          className={
+            isFullscreen
+              ? "fixed inset-0 z-50 flex h-dvh w-screen flex-col overflow-hidden bg-card"
+              : "rounded-xl border border-border bg-card overflow-hidden"
+          }
+        >
           {/* Toolbar */}
           <div className="flex flex-col gap-3 border-b border-border bg-background/60 p-3.5 lg:flex-row lg:items-center">
             <div className="flex flex-wrap items-center gap-2">
@@ -910,11 +904,20 @@ export default function ControlledBrowserPage() {
                 Ir
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
+              <button
+                type="button"
+                onClick={() => setIsFullscreen((v) => !v)}
+                title={fullscreenLabel}
+                aria-label={fullscreenLabel}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent"
+              >
+                {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </button>
             </form>
           </div>
 
           {/* Live Viewport */}
-          <div className={`bg-slate-950 flex flex-col items-center justify-center p-4 ${isFullscreen ? "flex-1 min-h-0 overflow-auto" : "min-h-[480px]"}`}>
+          <div className={`bg-slate-950 flex flex-col items-center justify-center p-3 ${isFullscreen ? "flex-1 min-h-0 overflow-auto" : "min-h-[480px]"}`}>
             {!selectedScope ? (
               <div className="max-w-md text-center space-y-3 py-16">
                 <Monitor className="h-10 w-10 text-slate-600 mx-auto" />
@@ -926,25 +929,6 @@ export default function ControlledBrowserPage() {
                   tela aparece aqui ao vivo. Você também pode clicar em <strong>Abrir sessão</strong> acima para
                   testar os domínios permitidos.
                 </p>
-                <div className="pt-2 flex flex-wrap justify-center gap-2">
-                  <button
-                    type="button"
-                    disabled={viewerBusy}
-                    onClick={handleOpenPreviewSession}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-                  >
-                    <Play className="h-3.5 w-3.5" />
-                    Abrir sessão de teste
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("settings")}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-4 py-2 text-xs font-medium hover:bg-accent"
-                  >
-                    <Settings className="h-3.5 w-3.5" />
-                    Ir para Configurações
-                  </button>
-                </div>
               </div>
             ) : screenshot?.scope === selectedScope ? (
               <div className="w-full space-y-2">

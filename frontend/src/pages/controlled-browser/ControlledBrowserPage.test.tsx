@@ -118,23 +118,26 @@ describe("ControlledBrowserPage", () => {
       "/api/v1/controlled-browser/sessions/open", { url: "https://google.com" }));
   });
 
-  it("renders icon-only header buttons with accessible labels and toggles fullscreen with Escape exit", async () => {
+  it("places fullscreen inside browser toolbar, removes duplicate empty-state buttons, and exits with Escape", async () => {
     render(<ControlledBrowserPage />);
     await waitFor(() => expect(screen.getByText("Navegador Controlado")).toBeInTheDocument());
 
     expect(screen.getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Desativado \(Kill-switch OFF/i })).toBeInTheDocument();
-    const fsBtn = screen.getByRole("button", { name: "Tela cheia" });
+    expect(screen.queryByRole("button", { name: "Abrir sessão de teste" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ir para Configurações" })).not.toBeInTheDocument();
 
-    const root = screen.getByTestId("controlled-browser-root");
-    expect(root.className).not.toContain("fixed inset-0");
+    const viewer = screen.getByTestId("controlled-browser-viewer");
+    const fsBtn = screen.getByRole("button", { name: "Tela cheia" });
+    expect(viewer).toContainElement(fsBtn);
+    expect(viewer.className).not.toContain("fixed inset-0");
 
     fireEvent.click(fsBtn);
-    expect(root.className).toContain("fixed inset-0");
+    expect(viewer.className).toContain("fixed inset-0");
     expect(screen.getByRole("button", { name: "Sair da tela cheia (Esc)" })).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(root.className).not.toContain("fixed inset-0");
+    expect(viewer.className).not.toContain("fixed inset-0");
   });
 
   it("shows active agents, blocklist feeds, and auto-update controls in Configurações tab", async () => {
