@@ -857,14 +857,6 @@ export default function ControlledBrowserPage() {
 
               {selectedScope && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => fetchScreenshot(selectedScope)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs hover:bg-accent"
-                    title="Atualizar imagem"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  </button>
                   <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
                     <input
                       type="checkbox"
@@ -903,6 +895,21 @@ export default function ControlledBrowserPage() {
               >
                 Ir
                 <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedScope) {
+                    void fetchScreenshot(selectedScope);
+                  } else {
+                    void loadAll();
+                  }
+                }}
+                title="Atualizar navegador"
+                aria-label="Atualizar navegador"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent"
+              >
+                <RefreshCw className="h-4 w-4" />
               </button>
               <button
                 type="button"

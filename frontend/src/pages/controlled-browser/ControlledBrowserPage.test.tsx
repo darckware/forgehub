@@ -128,7 +128,9 @@ describe("ControlledBrowserPage", () => {
     expect(screen.queryByRole("button", { name: "Ir para Configurações" })).not.toBeInTheDocument();
 
     const viewer = screen.getByTestId("controlled-browser-viewer");
+    const refreshViewerBtn = screen.getByRole("button", { name: "Atualizar navegador" });
     const fsBtn = screen.getByRole("button", { name: "Tela cheia" });
+    expect(viewer).toContainElement(refreshViewerBtn);
     expect(viewer).toContainElement(fsBtn);
     expect(viewer.className).not.toContain("fixed inset-0");
 
