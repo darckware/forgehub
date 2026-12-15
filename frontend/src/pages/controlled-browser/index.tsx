@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   Bot,
   CheckCircle2,
+  CheckSquare,
+  ClipboardPaste,
+  Copy,
   Globe,
   GlobeLock,
   Maximize2,
@@ -95,12 +99,22 @@ function extractErrorDetail(err: unknown, fallback: string): string {
 }
 
 type PreviewEvent = { kind: "click" | "scroll"; x: number; y: number; delta?: number; count?: number }
+  | { kind: "drag"; x: number; y: number; x2: number; y2: number }
+  | { kind: "nav"; direction: "back" | "forward" | "reload" }
   | { kind: "copy" | "selectAll" }
   | { kind: "text"; text: string } | { kind: "key"; key: string; shift?: boolean };
 
-function PreviewScreen({ shot, interactive, refresh, report }: {
+interface PreviewControlsHandle {
+  selectAll: () => void;
+  copy: () => void;
+  paste: () => void;
+  nav: (direction: "back" | "forward" | "reload") => void;
+}
+
+function PreviewScreen({ shot, interactive, refresh, report, controlsRef }: {
   shot: ScreenshotResponse; interactive: boolean; refresh: (scope: string) => Promise<void>;
   report: (message: string | null) => void;
+  controlsRef?: React.MutableRefObject<PreviewControlsHandle | null>;
 }) {
   const image = useRef<HTMLImageElement>(null);
   const keyboard = useRef<HTMLTextAreaElement>(null);
@@ -108,8 +122,8 @@ function PreviewScreen({ shot, interactive, refresh, report }: {
   const generation = useRef(0);
   const queue = useRef(Promise.resolve());
   const timer = useRef<number>();
-  const start = useRef<number>();
-  const lastTap = useRef({ x: 0, y: 0, time: 0 });
+  const start = useRef<{ x: number; y: number; pointerType: string }>();
+  const lastTap = useRef({ x: 0, y: 0, time: 0, count: 0 });
   const cancel = useCallback(() => {
     generation.current++;
     focus.current = null;
@@ -136,9 +150,14 @@ function PreviewScreen({ shot, interactive, refresh, report }: {
         }
         await navigator.clipboard.writeText(result.selection);
       }
-      if (event.kind === "click" || (event.kind === "key" && event.key === "Tab")) focus.current = result.focus;
+      if (event.kind === "click" || event.kind === "drag" || (event.kind === "key" && event.key === "Tab")) {
+        focus.current = result.focus;
+      }
+      if (event.kind === "nav") {
+        focus.current = null;
+      }
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => void refresh(shot.scope), 100);
+      timer.current = window.setTimeout(() => void refresh(shot.scope), event.kind === "nav" ? 500 : 120);
     }).catch(err => {
       if (version !== generation.current) return;
       cancel();
@@ -147,17 +166,24 @@ function PreviewScreen({ shot, interactive, refresh, report }: {
     });
   }, [interactive, shot.scope, shot.document, cancel, refresh, report]);
 
-  const point = useCallback((x: number, y: number, delta?: number) => {
+  const toNormalized = useCallback((clientX: number, clientY: number) => {
     const rect = image.current?.getBoundingClientRect();
-    if (!rect || !rect.width || !rect.height) return;
+    if (!rect || !rect.width || !rect.height) return null;
     const clamp = (n: number) => Math.min(0.99999, Math.max(0, n));
+    return { x: clamp((clientX - rect.left) / rect.width), y: clamp((clientY - rect.top) / rect.height) };
+  }, []);
+
+  const point = useCallback((x: number, y: number, delta?: number) => {
+    const norm = toNormalized(x, y);
+    if (!norm) return;
     const last = lastTap.current;
     const now = performance.now();
-    const count = last.time && now - last.time < 450 && Math.hypot(last.x - x, last.y - y) < 8 ? 2 : 1;
-    lastTap.current = { x, y, time: delta === undefined && count === 1 ? now : 0 };
-    send({ kind: delta === undefined ? "click" : "scroll", count, x: clamp((x - rect.left) / rect.width),
-      y: clamp((y - rect.top) / rect.height), delta });
-  }, [send]);
+    const isMulti = delta === undefined && last.time && now - last.time < 450 && Math.hypot(last.x - x, last.y - y) < 8;
+    const count = isMulti ? Math.min(3, last.count + 1) : 1;
+    lastTap.current = { x, y, time: delta === undefined ? now : 0, count };
+    send({ kind: delta === undefined ? "click" : "scroll", count, x: norm.x, y: norm.y, delta });
+  }, [send, toNormalized]);
+
   useEffect(() => {
     const img = image.current;
     if (!interactive || !img) return;
@@ -170,7 +196,7 @@ function PreviewScreen({ shot, interactive, refresh, report }: {
     return () => img.removeEventListener("wheel", wheel);
   }, [interactive, point]);
 
-  async function paste() {
+  const paste = useCallback(async () => {
     const version = generation.current;
     keyboard.current?.focus({ preventScroll: true });
     try {
@@ -179,39 +205,55 @@ function PreviewScreen({ shot, interactive, refresh, report }: {
     } catch {
       report("Permita o acesso à área de transferência ou use Ctrl+V.");
     }
-  }
+  }, [send, report]);
+
+  useEffect(() => {
+    if (!controlsRef) return;
+    controlsRef.current = interactive
+      ? {
+          selectAll: () => { report(null); send({ kind: "selectAll" }); },
+          copy: () => { report(null); send({ kind: "copy" }); },
+          paste: () => { report(null); void paste(); },
+          nav: (direction) => { report(null); send({ kind: "nav", direction }); },
+        }
+      : null;
+    return () => {
+      if (controlsRef) controlsRef.current = null;
+    };
+  }, [controlsRef, interactive, send, paste, report]);
 
   return <div className="relative">
-    {interactive && <div className="mb-2 flex flex-wrap gap-2 text-xs">
-      {(["Selecionar tudo", "Copiar", "Colar"] as const).map(label =>
-        <button type="button" key={label} className="rounded border border-border px-3 py-2 hover:bg-accent"
-          onMouseDown={e => e.preventDefault()}
-          onClick={() => {
-            report(null);
-            if (label === "Colar") void paste();
-            else send({ kind: label === "Copiar" ? "copy" : "selectAll" });
-          }}>{label}</button>)}
-    </div>}
     <img ref={image} draggable={false} src={`data:${shot.mime_type};base64,${shot.image_base64}`}
       alt="Tela ao vivo do Navegador Controlado"
-      className={`w-full rounded-lg border border-slate-800 shadow-lg ${interactive ? "cursor-pointer touch-pinch-zoom" : ""}`}
+      className={`w-full rounded-lg border border-slate-800 shadow-lg select-none ${interactive ? "cursor-default touch-pinch-zoom" : ""}`}
       onPointerDown={e => {
         if (!interactive || !e.isPrimary || e.button !== 0) return;
         e.preventDefault();
-        start.current = e.clientY;
+        start.current = { x: e.clientX, y: e.clientY, pointerType: e.pointerType };
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerCancel={() => { start.current = undefined; }}
       onPointerUp={e => {
         if (!interactive || !e.isPrimary || start.current === undefined) return;
-        const dy = start.current - e.clientY;
+        const origin = start.current;
         start.current = undefined;
         report(null);
-        if (Math.abs(dy) > 8) {
+        const dx = e.clientX - origin.x;
+        const dy = origin.y - e.clientY;
+        const dist = Math.hypot(dx, dy);
+        if (origin.pointerType === "touch" && Math.abs(dy) > 8) {
           point(e.clientX, e.clientY, Math.max(-2000, Math.min(2000, dy * 2)));
           return;
         }
         keyboard.current?.focus({ preventScroll: true });
+        if (origin.pointerType !== "touch" && dist > 5) {
+          const p1 = toNormalized(origin.x, origin.y);
+          const p2 = toNormalized(e.clientX, e.clientY);
+          if (p1 && p2) {
+            send({ kind: "drag", x: p1.x, y: p1.y, x2: p2.x, y2: p2.y });
+            return;
+          }
+        }
         point(e.clientX, e.clientY);
       }}
     />
@@ -245,7 +287,7 @@ function PreviewScreen({ shot, interactive, refresh, report }: {
       }}
     />}
     <p className="mt-1 text-xs text-slate-400">{interactive
-      ? "Toque ou clique para digitar. Use dois toques para selecionar uma palavra. Esc libera o teclado."
+      ? "Clique para focar, arraste para selecionar texto (Ctrl+C/Ctrl+V ou botões da barra). Esc libera o teclado."
       : "Somente visualização"}</p>
   </div>;
 }
@@ -253,6 +295,7 @@ function PreviewScreen({ shot, interactive, refresh, report }: {
 export default function ControlledBrowserPage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("browser");
   const addressInputRef = useRef<HTMLInputElement>(null);
+  const previewControlsRef = useRef<PreviewControlsHandle | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -716,6 +759,12 @@ export default function ControlledBrowserPage() {
 
   const powerLabel = enabled ? "Ativado (clique para bloquear)" : "Desativado (Kill-switch OFF — clique para ativar)";
   const fullscreenLabel = isFullscreen ? "Sair da tela cheia (Esc)" : "Tela cheia";
+  const canInteract =
+    enabled &&
+    !viewerBusy &&
+    screenshot?.scope === selectedScope &&
+    !!screenshot?.document &&
+    !!sessions.find((s) => s.scope === selectedScope)?.interactive;
 
   return (
     <div
@@ -878,7 +927,31 @@ export default function ControlledBrowserPage() {
               )}
             </div>
 
-            <form onSubmit={handleNavigate} className="flex flex-1 items-center gap-2">
+            <form onSubmit={handleNavigate} className="flex flex-1 flex-wrap items-center gap-1.5">
+              {canInteract && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => previewControlsRef.current?.nav("back")}
+                    title="Voltar"
+                    aria-label="Voltar"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => previewControlsRef.current?.nav("forward")}
+                    title="Avançar"
+                    aria-label="Avançar"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent"
+                  >
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
               <input
                 ref={addressInputRef}
                 type="text"
@@ -886,7 +959,7 @@ export default function ControlledBrowserPage() {
                 onChange={(e) => setAddressUrl(e.target.value)}
                 disabled={viewerBusy || observing}
                 placeholder={DEFAULT_ADDRESS}
-                className="flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-mono focus:border-sky-500 focus:outline-none disabled:opacity-50"
+                className="min-w-[160px] flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-mono focus:border-sky-500 focus:outline-none disabled:opacity-50"
               />
               <button
                 type="submit"
@@ -898,8 +971,11 @@ export default function ControlledBrowserPage() {
               </button>
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
-                  if (selectedScope) {
+                  if (canInteract) {
+                    previewControlsRef.current?.nav("reload");
+                  } else if (selectedScope) {
                     void fetchScreenshot(selectedScope);
                   } else {
                     void loadAll();
@@ -911,6 +987,43 @@ export default function ControlledBrowserPage() {
               >
                 <RefreshCw className="h-4 w-4" />
               </button>
+              {canInteract && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => previewControlsRef.current?.selectAll()}
+                    title="Selecionar tudo (Ctrl+A)"
+                    aria-label="Selecionar tudo"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent"
+                  >
+                    <CheckSquare className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => previewControlsRef.current?.copy()}
+                    title="Copiar seleção (Ctrl+C)"
+                    aria-label="Copiar"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent"
+                  >
+                    <Copy className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => previewControlsRef.current?.paste()}
+                    title="Colar (Ctrl+V)"
+                    aria-label="Colar"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-accent"
+                  >
+                    <ClipboardPaste className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => setIsFullscreen((v) => !v)}
@@ -924,7 +1037,11 @@ export default function ControlledBrowserPage() {
           </div>
 
           {/* Live Viewport */}
-          <div className={`bg-slate-950 flex flex-col items-center justify-center p-3 ${isFullscreen ? "flex-1 min-h-0 overflow-auto" : "min-h-[480px]"}`}>
+          <div
+            className={`bg-slate-950 flex flex-col p-3 ${
+              !selectedScope ? "items-center justify-center" : "items-stretch justify-start"
+            } ${isFullscreen ? "flex-1 min-h-0 overflow-auto" : "min-h-[480px]"}`}
+          >
             {!selectedScope ? (
               <div className="max-w-md text-center space-y-3 py-16">
                 <Monitor className="h-10 w-10 text-slate-600 mx-auto" />
@@ -944,9 +1061,8 @@ export default function ControlledBrowserPage() {
                   <span className="truncate ml-3">{screenshot.title}</span>
                 </div>
                 <PreviewScreen key={selectedScope + screenshot.document} shot={screenshot}
-                  interactive={enabled && !viewerBusy && !!screenshot.document &&
-                    !!sessions.find(s => s.scope === selectedScope)?.interactive}
-                  refresh={fetchScreenshot} report={setError} />
+                  interactive={canInteract}
+                  refresh={fetchScreenshot} report={setError} controlsRef={previewControlsRef} />
               </div>
             ) : (
               <div className="text-xs text-slate-400 py-16">

@@ -175,18 +175,23 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "description": (
             "Controls an isolated incognito browser on the ForgeHub VPS, strictly gated by the "
             "administrator's Controlled Browser policy (kill-switch ON, agent explicitly authorized, "
-            "and target domain in the explicit HTTPS allowlist). Actions: open, navigate, read, click, fill, submit, close."
+            "and target domain allowed by policy). Supports navigation, copying, pasting, and filling forms. "
+            "Actions: open, navigate, back, forward, reload, read, click, fill, paste, copy, select, press_key, submit, close."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["open", "navigate", "read", "click", "fill", "submit", "close"],
+                    "enum": [
+                        "open", "navigate", "back", "forward", "reload", "read",
+                        "click", "fill", "paste", "copy", "select", "press_key",
+                        "submit", "close",
+                    ],
                 },
-                "url": {"type": "string", "maxLength": 2048, "description": "Required for action='navigate' (must be in allowlist)."},
-                "selector": {"type": "string", "maxLength": 1000, "description": "CSS selector for click, fill, or submit."},
-                "text": {"type": "string", "maxLength": 10000, "description": "Text value for action='fill'."},
+                "url": {"type": "string", "maxLength": 2048, "description": "Required for action='navigate' (must be allowed by policy)."},
+                "selector": {"type": "string", "maxLength": 1000, "description": "CSS selector for click, fill, select, submit, or optional target for copy/paste/press_key."},
+                "text": {"type": "string", "maxLength": 10000, "description": "Text value for fill/paste/select, or key name for press_key (Enter, Tab, Escape, etc.)."},
             },
             "required": ["action"],
             "additionalProperties": False,
@@ -455,7 +460,11 @@ async def _dispatch_tool(
         from app.api.routes.controlled_browser import execute_controlled_browser_for_agent
 
         action = str(args.get("action") or "").strip()
-        if action not in {"open", "navigate", "read", "click", "fill", "submit", "close"}:
+        if action not in {
+            "open", "navigate", "back", "forward", "reload", "read",
+            "click", "fill", "paste", "copy", "select", "press_key",
+            "submit", "close",
+        }:
             return _tool_text({"error": "invalid_browser_action"}, is_error=True)
         result = await execute_controlled_browser_for_agent(
             db=db,

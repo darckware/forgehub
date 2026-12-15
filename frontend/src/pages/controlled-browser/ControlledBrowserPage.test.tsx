@@ -96,13 +96,17 @@ describe("ControlledBrowserPage", () => {
     expect(screen.getByRole("option", {name: "Admin"})).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ir" })).toHaveProperty("disabled", !interactive);
     if (!interactive) {
-      expect(screen.queryByText("Colar")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Colar" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Voltar" })).toBeNull();
       return;
     }
     postMock.mockResolvedValue({});
-    fireEvent.click(screen.getByText("Selecionar tudo"));
+    fireEvent.click(screen.getByRole("button", { name: "Selecionar tudo" }));
     await waitFor(() => expect(postMock).toHaveBeenCalledWith(
       expect.stringContaining("/input"), {document: "a".repeat(64), event: {kind: "selectAll"}}));
+    fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith(
+      expect.stringContaining("/input"), {document: "a".repeat(64), event: {kind: "nav", direction: "back"}}));
   });
 
   it("defaults to Google and opens the session only on request", async () => {
