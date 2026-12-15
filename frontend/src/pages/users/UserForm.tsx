@@ -14,6 +14,7 @@ import { copyText, generateStrongPassword } from "@/lib/passwordGenerator";
 import type { AuthUser } from "@/store/authStore";
 import { useCreateUser, useUpdateUser, useProfiles } from "@/hooks/useAuth";
 import { useTranslation } from "react-i18next";
+import UserConnections from "./UserConnections";
 
 const schema = z.object({
   username: z.string().trim().min(1).max(100),
@@ -49,6 +50,9 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
   );
   const [allowedIpsText, setAllowedIpsText] = useState<string>(
     (user?.connection_policy?.allowed_ip_ranges ?? []).join(", "),
+  );
+  const [blockedIpsText, setBlockedIpsText] = useState<string>(
+    (user?.connection_policy?.blocked_ip_ranges ?? []).join(", "),
   );
   const copyTimerRef = useRef<number | null>(null);
   const passwordInputId = useId();
@@ -134,11 +138,16 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
       .split(/[\s,;]+/)
       .map((item) => item.trim())
       .filter(Boolean);
+    const blocked_ip_ranges = blockedIpsText
+      .split(/[\s,;]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
     const connection_policy = {
       concurrency,
       timeout_hours: timeoutHours,
       revoke_existing_on_reset: revokeOnReset,
       allowed_ip_ranges,
+      blocked_ip_ranges,
     };
     try {
       if (user) {
@@ -365,6 +374,29 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
             </p>
           </div>
 
+          <div className="rounded-md border border-border bg-background/60 p-3 space-y-1.5 sm:col-span-2">
+            <Label htmlFor="user-blocked-ips" className="text-xs font-medium">
+              {t("users.connectionPolicy.blockedIpsLabel", {
+                defaultValue: "IPs Públicos / Faixas CIDR Bloqueados (opcional)",
+              })}
+            </Label>
+            <Input
+              id="user-blocked-ips"
+              value={blockedIpsText}
+              onChange={(e) => setBlockedIpsText(e.target.value)}
+              placeholder={t("users.connectionPolicy.blockedIpsPlaceholder", {
+                defaultValue: "Ex.: 203.0.113.10, 198.51.100.0/24",
+              })}
+              className="font-mono text-xs"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              {t("users.connectionPolicy.blockedIpsHelp", {
+                defaultValue:
+                  "IPs listados aqui são sempre bloqueados (403) e têm suas sessões encerradas imediatamente.",
+              })}
+            </p>
+          </div>
+
           <label className="flex items-start gap-2.5 rounded-md border border-border bg-background/60 p-3 text-xs cursor-pointer sm:col-span-2">
             <input
               type="checkbox"
@@ -380,6 +412,19 @@ export default function UserForm({ user, onClose }: { user?: AuthUser; onClose: 
             </span>
           </label>
         </div>
+
+        {user && (
+          <UserConnections
+            userId={user.id}
+            blockedIps={blockedIpsText
+              .split(/[\s,;]+/)
+              .map((item) => item.trim())
+              .filter(Boolean)}
+            onIpBlocked={(nextPolicy) => {
+              setBlockedIpsText((nextPolicy.blocked_ip_ranges ?? []).join(", "));
+            }}
+          />
+        )}
       </div>
 
       <div className="flex flex-col gap-4 border-t border-border pt-4 sm:flex-row sm:items-end sm:justify-between">

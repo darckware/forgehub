@@ -11,7 +11,6 @@ import { UserAvatar } from "@/components/ui/avatar-picker";
 import { useUsers, useDeleteUser, useProfiles, useAdminReset2FA, useUnlockUser } from "@/hooks/useAuth";
 import { useAuthStore, type AuthUser } from "@/store/authStore";
 import UserForm from "./UserForm";
-import UserConnections from "./UserConnections";
 import { useTranslation } from "react-i18next";
 
 function formatDate(iso?: string): string {
@@ -33,7 +32,6 @@ export default function UsersPage() {
   const unlockMut = useUnlockUser();
   const currentUser = useAuthStore((s) => s.user);
   const [editing, setEditing] = useState<AuthUser | "new" | null>(null);
-  const [connections, setConnections] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; username: string } | null>(null);
   const [resetting2FA, setResetting2FA] = useState<{ id: string; username: string } | null>(null);
   const [search, setSearch] = useState("");
@@ -308,7 +306,7 @@ export default function UsersPage() {
                               size="icon"
                               variant="ghost"
                               className="h-7 w-7"
-                              onClick={() => setConnections(connections === u.id ? null : u.id)}
+                              onClick={() => setEditing(u)}
                               title={t("users.connections.title")}
                               aria-label={t("users.connections.title")}
                             >
@@ -368,7 +366,6 @@ export default function UsersPage() {
               </CardContent>
             </Card>
           )}
-          {connections && <UserConnections userId={connections} />}
         </>
       )}
     </div>

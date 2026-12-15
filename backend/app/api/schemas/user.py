@@ -12,6 +12,11 @@ class ConnectionPolicySchema(BaseModel):
     timeout_hours: int = 8
     revoke_existing_on_reset: bool = True
     allowed_ip_ranges: list[str] = Field(default_factory=list)
+    blocked_ip_ranges: list[str] = Field(default_factory=list)
+
+
+class BlockIpRequest(BaseModel):
+    ip_address: str = Field(..., min_length=1, max_length=128)
 
 
 class UserCreate(BaseModel):

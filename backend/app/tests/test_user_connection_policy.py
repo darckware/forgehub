@@ -131,3 +131,58 @@ async def test_public_ip_allowlist_and_single_session_enforcement(admin_headers)
             await db.execute(delete(UserSession).where(UserSession.user_id.in_(select(User.id).where(User.username == uname))))
             await db.execute(delete(User).where(User.username == uname))
             await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_block_user_ip_revokes_sessions_and_blocks_future_logins(admin_headers):
+    reset_auth_rate_limits()
+    uname = f"ip_blk_{uuid.uuid4().hex[:8]}"
+    pw = "Str0ng!IpBlock99"
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            created = await client.post(
+                "/api/v1/users",
+                headers=admin_headers,
+                json={"username": uname, "password": pw, "must_change_password": False},
+            )
+            assert created.status_code == 201, created.text
+            uid = created.json()["id"]
+
+            login = await client.post(
+                "/api/v1/auth/token",
+                headers={"X-Real-IP": "203.0.113.77"},
+                data={"username": uname, "password": pw},
+            )
+            assert login.status_code == 200
+            tok = login.json()["access_token"]
+
+            blocked = await client.post(
+                f"/api/v1/users/{uid}/connections/block-ip",
+                headers=admin_headers,
+                json={"ip_address": "203.0.113.77"},
+            )
+            assert blocked.status_code == 200, blocked.text
+            body = blocked.json()
+            assert "203.0.113.77" in body["connection_policy"]["blocked_ip_ranges"]
+            assert body["revoked_sessions"] == 1
+
+            # Active token from blocked IP is immediately rejected
+            me_after = await client.get(
+                "/api/v1/users/me",
+                headers={"Authorization": f"Bearer {tok}", "X-Real-IP": "203.0.113.77"},
+            )
+            assert me_after.status_code in (401, 403)
+
+            # Future login from blocked IP is refused with 403
+            relogin = await client.post(
+                "/api/v1/auth/token",
+                headers={"X-Real-IP": "203.0.113.77"},
+                data={"username": uname, "password": pw},
+            )
+            assert relogin.status_code == 403
+    finally:
+        reset_auth_rate_limits()
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(UserSession).where(UserSession.user_id.in_(select(User.id).where(User.username == uname))))
+            await db.execute(delete(User).where(User.username == uname))
+            await db.commit()

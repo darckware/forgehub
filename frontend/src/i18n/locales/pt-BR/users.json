@@ -122,7 +122,8 @@
         "profile_updated": "Perfil atualizado",
         "profile_deleted": "Perfil excluído",
         "audit_purged": "Auditoria limpa (expurgo)",
-        "login_ip_blocked": "Acesso bloqueado por IP"
+        "login_ip_blocked": "Acesso bloqueado por IP",
+        "ip_blocked": "IP bloqueado na conta"
       }
     },
     "connections": {
@@ -137,7 +138,26 @@
       "expires": "Expira",
       "end": "Encerrar",
       "confirmAll": "Encerrar todas as conexões?",
-      "confirmOne": "Encerrar esta conexão?"
+      "confirmOne": "Encerrar esta conexão?",
+      "sessionsHeading": "Sessões e IPs Conectados",
+      "filterActive": "Ativas ({{count}})",
+      "filterAll": "Todas ({{count}})",
+      "column": {
+        "status": "Status",
+        "device": "Equipamento / Cliente",
+        "ip": "IP Público",
+        "actions": "Ações"
+      },
+      "statusCurrent": "Ativa · Atual",
+      "statusActive": "Ativa",
+      "statusExpired": "Expirada",
+      "statusRevoked": "Encerrada",
+      "ipBlockedBadge": "Bloqueado",
+      "blockIp": "Bloquear IP",
+      "blockIpTitle": "Bloquear IP {{ip}} e encerrar sessões deste IP",
+      "cannotBlockCurrent": "Não é possível bloquear o IP da sua sessão atual.",
+      "confirmBlockIpTitle": "Bloquear o IP público {{ip}}?",
+      "confirmBlockIpDesc": "Este IP será adicionado à lista de IPs bloqueados da conta e todas as sessões ativas originadas dele serão encerradas imediatamente."
     },
     "filter": {
       "searchPlaceholder": "Buscar por login, nome ou e-mail…",
@@ -171,6 +191,9 @@
       "allowedIpsLabel": "Restrição por IP Público / Faixa CIDR (opcional)",
       "allowedIpsPlaceholder": "Ex.: 177.38.101.244, 200.150.10.0/24 (vazio = qualquer IP)",
       "allowedIpsHelp": "Separe múltiplos IPs públicos ou blocos CIDR por vírgula ou espaço. Acessos de outros IPs serão bloqueados (403).",
+      "blockedIpsLabel": "IPs Públicos / Faixas CIDR Bloqueados (opcional)",
+      "blockedIpsPlaceholder": "Ex.: 203.0.113.10, 198.51.100.0/24",
+      "blockedIpsHelp": "IPs listados aqui são sempre bloqueados (403) e têm suas sessões encerradas imediatamente.",
       "revokeOnResetLabel": "Revogação Automática de Sessões",
       "revokeOnResetHelp": "Invalidar todas as sessões ativas imediatamente se a senha for alterada ou a conta desativada."
     }

@@ -19,6 +19,7 @@ def default_connection_policy() -> dict[str, Any]:
         "timeout_hours": 8,
         "revoke_existing_on_reset": True,
         "allowed_ip_ranges": [],
+        "blocked_ip_ranges": [],
     }
 
 
@@ -73,11 +74,13 @@ def normalize_connection_policy(raw: dict[str, Any] | None) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=f"timeout_hours must be one of {ALLOWED_TIMEOUT_HOURS}")
     revoke_existing = bool(raw.get("revoke_existing_on_reset", True))
     allowed_ips = parse_allowed_ip_ranges(raw.get("allowed_ip_ranges"))
+    blocked_ips = parse_allowed_ip_ranges(raw.get("blocked_ip_ranges"))
     return {
         "concurrency": concurrency,
         "timeout_hours": timeout_hours,
         "revoke_existing_on_reset": revoke_existing,
         "allowed_ip_ranges": allowed_ips,
+        "blocked_ip_ranges": blocked_ips,
     }
 
 
@@ -91,16 +94,7 @@ def _unwrap_ip(ip_str: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | N
     return addr
 
 
-def is_ip_allowed_for_policy(client_ip: str, policy: dict[str, Any] | None) -> bool:
-    """Return True if `client_ip` satisfies `policy.allowed_ip_ranges` (empty = allow all)."""
-    if not policy or not isinstance(policy, dict):
-        return True
-    ranges = policy.get("allowed_ip_ranges") or []
-    if not ranges:
-        return True
-    addr = _unwrap_ip(client_ip)
-    if addr is None:
-        return False
+def _ip_matches_any(addr: ipaddress.IPv4Address | ipaddress.IPv6Address, ranges: list[str]) -> bool:
     for entry in ranges:
         try:
             if "/" in entry:
@@ -114,6 +108,24 @@ def is_ip_allowed_for_policy(client_ip: str, policy: dict[str, Any] | None) -> b
         except ValueError:
             continue
     return False
+
+
+def is_ip_allowed_for_policy(client_ip: str, policy: dict[str, Any] | None) -> bool:
+    """Return True if `client_ip` is not in `blocked_ip_ranges` and satisfies `allowed_ip_ranges`."""
+    if not policy or not isinstance(policy, dict):
+        return True
+    blocked = policy.get("blocked_ip_ranges") or []
+    allowed = policy.get("allowed_ip_ranges") or []
+    if not blocked and not allowed:
+        return True
+    addr = _unwrap_ip(client_ip)
+    if addr is None:
+        return False
+    if blocked and _ip_matches_any(addr, blocked):
+        return False
+    if allowed:
+        return _ip_matches_any(addr, allowed)
+    return True
 
 
 def client_public_ip(request: Request) -> str:

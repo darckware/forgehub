@@ -122,7 +122,8 @@
         "profile_updated": "Profile updated",
         "profile_deleted": "Profile deleted",
         "audit_purged": "Audit log purged",
-        "login_ip_blocked": "Login blocked by IP"
+        "login_ip_blocked": "Login blocked by IP",
+        "ip_blocked": "IP blocked on account"
       }
     },
     "connections": {
@@ -137,7 +138,26 @@
       "expires": "Expires",
       "end": "End",
       "confirmAll": "End all connections?",
-      "confirmOne": "End this connection?"
+      "confirmOne": "End this connection?",
+      "sessionsHeading": "Connected Sessions & Public IPs",
+      "filterActive": "Active ({{count}})",
+      "filterAll": "All ({{count}})",
+      "column": {
+        "status": "Status",
+        "device": "Device / Client",
+        "ip": "Public IP",
+        "actions": "Actions"
+      },
+      "statusCurrent": "Active · Current",
+      "statusActive": "Active",
+      "statusExpired": "Expired",
+      "statusRevoked": "Revoked",
+      "ipBlockedBadge": "Blocked",
+      "blockIp": "Block IP",
+      "blockIpTitle": "Block IP {{ip}} and end sessions from this IP",
+      "cannotBlockCurrent": "Cannot block the IP of your current session.",
+      "confirmBlockIpTitle": "Block public IP {{ip}}?",
+      "confirmBlockIpDesc": "This IP will be added to the account's blocked IP list and all active sessions from it will be revoked immediately."
     },
     "filter": {
       "searchPlaceholder": "Search by login, name, or email…",
@@ -171,6 +191,9 @@
       "allowedIpsLabel": "Public IP / CIDR Restriction (optional)",
       "allowedIpsPlaceholder": "e.g., 177.38.101.244, 200.150.10.0/24 (blank = any IP)",
       "allowedIpsHelp": "Separate multiple public IPs or CIDR blocks with commas or spaces. Requests from other IPs will be blocked (403).",
+      "blockedIpsLabel": "Blocked Public IPs / CIDR Ranges (optional)",
+      "blockedIpsPlaceholder": "e.g., 203.0.113.10, 198.51.100.0/24",
+      "blockedIpsHelp": "IPs listed here are always blocked (403) and have their active sessions revoked immediately.",
       "revokeOnResetLabel": "Automatic Session Revocation",
       "revokeOnResetHelp": "Immediately revoke all active sessions when the password changes or the account is deactivated."
     }

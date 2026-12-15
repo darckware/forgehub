@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.user import (
     AdminReset2FARequest,
+    BlockIpRequest,
     ChangePasswordRequest,
     SelfUserUpdate,
     UserCreate,
@@ -19,7 +20,12 @@ from app.api.schemas.user import (
 )
 from app.core.auth_rate_limit import clear_lockout, enforce_auth_rate_limit
 from app.core.config import settings
-from app.core.connection_policy import client_public_ip, is_ip_allowed_for_policy, normalize_connection_policy
+from app.core.connection_policy import (
+    client_public_ip,
+    is_ip_allowed_for_policy,
+    normalize_connection_policy,
+    parse_allowed_ip_ranges,
+)
 from app.core.deps import get_current_admin, get_current_user, oauth2_scheme
 from app.core.password_policy import (
     assert_password_not_reused,
@@ -234,7 +240,9 @@ async def update_user(
         data["email"] = await _ensure_unique_email(db, data["email"], exclude_user_id=user.id)
     if "connection_policy" in data:
         normalized_policy = normalize_connection_policy(data["connection_policy"])
-        if user.id == _admin.id and normalized_policy.get("allowed_ip_ranges"):
+        if user.id == _admin.id and (
+            normalized_policy.get("allowed_ip_ranges") or normalized_policy.get("blocked_ip_ranges")
+        ):
             if not is_ip_allowed_for_policy(client_public_ip(request), normalized_policy):
                 raise HTTPException(
                     status_code=400,
@@ -285,19 +293,29 @@ async def update_user(
         if k in {"username", "is_admin", "user_type", "is_active", "must_change_password"} and v is None:
             continue
         setattr(user, k, v)
-    if (
-        isinstance(user.connection_policy, dict)
-        and user.connection_policy.get("concurrency") == "single"
-    ):
-        active_sessions = (
-            await db.execute(
-                select(UserSession)
-                .where(UserSession.user_id == user.id, UserSession.is_active.is_(True))
-                .order_by(UserSession.created_at.desc(), UserSession.id.desc())
-            )
-        ).scalars().all()
-        for stale_session in active_sessions[1:]:
-            stale_session.is_active = False
+    if isinstance(user.connection_policy, dict):
+        if user.connection_policy.get("concurrency") == "single":
+            active_sessions = (
+                await db.execute(
+                    select(UserSession)
+                    .where(UserSession.user_id == user.id, UserSession.is_active.is_(True))
+                    .order_by(UserSession.created_at.desc(), UserSession.id.desc())
+                )
+            ).scalars().all()
+            for stale_session in active_sessions[1:]:
+                stale_session.is_active = False
+        if user.connection_policy.get("blocked_ip_ranges") or user.connection_policy.get("allowed_ip_ranges"):
+            active_sessions = (
+                await db.execute(
+                    select(UserSession).where(
+                        UserSession.user_id == user.id,
+                        UserSession.is_active.is_(True),
+                    )
+                )
+            ).scalars().all()
+            for sess in active_sessions:
+                if sess.ip_address and not is_ip_allowed_for_policy(sess.ip_address, user.connection_policy):
+                    sess.is_active = False
     if user.is_active != prev_active:
         if not user.is_active:
             await db.execute(update(UserSession).where(UserSession.user_id == user.id).values(is_active=False))
@@ -439,6 +457,69 @@ async def revoke_user_sessions(user_id: uuid.UUID, request: Request, db: AsyncSe
     from app.core.user_audit import record_user_event
     record_user_event(db, "sessions_revoked", current_user.username, user_id, request)
     await db.commit()
+
+
+@router.post("/{user_id}/connections/block-ip")
+async def block_user_ip(
+    user_id: uuid.UUID,
+    body: BlockIpRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Block a public IP/CIDR for a user and immediately revoke active sessions from that IP."""
+    from app.core.user_audit import record_user_event
+    from app.db.models.user_session import UserSession
+
+    if current_user.id != user_id and not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    targets = parse_allowed_ip_ranges([body.ip_address])
+    if not targets:
+        raise HTTPException(status_code=400, detail="Valid public IP or CIDR is required")
+
+    policy = normalize_connection_policy(user.connection_policy if isinstance(user.connection_policy, dict) else None)
+    blocked = list(policy.get("blocked_ip_ranges") or [])
+    for entry in targets:
+        if entry not in blocked:
+            blocked.append(entry)
+    next_policy = normalize_connection_policy({**policy, "blocked_ip_ranges": blocked})
+
+    if user.id == current_user.id and not is_ip_allowed_for_policy(client_public_ip(request), next_policy):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot block your current IP address",
+        )
+
+    user.connection_policy = next_policy
+    active_sessions = (
+        await db.execute(
+            select(UserSession).where(
+                UserSession.user_id == user.id,
+                UserSession.is_active.is_(True),
+            )
+        )
+    ).scalars().all()
+    revoked_count = 0
+    for sess in active_sessions:
+        if sess.ip_address and not is_ip_allowed_for_policy(sess.ip_address, next_policy):
+            sess.is_active = False
+            revoked_count += 1
+
+    record_user_event(
+        db,
+        "ip_blocked",
+        current_user.username,
+        user.id,
+        request,
+        blocked_ip=targets[0],
+        revoked_sessions=revoked_count,
+    )
+    await db.commit()
+    return {"connection_policy": next_policy, "revoked_sessions": revoked_count}
 
 
 @router.get("/audit/events")

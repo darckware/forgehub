@@ -47,6 +47,7 @@ export interface UserConnectionPolicy {
   timeout_hours: 1 | 8 | 24 | 72;
   revoke_existing_on_reset: boolean;
   allowed_ip_ranges: string[];
+  blocked_ip_ranges?: string[];
 }
 
 export interface AuthUser {
