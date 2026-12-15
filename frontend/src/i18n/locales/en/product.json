@@ -195,7 +195,10 @@
     "cancel": "Cancel",
     "confirmTitle": "Deactivate line",
     "confirmDescription": "Deactivate {{name}}?",
-    "deactivateError": "Could not deactivate; this line may have projects."
+    "deactivateError": "Could not deactivate; this line may have projects.",
+    "newTitle": "New service line",
+    "editTitle": "Edit service line: {{name}}",
+    "back": "Back to list"
   },
   "sale": {
     "title": "Sale",

@@ -195,7 +195,10 @@
     "cancel": "Cancelar",
     "confirmTitle": "Desativar linha",
     "confirmDescription": "Desativar {{name}}?",
-    "deactivateError": "Não foi possível desativar; a linha pode ter projetos."
+    "deactivateError": "Não foi possível desativar; a linha pode ter projetos.",
+    "newTitle": "Nova linha de serviço",
+    "editTitle": "Editar linha de serviço: {{name}}",
+    "back": "Voltar à lista"
   },
   "sale": {
     "title": "Venda",

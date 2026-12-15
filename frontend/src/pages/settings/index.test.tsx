@@ -60,3 +60,10 @@ it("separates the current account language from the default for new users", asyn
   expect(useAuthStore.getState().user?.ui_language).toBe("en");
   expect(i18n.language).toBe("en");
 });
+
+it("puts each access table in its own tab", () => {
+  render(<QueryClientProvider client={new QueryClient()}><SettingsPage section="access" /></QueryClientProvider>);
+  const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
+  expect(tabs).toEqual(["Service lines", i18n.t("settings:agentAccess.title"), i18n.t("settings:mcpAccess.title")]);
+  expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+});

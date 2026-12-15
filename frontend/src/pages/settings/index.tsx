@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { AgentAccessCard } from "./AgentAccessCard";
 import { AgentMcpAccessCard } from "./AgentMcpAccessCard";
 import { ServiceLinesCard } from "./ServiceLinesCard";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuthStore } from "@/store/authStore";
 import { useTranslation } from "react-i18next";
 import { AlertCircle, Check, Loader2, Save, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -63,6 +65,9 @@ export type SettingsSection = "all" | "general" | "access" | "maintenance";
 
 export default function SettingsPage({ section = "all" }: { section?: SettingsSection }) {
   const { t } = useTranslation("settings");
+  const { t: tProduct } = useTranslation("product");
+  const isAdmin = useAuthStore((s) => s.user?.is_admin);
+  const [accessTab, setAccessTab] = useState("service-lines");
   const showGeneral = section === "all" || section === "general";
   const showMaintenance = section === "all" || section === "maintenance";
   const showAccess = section === "all" || section === "access";
@@ -423,12 +428,19 @@ export default function SettingsPage({ section = "all" }: { section?: SettingsSe
       </>
       )}
 
+      {/* One tab per table (2026-12-15, Marcelo: "organizar em aba todos títulos das tabelas"). The
+          two agent tabs are admin-only, as their cards are. */}
       {showAccess && (
-        <>
-          <ServiceLinesCard />
-          <AgentAccessCard />
-          <AgentMcpAccessCard />
-        </>
+        <Tabs value={isAdmin ? accessTab : "service-lines"} onValueChange={setAccessTab} className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="service-lines">{tProduct("serviceLines.title")}</TabsTrigger>
+            {isAdmin && <TabsTrigger value="screen-access">{t("agentAccess.title")}</TabsTrigger>}
+            {isAdmin && <TabsTrigger value="mcp-access">{t("mcpAccess.title")}</TabsTrigger>}
+          </TabsList>
+          <TabsContent value="service-lines"><ServiceLinesCard /></TabsContent>
+          {isAdmin && <TabsContent value="screen-access"><AgentAccessCard /></TabsContent>}
+          {isAdmin && <TabsContent value="mcp-access"><AgentMcpAccessCard /></TabsContent>}
+        </Tabs>
       )}
 
       {(showGeneral || showMaintenance) && (
