@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import ipaddress
 import json
 import os
@@ -31,8 +32,9 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import Header, HTTPException
-from pydantic import BaseModel, Field
+import websockets
+from fastapi import Header, HTTPException, Request
+from pydantic import BaseModel, Field, SecretStr
 
 from task_browser import _port_free, _proc_cmdline, check_navigation_url
 
@@ -244,10 +246,113 @@ def parse_forgevault_capture_url(capture_url: str, expected_base_url: str | None
     return submit_url, f"{token[:12]}****"
 
 
+class PreviewChannel:
+    """Keep interception and language overrides attached only to the admin tab."""
+
+    def __init__(self, ws, policy):
+        self.ws = ws
+        self.policy = policy
+        self.pending = {}
+        self.sequence = 0
+        self.reader = asyncio.create_task(self._read())
+
+    async def call(self, method, params=None):
+        self.sequence += 1
+        seq = self.sequence
+        future = self.pending[seq] = asyncio.get_running_loop().create_future()
+        try:
+            await self.ws.send(json.dumps({"id": seq, "method": method, "params": params or {}}))
+            return await asyncio.wait_for(future, 12)
+        finally:
+            self.pending.pop(seq, None)
+
+    async def _read(self):
+        try:
+            async for raw in self.ws:
+                msg = json.loads(raw)
+                if msg.get("method") == "Target.attachedToTarget":
+                    info = msg.get("params", {}).get("targetInfo") or {}
+                    child_id = info.get("targetId")
+                    if child_id and info.get("type") == "page":
+                        await self.ws.send(json.dumps({
+                            "id": 0, "method": "Target.closeTarget", "params": {"targetId": child_id},
+                        }))
+                if msg.get("method") == "Fetch.requestPaused":
+                    event = msg["params"]
+                    params = {"requestId": event["requestId"]}
+                    try:
+                        await asyncio.to_thread(check_controlled_url, event["request"]["url"], *self.policy)
+                        action = "Fetch.continueRequest"
+                    except Exception:
+                        action = "Fetch.failRequest"
+                        params["errorReason"] = "BlockedByClient"
+                    await self.ws.send(json.dumps({"id": 0, "method": action, "params": params}))
+                future = self.pending.get(msg.get("id"))
+                if future and not future.done():
+                    if "error" in msg:
+                        future.set_exception(HTTPException(409, "Página indisponível."))
+                    else:
+                        future.set_result(msg.get("result", {}))
+        except websockets.ConnectionClosed:
+            pass
+        finally:
+            for future in self.pending.values():
+                if not future.done():
+                    future.set_exception(HTTPException(409, "Sessão encerrada."))
+            await self.ws.close()
+
+    async def configure(self, locale):
+        await self.call("Fetch.enable", {"patterns": [{"resourceType": "Document"}]})
+        with contextlib.suppress(Exception):
+            await self.call("Target.setAutoAttach", {
+                "autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True,
+            })
+        version = await self.call("Browser.getVersion")
+        await self.call("Emulation.setUserAgentOverride", {
+            "userAgent": version["userAgent"], "acceptLanguage": "pt-BR,pt,en" if locale == "pt-BR" else locale})
+        await self.call("Emulation.setLocaleOverride", {"locale": locale})
+
+
+class CopyInput(BaseModel):
+    kind: Literal["copy", "selectAll"]
+
+
+class PointerInput(BaseModel):
+    kind: Literal["click", "scroll"]
+    x: float = Field(ge=0, lt=1)
+    y: float = Field(ge=0, lt=1)
+    delta: float = Field(default=0, ge=-2000, le=2000)
+    count: int = Field(default=1, ge=1, le=3)
+
+
+class TextInput(BaseModel):
+    kind: Literal["text"]
+    text: SecretStr = Field(min_length=1, max_length=10000)
+    focus: str = Field(max_length=64)
+
+
+class KeyInput(BaseModel):
+    kind: Literal["key"]
+    key: Literal["Enter", "Backspace", "Delete", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Escape", "Home", "End"]
+    shift: bool = False
+    focus: str = Field(max_length=64)
+
+
+class PreviewInput(BaseModel):
+    scope: str = Field(pattern=r"^controlled:admin:[0-9a-fA-F-]{36}$")
+    document: str = Field(min_length=64, max_length=64)
+    event: PointerInput | TextInput | KeyInput | CopyInput = Field(discriminator="kind")
+    allowed_hosts: list[str]
+    blocked_hosts: list[str]
+    policy_mode: Literal["allowlist", "blocklist"]
+
+
 class ControlledBrowserBroker:
     def __init__(self, path: str | Path, cdp, resolve=None, http_post=None, forgevault_base_url: str | None = None):
         self.path = Path(path)
         self.cdp = cdp
+        self.port = None
+        self.channels = {}
         self.lock = asyncio.Lock()
         self.resolve = resolve or socket.getaddrinfo
         self.http_post = http_post
@@ -328,6 +433,119 @@ class ControlledBrowserBroker:
             for r in rows
         ]
 
+    async def _attach(self, target, policy, locale):
+        channel = self.channels.get(target)
+        if channel and not channel.reader.done():
+            channel.policy = policy
+            if channel.locale == locale:
+                return
+            await channel.ws.close()
+        ws = await websockets.connect(f"ws://127.0.0.1:{self.port}/devtools/page/{target}", open_timeout=5,
+                                      max_size=16 * 1024 * 1024)
+        channel = PreviewChannel(ws, policy)
+        channel.locale = locale
+        try:
+            await channel.configure(locale)
+        except Exception:
+            await ws.close()
+            raise
+        self.channels[target] = channel
+        channel.reader.add_done_callback(lambda _: self.channels.pop(target, None)
+                                         if self.channels.get(target) is channel else None)
+
+    async def _preview_state(self, target, operation=""):
+        params = {}
+        channel = self.channels.get(target)
+        if self.port:
+            if not channel or channel.reader.done():
+                raise HTTPException(409, "Use Ir para reconectar a sessão.")
+            frame = (await channel.call("Page.getFrameTree"))["frameTree"]["frame"]
+            world = await channel.call("Page.createIsolatedWorld", {
+                "frameId": frame["id"], "worldName": "ForgeHubPreview"})
+            params["contextId"] = world["executionContextId"]
+        params.update({
+            "expression": """(() => {
+              const el = document.activeElement;
+              const ids = window.__fhPreviewIds ??= new WeakMap();
+              if (el && !ids.has(el)) ids.set(el, Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'));
+              """ + operation + """
+              return {url:location.href, time:performance.timeOrigin, width:innerWidth, height:innerHeight,
+                focus:el && !el.matches('iframe,frame') && !el.shadowRoot ? ids.get(el) : null};
+            })()""", "returnByValue": True,
+        })
+        result = await channel.call("Runtime.evaluate", params) if channel else await self.cdp(target, "Runtime.evaluate", params)
+        state = result.get("result", {}).get("value")
+        if not isinstance(state, dict):
+            raise HTTPException(409, "Página indisponível.")
+        if operation:
+            return state
+        state["document"] = hashlib.sha256(json.dumps(
+            [target, state["url"], state["time"], state["width"], state["height"]]
+        ).encode()).hexdigest()
+        return state
+
+    async def interact(self, req: PreviewInput):
+        async with self.lock:
+            with self.connect() as db:
+                row = db.execute("SELECT target FROM controlled_sessions WHERE scope=? AND closed=0 AND expires>?",
+                                 (req.scope, time.time())).fetchone()
+            if not row or not row[0]:
+                raise HTTPException(409, "Sessão encerrada.")
+            target = row[0]
+            if target in self.channels:
+                self.channels[target].policy = (normalize_allowed_hosts(req.allowed_hosts), self.resolve,
+                                                req.policy_mode, normalize_allowed_hosts(req.blocked_hosts))
+            url = await self._ensure_tab_in_policy(target, normalize_allowed_hosts(req.allowed_hosts),
+                                                   req.policy_mode, normalize_allowed_hosts(req.blocked_hosts))
+            state = await self._preview_state(target)
+            if state["document"] != req.document or state["url"] != url:
+                raise HTTPException(409, "Página alterada.")
+            event = req.event
+            if isinstance(event, CopyInput):
+                result = await self._preview_state(target, """
+                  if (location.href !== """ + json.dumps(url) + """) return {};
+                  if (el?.matches('input[type=password],[autocomplete*="password" i],iframe,frame') || el?.shadowRoot) return {};
+                  if (el && getComputedStyle(el).webkitTextSecurity && getComputedStyle(el).webkitTextSecurity !== 'none') return {};
+                  if (""" + json.dumps(event.kind) + """ === 'selectAll') {
+                    if (el?.matches('input,textarea')) el.select();
+                    else document.execCommand('selectAll');
+                    return {};
+                  }
+                  const text = el?.matches('input,textarea') && el.selectionStart != null
+                    ? el.value.slice(el.selectionStart,el.selectionEnd) : String(getSelection());
+                  return {selection:text.slice(0,10000)};
+                """)
+                return {"selection": result.get("selection")}
+            if isinstance(event, PointerInput):
+                pos = {"x": event.x * state["width"], "y": event.y * state["height"]}
+                if event.kind == "scroll":
+                    await self.cdp(target, "Input.dispatchMouseEvent", {
+                        **pos, "type": "mouseWheel", "deltaX": 0, "deltaY": event.delta})
+                    return {}
+                for kind in ("mousePressed", "mouseReleased"):
+                    await self.cdp(target, "Input.dispatchMouseEvent", {
+                        **pos, "type": kind, "button": "left", "clickCount": event.count})
+            elif not state["focus"] or state["focus"] != event.focus:
+                raise HTTPException(409, "Campo alterado.")
+            elif isinstance(event, TextInput):
+                result = await self._preview_state(target, """
+                  if (ids.get(el) !== """ + json.dumps(event.focus) + """ || location.href !== """ + json.dumps(url) + """)
+                    return {};
+                  return {inserted:document.execCommand('insertText', false, """ + json.dumps(event.text.get_secret_value()) + """)};
+                """)
+                if not result.get("inserted"):
+                    raise HTTPException(409, "Campo alterado.")
+            else:
+                codes = {"Enter": 13, "Backspace": 8, "Delete": 46, "Tab": 9, "Escape": 27,
+                         "Home": 36, "End": 35, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40}
+                key = {"key": event.key, "code": event.key, "windowsVirtualKeyCode": codes[event.key],
+                       "modifiers": 8 if event.shift else 0}
+                await self.cdp(target, "Input.dispatchKeyEvent", {
+                    **key, "type": "keyDown", **({"text": "\r"} if event.key == "Enter" else {})})
+                await self.cdp(target, "Input.dispatchKeyEvent", {**key, "type": "keyUp"})
+            after = await self._preview_state(target)
+            return {"focus": after["focus"] if after["document"] == req.document else None}
+
     async def screenshot_session(self, scope: str) -> dict[str, Any]:
         async with self.lock:
             now = time.time()
@@ -354,6 +572,10 @@ class ControlledBrowserBroker:
                     title = str(parsed.get("title") or "")
                     with self.connect() as db:
                         db.execute("UPDATE controlled_sessions SET current_url=? WHERE scope=?", (current_url, scope))
+            preview = None
+            if scope.startswith("controlled:admin:"):
+                with contextlib.suppress(HTTPException):
+                    preview = await self._preview_state(target_id)
             shot = await self.cdp(
                 target_id,
                 "Page.captureScreenshot",
@@ -368,6 +590,7 @@ class ControlledBrowserBroker:
                 "title": title,
                 "mime_type": "image/jpeg",
                 "image_base64": data,
+                "document": preview["document"] if preview else None,
             }
 
     async def close_session(self, scope: str) -> dict[str, Any]:
@@ -427,6 +650,7 @@ class ControlledBrowserBroker:
         text: str | None = None,
         capture_url: str | None = None,
         ttl_seconds: int = 1800,
+        locale: str = "pt-BR",
     ) -> dict[str, Any]:
         if action not in {"open", "navigate", "read", "click", "fill", "submit", "capture_to_vault", "close"}:
             raise HTTPException(422, "Unsupported controlled browser action")
@@ -516,7 +740,11 @@ class ControlledBrowserBroker:
             context_id, target_id = session[0], session[1]
 
             if action == "navigate":
+                if self.port and scope.startswith("controlled:admin:"):
+                    await self._attach(target_id, (normalized_hosts, self.resolve, policy_mode, normalized_blocked), locale)
                 nav = await self.cdp(target_id, "Page.navigate", {"url": url})
+                if nav.get("errorText"):
+                    raise HTTPException(403, "Navigation denied or unavailable")
                 with self.connect() as db:
                     db.execute("UPDATE controlled_sessions SET current_url=? WHERE scope=?", (url, scope))
                 return {"status": "completed", "url": url, "frame_id": nav.get("frameId")}
@@ -670,6 +898,7 @@ class ControlledBrowserBroker:
 
 
 class ControlledCommand(BaseModel):
+    locale: Literal["pt-BR", "es", "en"] = "pt-BR"
     scope: str = Field(min_length=1, max_length=200)
     agent_name: str = Field(default="", max_length=100)
     action: Literal["open", "navigate", "read", "click", "fill", "submit", "capture_to_vault", "close"]
@@ -696,6 +925,7 @@ def register_controlled_browser(app, check_token, launch, cdp, path: str | Path,
     set_global_blocklist_snapshot(_load_blocklist_snapshot_file(snapshot_path))
 
     broker = ControlledBrowserBroker(path, cdp)
+    broker.port = port
 
     @app.post("/v1/controlled-browser/blocklists/sync")
     async def sync_blocklists(payload: BlocklistSyncPayload, x_bridge_token: str | None = Header(default=None)):
@@ -727,7 +957,17 @@ def register_controlled_browser(app, check_token, launch, cdp, path: str | Path,
             text=payload.text,
             capture_url=payload.capture_url,
             ttl_seconds=payload.ttl_seconds,
+            locale=payload.locale,
         )
+
+    @app.post("/v1/controlled-browser/input")
+    async def preview_input(request: Request, x_bridge_token: str | None = Header(default=None)):
+        check_token(x_bridge_token)
+        try:
+            payload = PreviewInput.model_validate(await request.json())
+        except ValueError:
+            raise HTTPException(422, "Entrada inválida.") from None
+        return await broker.interact(payload)
 
     @app.get("/v1/controlled-browser/sessions")
     async def controlled_sessions(x_bridge_token: str | None = Header(default=None)):

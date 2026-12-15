@@ -83,6 +83,28 @@ describe("ControlledBrowserPage", () => {
     });
   });
 
+  it.each([true, false])("limits controls to the owner's session (interactive=%s)", async interactive => {
+    const scope = "controlled:admin:abc";
+    getMock.mockImplementation(async (path: string) => {
+      if (path.endsWith("/policy")) return { ...basePolicy, enabled: true };
+      if (path.endsWith("/screenshot")) return { scope, document: "a".repeat(64), image_base64: "aA==" };
+      if (path.endsWith("/sessions")) return { sessions: [{ scope, agent_name: "Admin", interactive, expires_in_seconds: 1800 }] };
+      return { events: [], blocklists: [] };
+    });
+    render(<ControlledBrowserPage />);
+    await screen.findByAltText("Tela ao vivo do Navegador Controlado");
+    expect(screen.getByRole("option", {name: "Admin"})).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ir" })).toHaveProperty("disabled", !interactive);
+    if (!interactive) {
+      expect(screen.queryByText("Colar")).toBeNull();
+      return;
+    }
+    postMock.mockResolvedValue({});
+    fireEvent.click(screen.getByText("Selecionar tudo"));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith(
+      expect.stringContaining("/input"), {document: "a".repeat(64), event: {kind: "selectAll"}}));
+  });
+
   it("defaults to Google and opens the session only on request", async () => {
     render(<ControlledBrowserPage />);
     const address = await screen.findByDisplayValue("https://google.com");

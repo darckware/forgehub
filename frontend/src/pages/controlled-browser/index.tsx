@@ -58,6 +58,7 @@ interface BlocklistsResponse {
 const DEFAULT_ADDRESS = "https://google.com";
 
 interface BrowserSession {
+  interactive?: boolean;
   scope: string;
   agent_name: string;
   current_url: string;
@@ -67,6 +68,7 @@ interface BrowserSession {
 }
 
 interface ScreenshotResponse {
+  document?: string;
   scope: string;
   current_url: string;
   title: string;
@@ -90,6 +92,162 @@ function extractErrorDetail(err: unknown, fallback: string): string {
     return String((err.body as { detail: unknown }).detail);
   }
   return err instanceof Error ? err.message : fallback;
+}
+
+type PreviewEvent = { kind: "click" | "scroll"; x: number; y: number; delta?: number; count?: number }
+  | { kind: "copy" | "selectAll" }
+  | { kind: "text"; text: string } | { kind: "key"; key: string; shift?: boolean };
+
+function PreviewScreen({ shot, interactive, refresh, report }: {
+  shot: ScreenshotResponse; interactive: boolean; refresh: (scope: string) => Promise<void>;
+  report: (message: string | null) => void;
+}) {
+  const image = useRef<HTMLImageElement>(null);
+  const keyboard = useRef<HTMLTextAreaElement>(null);
+  const focus = useRef<string | null>(null);
+  const generation = useRef(0);
+  const queue = useRef(Promise.resolve());
+  const timer = useRef<number>();
+  const start = useRef<number>();
+  const lastTap = useRef({ x: 0, y: 0, time: 0 });
+  const cancel = useCallback(() => {
+    generation.current++;
+    focus.current = null;
+    window.clearTimeout(timer.current);
+  }, []);
+  useEffect(() => cancel, [cancel, interactive]);
+
+  const send = useCallback((event: PreviewEvent) => {
+    if (!interactive) return;
+    const version = generation.current;
+    queue.current = queue.current.then(async () => {
+      if (version !== generation.current) return;
+      const typing = event.kind === "text" || event.kind === "key";
+      if (typing && !focus.current) throw new Error("Clique novamente no campo para digitar.");
+      const result = await apiClient.post<{ focus: string | null; selection?: string }>(
+        `/api/v1/controlled-browser/sessions/${encodeURIComponent(shot.scope)}/input`,
+        { document: shot.document, event: typing ? { ...event, focus: focus.current } : event },
+      );
+      if (version !== generation.current) return;
+      if (event.kind === "copy") {
+        if (!result.selection) {
+          report("Selecione um texto para copiar. Campos de senha são protegidos.");
+          return;
+        }
+        await navigator.clipboard.writeText(result.selection);
+      }
+      if (event.kind === "click" || (event.kind === "key" && event.key === "Tab")) focus.current = result.focus;
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => void refresh(shot.scope), 100);
+    }).catch(err => {
+      if (version !== generation.current) return;
+      cancel();
+      report(extractErrorDetail(err, "Falha ao controlar o navegador."));
+      void refresh(shot.scope);
+    });
+  }, [interactive, shot.scope, shot.document, cancel, refresh, report]);
+
+  const point = useCallback((x: number, y: number, delta?: number) => {
+    const rect = image.current?.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) return;
+    const clamp = (n: number) => Math.min(0.99999, Math.max(0, n));
+    const last = lastTap.current;
+    const now = performance.now();
+    const count = last.time && now - last.time < 450 && Math.hypot(last.x - x, last.y - y) < 8 ? 2 : 1;
+    lastTap.current = { x, y, time: delta === undefined && count === 1 ? now : 0 };
+    send({ kind: delta === undefined ? "click" : "scroll", count, x: clamp((x - rect.left) / rect.width),
+      y: clamp((y - rect.top) / rect.height), delta });
+  }, [send]);
+  useEffect(() => {
+    const img = image.current;
+    if (!interactive || !img) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || !e.deltaY) return;
+      e.preventDefault();
+      point(e.clientX, e.clientY, Math.max(-2000, Math.min(2000, e.deltaY * (e.deltaMode ? 30 : 1))));
+    };
+    img.addEventListener("wheel", wheel, { passive: false });
+    return () => img.removeEventListener("wheel", wheel);
+  }, [interactive, point]);
+
+  async function paste() {
+    const version = generation.current;
+    keyboard.current?.focus({ preventScroll: true });
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text && version === generation.current) send({ kind: "text", text });
+    } catch {
+      report("Permita o acesso à área de transferência ou use Ctrl+V.");
+    }
+  }
+
+  return <div className="relative">
+    {interactive && <div className="mb-2 flex flex-wrap gap-2 text-xs">
+      {(["Selecionar tudo", "Copiar", "Colar"] as const).map(label =>
+        <button type="button" key={label} className="rounded border border-border px-3 py-2 hover:bg-accent"
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => {
+            report(null);
+            if (label === "Colar") void paste();
+            else send({ kind: label === "Copiar" ? "copy" : "selectAll" });
+          }}>{label}</button>)}
+    </div>}
+    <img ref={image} draggable={false} src={`data:${shot.mime_type};base64,${shot.image_base64}`}
+      alt="Tela ao vivo do Navegador Controlado"
+      className={`w-full rounded-lg border border-slate-800 shadow-lg ${interactive ? "cursor-pointer touch-pinch-zoom" : ""}`}
+      onPointerDown={e => {
+        if (!interactive || !e.isPrimary || e.button !== 0) return;
+        e.preventDefault();
+        start.current = e.clientY;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerCancel={() => { start.current = undefined; }}
+      onPointerUp={e => {
+        if (!interactive || !e.isPrimary || start.current === undefined) return;
+        const dy = start.current - e.clientY;
+        start.current = undefined;
+        report(null);
+        if (Math.abs(dy) > 8) {
+          point(e.clientX, e.clientY, Math.max(-2000, Math.min(2000, dy * 2)));
+          return;
+        }
+        keyboard.current?.focus({ preventScroll: true });
+        point(e.clientX, e.clientY);
+      }}
+    />
+    {interactive && <textarea ref={keyboard} className="absolute left-0 top-0 h-px w-px opacity-0 pointer-events-none"
+      aria-label="Teclado do navegador controlado" autoComplete="off" autoCorrect="off" autoCapitalize="off"
+      spellCheck={false} onBlur={cancel}
+      onPaste={e => {
+        e.preventDefault();
+        const text = e.clipboardData.getData("text/plain");
+        if (text) send({ kind: "text", text });
+      }}
+      onKeyDown={e => {
+        if ((e.ctrlKey || e.metaKey) && ["a", "c"].includes(e.key.toLowerCase())) {
+          e.preventDefault();
+          send({ kind: e.key.toLowerCase() === "a" ? "selectAll" : "copy" });
+          return;
+        }
+        if (e.key === "Escape") { e.stopPropagation(); e.currentTarget.blur(); return; }
+        if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (["Enter","Backspace","Delete","Tab","ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Escape","Home","End"].includes(e.key)) {
+          e.preventDefault();
+          send({ kind: "key", key: e.key, shift: e.shiftKey });
+        }
+      }}
+      onInput={e => {
+        const native = e.nativeEvent as InputEvent;
+        if (native.isComposing) return;
+        const text = e.currentTarget.value;
+        e.currentTarget.value = "";
+        if (text) send({ kind: "text", text });
+      }}
+    />}
+    <p className="mt-1 text-xs text-slate-400">{interactive
+      ? "Toque ou clique para digitar. Use dois toques para selecionar uma palavra. Esc libera o teclado."
+      : "Somente visualização"}</p>
+  </div>;
 }
 
 export default function ControlledBrowserPage() {
@@ -123,6 +281,7 @@ export default function ControlledBrowserPage() {
 
   // Live browser viewer state
   const [selectedScope, setSelectedScope] = useState<string>("");
+  const observing = !!selectedScope && !sessions.find(s => s.scope === selectedScope)?.interactive;
   const [addressUrl, setAddressUrl] = useState(DEFAULT_ADDRESS);
   useEffect(() => {
     const current = sessions.find((session) => session.scope === selectedScope)?.current_url;
@@ -512,7 +671,7 @@ export default function ControlledBrowserPage() {
 
   async function handleNavigate(e: React.FormEvent) {
     e.preventDefault();
-    if (viewerBusy) return;
+    if (viewerBusy || observing) return;
     if (!selectedScope) {
       await handleOpenPreviewSession();
       return;
@@ -686,7 +845,7 @@ export default function ControlledBrowserPage() {
                 >
                   {sessions.map((s) => (
                     <option key={s.scope} value={s.scope}>
-                      {s.agent_name || s.scope} ({Math.ceil(s.expires_in_seconds / 60)} min)
+                      {s.agent_name || s.scope}
                     </option>
                   ))}
                 </select>
@@ -739,13 +898,13 @@ export default function ControlledBrowserPage() {
                 type="text"
                 value={addressUrl}
                 onChange={(e) => setAddressUrl(e.target.value)}
-                disabled={viewerBusy}
+                disabled={viewerBusy || observing}
                 placeholder={DEFAULT_ADDRESS}
                 className="flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-mono focus:border-sky-500 focus:outline-none disabled:opacity-50"
               />
               <button
                 type="submit"
-                disabled={viewerBusy || !addressUrl.trim()}
+                disabled={viewerBusy || observing || !addressUrl.trim()}
                 className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
               >
                 Ir
@@ -787,17 +946,16 @@ export default function ControlledBrowserPage() {
                   </button>
                 </div>
               </div>
-            ) : screenshot ? (
+            ) : screenshot?.scope === selectedScope ? (
               <div className="w-full space-y-2">
                 <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
                   <span className="truncate font-mono">{screenshot.current_url}</span>
                   <span className="truncate ml-3">{screenshot.title}</span>
                 </div>
-                <img
-                  src={`data:${screenshot.mime_type};base64,${screenshot.image_base64}`}
-                  alt="Tela ao vivo do Navegador Controlado"
-                  className="w-full rounded-lg border border-slate-800 shadow-lg"
-                />
+                <PreviewScreen key={selectedScope + screenshot.document} shot={screenshot}
+                  interactive={enabled && !viewerBusy && !!screenshot.document &&
+                    !!sessions.find(s => s.scope === selectedScope)?.interactive}
+                  refresh={fetchScreenshot} report={setError} />
               </div>
             ) : (
               <div className="text-xs text-slate-400 py-16">

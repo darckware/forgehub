@@ -18,7 +18,7 @@ from typing import Any, Literal
 from urllib.parse import quote, urlsplit
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -558,7 +558,10 @@ async def list_controlled_browser_sessions(
                 return {"sessions": [], "bridge_available": False}
             resp.raise_for_status()
             data = resp.json()
-            return {"sessions": data.get("sessions", []), "bridge_available": True}
+            sessions = data.get("sessions", [])
+            for session in sessions:
+                session["interactive"] = session["scope"] == f"controlled:admin:{_principal.principal_id}"
+            return {"sessions": sessions, "bridge_available": True}
     except Exception:
         return {"sessions": [], "bridge_available": False}
 
@@ -604,6 +607,13 @@ async def admin_open_preview_session(
 
 
 async def _navigate_preview(scope: str, url: str, principal: ActorPrincipal, db: AsyncSession):
+    if scope != f"controlled:admin:{principal.principal_id}":
+        raise HTTPException(403, "Controle disponível apenas na sua própria sessão.")
+    from app.db.models.user import User
+    lang = await db.scalar(select(User.ui_language).where(User.id == principal.principal_id))
+    locale = lang if lang in ("en", "es") else "pt-BR"
+    if url.rstrip("/") in ("https://google.com", "https://www.google.com"):
+        url = url.rstrip("/") + "/?hl=" + locale
     policy = await get_or_create_policy(db)
     mode = policy.policy_mode or "allowlist"
     if mode == "allowlist" and not policy.allowed_domains:
@@ -611,6 +621,7 @@ async def _navigate_preview(scope: str, url: str, principal: ActorPrincipal, db:
     command = {
         "scope": scope,
         "agent_name": f"Admin ({principal.display_name})",
+        "locale": locale,
         "policy_mode": mode,
         "allowed_hosts": list(policy.allowed_domains or []),
         "blocked_hosts": list(policy.blocked_domains or []),
@@ -645,6 +656,44 @@ async def _navigate_preview(scope: str, url: str, principal: ActorPrincipal, db:
             return await send(client, "navigate", url=url)
     except (httpx.HTTPError, ValueError):
         raise HTTPException(502, "Falha na comunicação com o navegador controlado.") from None
+
+
+@router.post("/sessions/{scope:path}/input")
+async def interact_preview(scope: str, request: Request,
+                           principal: ActorPrincipal = Depends(_require_human_admin),
+                           db: AsyncSession = Depends(get_db)):
+    if scope != f"controlled:admin:{principal.principal_id}":
+        raise HTTPException(403, "Controle disponível apenas na sua própria sessão.")
+    policy = await get_or_create_policy(db)
+    if not policy.enabled:
+        raise HTTPException(403, "Navegador controlado desativado.")
+    try:
+        raw = await request.body()
+        if len(raw) > 65536:
+            raise HTTPException(413, "Entrada muito longa.")
+        data = await request.json()
+        if not isinstance(data, dict):
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(422, "Entrada inválida.") from None
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.post(
+                f"{settings.CHAT_BRIDGE_URL}/v1/controlled-browser/input",
+                headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
+                json={"scope": scope, "document": data.get("document"), "event": data.get("event"),
+                      "allowed_hosts": policy.allowed_domains or [], "blocked_hosts": policy.blocked_domains or [],
+                      "policy_mode": policy.policy_mode or "allowlist"},
+            )
+            if response.is_error:
+                raise HTTPException(response.status_code, {
+                    403: "Domínio não autorizado. Confira o endereço atual na política de navegação.",
+                    409: "A página ou o campo mudou. Atualize a imagem e clique novamente.",
+                }.get(response.status_code, "Não foi possível enviar a entrada."))
+            result = response.json()
+            return {"focus": result.get("focus"), "selection": result.get("selection")}
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(502, "Falha na comunicação com o navegador.") from None
 
 
 @router.get("/sessions/{scope:path}/screenshot")
