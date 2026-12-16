@@ -246,7 +246,11 @@ async def stuck_reason(db, demand, *, blocked_question=False, direct_moodle=Fals
 
 async def work_item(db, demand, state, wait_summary=None):
     active = state == "running"
-    linked_history = bool(await db.scalar(select(AgentDemand.id).where(AgentDemand.consolidated_into_id == demand.id).limit(1)))
+    # Completed checks still protect both sides of the link from deletion.
+    linked_history, has_failure_check = (await db.execute(select(
+        exists().where(AgentDemand.consolidated_into_id == demand.id),
+        exists().where(AgentDemand.failure_check_source_id == demand.id),
+    ))).one()
     blocked_question = bool(await db.scalar(select(AgentQuestion.id).where(AgentQuestion.origin_demand_id == demand.id,
         AgentQuestion.status == "pending", AgentQuestion.blocking.is_(True)).limit(1)))
     moodle = await db.scalar(select(MoodleApproval).where(MoodleApproval.message_id == demand.id))
@@ -277,6 +281,8 @@ async def work_item(db, demand, state, wait_summary=None):
         elif action == "delete":
             if active or uncertain(demand):
                 reason = "reconciliation_required" if uncertain(demand) else "execution_active"
+            elif demand.failure_check_source_id is not None or has_failure_check:
+                reason = "execution_check_evidence"
             elif linked_history:
                 reason = "linked_history"
         elif active:

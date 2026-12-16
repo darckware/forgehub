@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import i18n from "@/i18n";
-import { apiClient } from "@/lib/api";
+import { apiClient, ApiError } from "@/lib/api";
 import type { Demand } from "@/hooks/useDemands";
 import { AgentTasksTab } from "./AgentTasksTab";
 
@@ -329,6 +329,28 @@ describe("operator deliberation", () => {
     open("/personal?tab=agent-work&workTab=answers&questionId=question-9");
     expect(screen.getByRole("tab", { name: "Respostas (1)" })).toHaveAttribute("aria-selected", "true");
     expect(document.getElementById("operator-question-question-9")).toHaveFocus();
+  });
+
+  it("explains a protected task instead of offering delete", () => {
+    mocks.demands.mockReturnValue({ data: { items: [item({
+      allowed_actions: ["archive"], blocked_actions: { delete: "execution_check_evidence" },
+    } as Partial<Demand>)], total: 1, page: 1, page_size: 25, counts: {}, contexts: [] } });
+    open();
+    fireEvent.click(screen.getByRole("button", { name: /Revisar backup/ }));
+    expect(screen.queryByRole("button", {name: "Excluir"})).toBeNull();
+    expect(screen.getByText(/Faz parte de uma verificação de falha/)).toBeVisible();
+  });
+
+  it("translates a deletion refusal when a check is linked after opening the task", async () => {
+    vi.spyOn(apiClient, "delete").mockRejectedValueOnce(new ApiError("Request failed with status 409", 409, {
+      detail: {code: "EXECUTION_CHECK_EVIDENCE", message: "Protected", number: 42},
+    }));
+    open();
+    fireEvent.click(screen.getByRole("button", { name: /Revisar backup/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Excluir" }));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Excluir" }));
+    expect(await dialog.findByText(/Faz parte de uma verificação de falha/)).toBeVisible();
   });
 
   it("says on screen why archive is unavailable", () => {

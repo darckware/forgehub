@@ -273,7 +273,9 @@ export function AgentTasksTab() {
       {selected.blocked_actions?.approve && selected.dispatch_status === null && <p className="text-sm text-muted-foreground">{t(`agentTasks.blocked.${selected.blocked_actions.approve}`)}</p>}
       {selected.status !== "archived" && (["archive", "delete"] as const).some(action => selected.blocked_actions?.[action]) && <ul className="space-y-1 text-sm text-muted-foreground" aria-label={t("agentTasks.blockedTitle")}>
         {(["archive", "delete"] as const).filter(action => selected.blocked_actions?.[action]).map(action => <li key={action}>
-          <span className="font-medium">{t("agentTasks.blockedAction", { action: actionLabel(action) })}</span> {t(`agentTasks.blocked.${selected.blocked_actions?.[action]}`)}</li>)}
+          <span className="font-medium">{t("agentTasks.blockedAction", { action: actionLabel(action) })}</span> {selected.blocked_actions?.[action] === "execution_check_evidence"
+            ? t("demands:ruleErrors.EXECUTION_CHECK_EVIDENCE")
+            : t(`agentTasks.blocked.${selected.blocked_actions?.[action]}`)}</li>)}
       </ul>}
       {vm.dependenciesError && <p role="alert">{t("agentTasks.dependenciesError")}</p>}
       {vm.sourcesError && <p role="alert">{t("agentTasks.sourcesError")}</p>}

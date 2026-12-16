@@ -516,6 +516,30 @@ async def test_approvals_queue_lists_only_work_waiting_for_authorization(client,
         await db.commit()
 
 
+async def test_completed_failure_check_protects_both_messages(client, consolidation_db, test_suite_agent):
+    from app.core.demand_management import work_item
+    from app.db.models.demand import AgentDemand
+
+    db, failed, _ = consolidation_db
+    failed.dispatch_error = "Known failure"
+    check = AgentDemand(
+        subject="Checagem", body="diag", failure_check_source_id=failed.id,
+        dispatch_status="completed", from_agent="test-suite", from_agent_id=test_suite_agent,
+        target_agent_id=test_suite_agent, origin_type="task",
+    )
+    db.add(check)
+    await db.commit()
+    for evidence in (failed, check):
+        await db.refresh(evidence)
+        item = await work_item(db, evidence, evidence.dispatch_status)
+        assert "delete" not in item["allowed_actions"]
+        assert item["blocked_actions"]["delete"] == "execution_check_evidence"
+        assert "archive" in item["allowed_actions"]
+        response = await client.delete(f"/api/v1/demands/{evidence.id}")
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "EXECUTION_CHECK_EVIDENCE"
+
+
 async def test_delete_refusals_carry_a_code_the_screen_can_explain(client, consolidation_db, test_suite_agent):
     """2026-11-19: a refused delete said nothing on screen, and a message tied to
     a Moodle approval answered 500 (FK RESTRICT). Every refusal is a coded 409."""

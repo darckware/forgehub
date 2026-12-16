@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
+import { demandRuleText } from "@/lib/demandRuleError";
 import { apiClient, ApiError } from "@/lib/api";
 import { demandKeys, useAgentWork, useAgentWorkAnalysis, type Demand, type AgentWorkItem } from "./useDemands";
 import { useAgents } from "./useAgent";
@@ -301,7 +302,7 @@ export function useAgentTasksViewModel() {
     approvals, decideApproval, taskName: (id: string) => tasks.data?.find(task => task.id === id)?.title ?? id,
     confirmation, reason, setReason, evidence, setEvidence, runConfirmation, setRunConfirmation, relatedNumber, setRelatedNumber,
     /** What confirm_inactive must be typed back: the run id, or #number when no run was recorded. */
-    runIdentifier: (item: AgentWorkItem) => item.agent_run_id ?? `#${item.number}`, postponeAt, setPostponeAt, mutation, mutationError: failureText(mutation.error),
+    runIdentifier: (item: AgentWorkItem) => item.agent_run_id ?? `#${item.number}`, postponeAt, setPostponeAt, mutation, mutationError: mutation.error ? demandRuleText(mutation.error, t) : null,
     ask: (item: AgentWorkItem, action: WorkAction) => { setConfirmation({ item, action }); setReason(""); setEvidence(""); setPostponeAt(""); setRunConfirmation(""); setRelatedNumber(""); mutation.reset(); setNotice(false); },
     cancel: () => { if (!mutation.isPending) setConfirmation(null); }, confirm: () => { if (confirmation) mutation.mutate(confirmation); },
     allowed: (item: AgentWorkItem, action: string) => (item.allowed_actions ?? []).includes(action),
