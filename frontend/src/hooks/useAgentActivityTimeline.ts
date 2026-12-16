@@ -16,6 +16,7 @@ export const timelineToolSchema = z.object({
 export type TimelineTool = z.infer<typeof timelineToolSchema>;
 
 export const timelineBlockSchema = z.object({
+  task_number: z.number().int().nullish(),
   key: z.string(),
   kind: z.enum(["turn", "dispatch", "workspace"]),
   start: timestampSchema,
@@ -42,6 +43,8 @@ export const timelineLaneSchema = z.object({
 export type TimelineLane = z.infer<typeof timelineLaneSchema>;
 
 export const timelineMessageSchema = z.object({
+  task_number: z.number().int().nullish(),
+  task_id: uuidSchema.nullish(),
   id: uuidSchema,
   number: z.number().int().nullable(),
   at: timestampSchema,
@@ -53,6 +56,8 @@ export const timelineMessageSchema = z.object({
 export type TimelineMessage = z.infer<typeof timelineMessageSchema>;
 
 export const timelineEventSchema = z.object({
+  task_number: z.number().int().nullish(),
+  task_id: uuidSchema.nullish(),
   key: z.string(),
   occurred_at: timestampSchema,
   agent_id: uuidSchema.nullable(),
@@ -82,6 +87,7 @@ export type RoutineOutcome = z.infer<typeof routineOutcomeSchema>;
  * the next 24 h are `scheduled`; `missed` = its deadline passed without a run.
  */
 export const timelineRoutineSchema = z.object({
+  audit_batch_id: uuidSchema.nullish(),
   key: z.string(),
   routine_id: uuidSchema,
   agent_id: uuidSchema,

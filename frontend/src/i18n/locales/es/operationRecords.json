@@ -1,0 +1,19 @@
+{
+  "allKinds": "Todos los tipos",
+  "inProgressUnknown": "Resultado aún no disponible en este instante",
+  "noEvidence": "Sin evidencia vinculada",
+  "schedule": "Agenda e instrucciones vigentes",
+  "noNext": "Sin próxima ejecución",
+  "policy": "Directrices de mantenimiento vigentes",
+  "search": "Buscar asunto, agente o número",
+  "direction": "Dirección",
+  "both": "Ambas direcciones",
+  "in": "Recibidos",
+  "out": "Enviados",
+  "state": "Estado",
+  "allStates": "Todos los estados",
+  "empty": "Ningún mensaje coincide con los filtros.",
+  "open": "Abrir conversación",
+  "task": "Tarea #{{number}}",
+  "message": "Mensaje #{{number}}"
+}

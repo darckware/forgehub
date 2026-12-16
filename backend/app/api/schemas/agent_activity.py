@@ -93,6 +93,8 @@ class ActivityCurrentWorkOut(BaseModel):
     development_request_id: uuid.UUID | None = None
     concept_id: uuid.UUID | None = None
     concept_revision_id: uuid.UUID | None = None
+    task_number: int | None = None
+    task_owner_agent_id: uuid.UUID | None = None
 
 
 class ActivityLiveStateOut(BaseModel):
@@ -206,6 +208,8 @@ class ActivityAgentOut(BaseModel):
     # None when this agent's runtime has never reported (e.g. not wired yet).
     live: ActivityLiveStateOut | None = None
     channel_health: ActivityChannelHealthOut | None = None
+    sector: str | None = None
+    department: str | None = None
 
     @property
     def current_execution_id(self) -> uuid.UUID | None:
@@ -277,6 +281,10 @@ class ActivityMessageEdgeOut(BaseModel):
     responded_at: datetime | None = None
     canonical_path: str
     factory_context_path: str | None = None
+    task_number: int | None = None
+    task_owner_agent_id: uuid.UUID | None = None
+    channel: str | None = None
+    feedback_sent_at: datetime | None = None
 
 
 class ActivityPriorAttemptOut(BaseModel):
@@ -501,6 +509,7 @@ class TimelineBlockOut(BaseModel):
     message_number: int | None = None
     tools: list[TimelineToolOut] = []
     canonical_path: str | None = None
+    task_number: int | None = None
 
 
 class TimelineLaneOut(BaseModel):
@@ -518,6 +527,8 @@ class TimelineMessageOut(BaseModel):
     target_agent_id: uuid.UUID
     subject: str | None = None
     canonical_path: str
+    task_number: int | None = None
+    task_id: uuid.UUID | None = None
 
 
 class TimelineEventOut(BaseModel):
@@ -541,6 +552,8 @@ class TimelineEventOut(BaseModel):
     turn_id: str | None = None
     message_number: int | None = None
     canonical_path: str | None = None
+    task_number: int | None = None
+    task_id: uuid.UUID | None = None
 
 
 class TimelineRoutineOccurrenceOut(BaseModel):
@@ -569,6 +582,7 @@ class TimelineRoutineOccurrenceOut(BaseModel):
     duration_ms: int | None = None
     message_number: int | None = None
     canonical_path: str | None = None
+    audit_batch_id: uuid.UUID | None = None
 
 
 class AgentActivityTimelineOut(BaseModel):

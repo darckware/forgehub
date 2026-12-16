@@ -38,7 +38,7 @@ from app.api.schemas.agent_activity import (
 )
 from app.core import agent_profile_files, agent_telegram
 from app.core.agent_activity_alerts import build_runtime_incidents, cached_gateway_health
-from app.core.agent_activity_timeline import dispatch_interval
+from app.core.agent_activity_timeline import dispatch_interval, message_task_numbers
 from app.core.forgerouter_sync import (
     ForgeRouterActivityEvent,
     read_recent_forgerouter_activity,
@@ -293,6 +293,8 @@ def build_activity_agents(
                 project_name=project.name if project else None,
                 project_path=f"/projects/{project.id}" if project else None,
                 task_id=task.id if task else execution.task_id,
+                task_number=task.number if task else None,
+                task_owner_agent_id=current.assignment.agent_id if current.assignment and current.assignment.status == "active" else None,
                 task_title=task.title if task else None,
                 task_path=f"/tasks/{execution.task_id}",
                 assignment_id=execution.assignment_id,
@@ -346,6 +348,7 @@ def build_activity_agents(
                 id=agent.id,
                 name=agent.name,
                 avatar_data_url=agent.avatar_data_url,
+                sector=agent.sector, department=agent.department,
                 profile_slug=agent.profile_slug,
                 runtime_type=agent.runtime_type or "unknown",
                 availability=availability,
@@ -585,6 +588,8 @@ def build_message_edges(
     agents: Iterable[Agent],
     replies: Iterable[AgentDemand] = (),
     development_requests: Iterable[DevelopmentRequest] = (),
+    task_numbers: dict[uuid.UUID, int] | None = None,
+    task_owners: dict[uuid.UUID, uuid.UUID] | None = None,
 ) -> list[ActivityMessageEdgeOut]:
     """Build communication edges exclusively from structured message fields."""
 
@@ -617,6 +622,9 @@ def build_message_edges(
                 development_request_id=demand.development_request_id,
                 product_id=development_request.product_id if development_request else None,
                 task_id=demand.origin_id if demand.origin_type == "task" else None,
+                task_number=(task_numbers or {}).get(demand.origin_id) if demand.origin_type == "task" else None,
+                task_owner_agent_id=(task_owners or {}).get(demand.origin_id) if demand.origin_type == "task" else None,
+                channel=demand.channel, feedback_sent_at=demand.feedback_sent_at,
                 subject=demand.subject,
                 dispatch_status=demand.dispatch_status or demand.status,
                 requires_response=demand.requires_response,
@@ -1139,6 +1147,16 @@ async def build_agent_activity(
             )
         ).scalars()
     )
+    task_numbers = await message_task_numbers(db, demands)
+    task_owners = {}
+    if task_numbers:
+        # Only a single active assignment identifies an unambiguous owner.
+        rows = await db.execute(
+            select(TaskAssignment.task_id, TaskAssignment.agent_id)
+            .where(TaskAssignment.task_id.in_(task_numbers), TaskAssignment.status == "active")
+        )
+        for task_id, agent_id in rows:
+            task_owners[task_id] = None if task_id in task_owners else agent_id
     development_request_ids = {
         demand.development_request_id
         for demand in demands
@@ -2051,6 +2069,7 @@ async def build_agent_activity(
             reverse=True,
         ),
         message_edges=build_message_edges(
+            task_numbers=task_numbers, task_owners=task_owners,
             demands=demands,
             agents=agents,
             replies=replies,

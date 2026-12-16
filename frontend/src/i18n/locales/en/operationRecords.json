@@ -1,0 +1,19 @@
+{
+  "allKinds": "All types",
+  "inProgressUnknown": "Result unavailable at this point",
+  "noEvidence": "No linked evidence",
+  "schedule": "Current schedule and instructions",
+  "noNext": "No upcoming run",
+  "policy": "Current maintenance guidelines",
+  "search": "Search subject, agent or number",
+  "direction": "Direction",
+  "both": "Both directions",
+  "in": "Incoming",
+  "out": "Outgoing",
+  "state": "State",
+  "allStates": "All states",
+  "empty": "No messages match these filters.",
+  "open": "Open conversation",
+  "task": "Task #{{number}}",
+  "message": "Message #{{number}}"
+}

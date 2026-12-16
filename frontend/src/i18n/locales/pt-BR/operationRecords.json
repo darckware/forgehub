@@ -1,0 +1,19 @@
+{
+  "allKinds": "Todos os tipos",
+  "inProgressUnknown": "Resultado ainda indisponível neste instante",
+  "noEvidence": "Sem evidência vinculada",
+  "schedule": "Agenda e instruções vigentes",
+  "noNext": "Sem próxima execução",
+  "policy": "Diretrizes de manutenção vigentes",
+  "search": "Buscar assunto, agente ou número",
+  "direction": "Direção",
+  "both": "Ambas as direções",
+  "in": "Recebidas",
+  "out": "Enviadas",
+  "state": "Estado",
+  "allStates": "Todos os estados",
+  "empty": "Nenhuma mensagem corresponde aos filtros.",
+  "open": "Abrir conversa",
+  "task": "Tarefa #{{number}}",
+  "message": "Mensagem #{{number}}"
+}

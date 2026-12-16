@@ -168,6 +168,15 @@ export function useAuditRuns(checkId: string | null) {
   });
 }
 
+export function useAuditBatch(batchId: string) {
+  return useQuery({
+    queryKey: ["audit-runs", "batch", batchId],
+    queryFn: async () => z.array(auditRunSchema).parse(
+      await apiClient.get<unknown>(`${RESOURCE}/runs`, { params: { batch_id: batchId, limit: 200 } }),
+    ).filter(run => run.batch_id === batchId),
+  });
+}
+
 export function useCreateAuditCheck() {
   const invalidate = useInvalidateAudit();
   return useMutation({

@@ -14,6 +14,7 @@ from app.db.base import AsyncSessionLocal
 from app.db.models.agent import Agent
 from app.db.models.agent_activity_event import AgentActivityEvent
 from app.db.models.demand import AgentDemand
+from app.db.models.task import ProjectTask
 from app.db.models.user import User
 from app.main import app
 
@@ -121,7 +122,12 @@ async def test_timeline_and_replay_reconstruct_a_past_hour():
             ev("tool_ended", 13, tool_call_id="call-1", status="ok", duration_ms=120_000),
             ev("turn_ended", 15, status="completed"),
         ])
+        task = ProjectTask(title=f"Timeline task {suffix}")
+        db.add(task)
+        await db.flush()
+        task_id, task_number = task.id, task.number
         demand = AgentDemand(
+            origin_id=task_id,
             from_agent=sender.profile_slug, from_agent_id=sender.id, target_agent_id=worker.id,
             subject=f"timeline {suffix}", body="b", origin_type="task", requires_response=False,
             dispatch_status="completed", dispatched_at=base + timedelta(minutes=30),
@@ -148,6 +154,9 @@ async def test_timeline_and_replay_reconstruct_a_past_hour():
         turn, dispatch = lane.blocks
         assert turn.end - turn.start == timedelta(minutes=5)
         assert [tool.tool_name for tool in turn.tools] == ["terminal"]
+        message = next(m for m in view.messages if m.id == demand_id)
+        assert message.task_id == task_id
+        assert message.task_number == dispatch.task_number == task_number
         assert dispatch.counterpart_agent_id == sender_id
         assert dispatch.canonical_path == f"/demands?message={demand_id}"
         assert any(m.id == demand_id and m.from_agent_id == sender_id for m in view.messages)
@@ -201,6 +210,7 @@ async def test_timeline_and_replay_reconstruct_a_past_hour():
     finally:
         async with AsyncSessionLocal() as db:
             await db.execute(delete(AgentDemand).where(AgentDemand.id == demand_id))
+            await db.execute(delete(ProjectTask).where(ProjectTask.id == task_id))
             await db.execute(delete(AgentActivityEvent).where(AgentActivityEvent.agent_id == worker_id))
             await db.execute(delete(Agent).where(Agent.id.in_([worker_id, sender_id])))
             await db.execute(delete(User).where(User.username == username))

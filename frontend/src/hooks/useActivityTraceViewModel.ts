@@ -45,6 +45,8 @@ export interface ActivityTraceViewModel {
   /** Replay cursor (epoch ms); null = live. */
   cursor: number | null;
   playing: boolean;
+  playbackSpeed: number;
+  setPlaybackSpeed: (speed: number) => void;
   replaySnapshot: AgentLiveSnapshot | null;
   replayLoading: boolean;
   selectedBlock: { agentId: string; block: TimelineBlock } | null;
@@ -84,14 +86,15 @@ function minuteFloor(ms: number): number {
  * A preset window follows "now" (refreshed every 30 s); a custom one is fixed. Moving the
  * cursor puts the page in replay; `backToLive` leaves it.
  */
-export function useActivityTraceViewModel(): ActivityTraceViewModel {
-  const [preset, setPresetState] = useState<TracePreset>("2h");
+export function useActivityTraceViewModel(initialPreset: TracePreset = "2h", initialCursor: number | null = null, initialAnchor?: number): ActivityTraceViewModel {
+  const [preset, setPresetState] = useState<TracePreset>(initialPreset);
   const [customRange, setCustomRangeState] = useState<CustomRange>(() => {
     const end = minuteFloor(Date.now());
     return { start: toLocalInput(end - PRESET_MS["1h"]), end: toLocalInput(end) };
   });
-  const [anchor, setAnchor] = useState(() => minuteFloor(Date.now()));
-  const [cursor, setCursorState] = useState<number | null>(null);
+  const [anchor, setAnchor] = useState(() => initialAnchor ?? minuteFloor(Date.now()));
+  const [cursor, setCursorState] = useState<number | null>(initialCursor);
+  const [playbackSpeed, setPlaybackSpeed] = useState(PLAY_SPEED);
   const [playing, setPlaying] = useState(false);
   const [debouncedAt, setDebouncedAt] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ agentId: string; block: TimelineBlock } | null>(null);
@@ -141,11 +144,11 @@ export function useActivityTraceViewModel(): ActivityTraceViewModel {
     if (!playing || windowEndMs === null) return;
     const timer = setInterval(() => {
       setCursorState((current) =>
-        Math.min((current ?? windowStartMs ?? Date.now()) + PLAY_TICK_MS * PLAY_SPEED, windowEndMs, Date.now()),
+        Math.min((current ?? windowStartMs ?? Date.now()) + PLAY_TICK_MS * playbackSpeed, windowEndMs, Date.now()),
       );
     }, PLAY_TICK_MS);
     return () => clearInterval(timer);
-  }, [playing, windowStartMs, windowEndMs]);
+  }, [playing, windowStartMs, windowEndMs, playbackSpeed]);
 
   // Playback stops by itself at the end of the window (or at "now").
   useEffect(() => {
@@ -226,6 +229,8 @@ export function useActivityTraceViewModel(): ActivityTraceViewModel {
     isFetching: timelineQuery.isFetching,
     cursor,
     playing,
+    playbackSpeed,
+    setPlaybackSpeed,
     replaySnapshot: cursor !== null ? snapshotQuery.data ?? null : null,
     replayLoading: cursor !== null && (snapshotQuery.isFetching || debouncedAt === null),
     selectedBlock: selected,

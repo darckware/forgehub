@@ -109,11 +109,11 @@ def classify_occurrences(
         found[(routine.id, at)] = entry(
             routine, at, outcome,
             recorded=True, run_id=run.id, detail=detail, finished_at=run.finished_at,
-            duration_ms=run.duration_ms,
+            duration_ms=run.duration_ms, audit_batch_id=getattr(run, "audit_batch_id", None),
             message_number=getattr(demand, "number", None),
             canonical_path=(
-                f"/demands?message={run.demand_id}" if run.demand_id
-                else "/auditor" if getattr(run, "audit_batch_id", None) else "/operations"
+                f"/auditor?batch={run.audit_batch_id}" if getattr(run, "audit_batch_id", None)
+                else f"/demands?message={run.demand_id}" if run.demand_id else "/operations"
             ),
         )
 

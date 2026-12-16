@@ -46,10 +46,20 @@ from app.db.models.agent import Agent
 from app.db.models.agent_activity_event import AgentActivityEvent
 from app.db.models.demand import AgentDemand
 
+from app.db.models.task import ProjectTask
+
 MAX_WINDOW = timedelta(hours=24)
 EVENT_TABLE_LIMIT = 2000
 TERMINAL_DISPATCH_STATUSES = {"completed", "failed"}
 RUNNING_DISPATCH_STATUSES = {"dispatched", "running"}
+
+
+async def message_task_numbers(db: AsyncSession, demands: Iterable[AgentDemand]) -> dict[uuid.UUID, int]:
+    task_ids = {d.origin_id for d in demands if d.origin_type == "task" and d.origin_id}
+    if not task_ids:
+        return {}
+    rows = await db.execute(select(ProjectTask.id, ProjectTask.number).where(ProjectTask.id.in_(task_ids)))
+    return dict(rows.all())
 
 
 def _same_turn(start: Any, other: Any) -> bool:
@@ -239,7 +249,10 @@ async def build_timeline(
         ).scalars()
     )
     messages: list[TimelineMessageOut] = []
+    task_numbers = await message_task_numbers(db, demand_rows)
     for demand in demand_rows:
+        task_id = demand.origin_id if demand.origin_type == "task" else None
+        task_number = task_numbers.get(task_id)
         path = f"/demands?message={demand.id}"
         began, finished = dispatch_interval(demand)
         if (
@@ -253,14 +266,14 @@ async def build_timeline(
                 platform="messages",
                 counterpart_kind="agent" if from_agent else ("system" if demand.from_agent_id else "owner"),
                 counterpart_agent_id=from_agent,
-                status=demand.dispatch_status, message_number=demand.number, canonical_path=path,
+                status=demand.dispatch_status, task_number=task_number, message_number=demand.number, canonical_path=path,
             ))
             for moment, kind in ((began, "dispatch_started"), (finished, f"dispatch_{demand.dispatch_status}")):
                 if moment is not None and start <= moment <= end:
                     table.append(TimelineEventOut(
                         key=f"{kind}:{demand.id}", occurred_at=moment, agent_id=demand.target_agent_id,
                         source="messages", kind=kind, platform="messages",
-                        status=demand.dispatch_status, message_number=demand.number, canonical_path=path,
+                        status=demand.dispatch_status, task_number=task_number, message_number=demand.number, canonical_path=path,
                     ))
         if (
             demand.from_agent_id is not None
@@ -270,13 +283,14 @@ async def build_timeline(
             and (demand.from_agent_id in agent_ids or demand.target_agent_id in agent_ids)
         ):
             messages.append(TimelineMessageOut(
-                id=demand.id, number=demand.number, at=demand.created_at,
+                id=demand.id, number=demand.number, at=demand.created_at, task_number=task_number, task_id=task_id,
                 from_agent_id=demand.from_agent_id, target_agent_id=demand.target_agent_id,
                 subject=demand.subject, canonical_path=path,
             ))
             table.append(TimelineEventOut(
                 key=f"message:{demand.id}", occurred_at=demand.created_at, agent_id=demand.from_agent_id,
                 source="messages", kind="message_sent", platform="messages", counterpart_kind="agent",
+                task_number=task_number, task_id=task_id,
                 message_number=demand.number, canonical_path=path,
             ))
 

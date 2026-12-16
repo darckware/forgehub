@@ -48,6 +48,7 @@ class ActivityWorld:
     project_id: uuid.UUID
     planning_item_id: uuid.UUID
     task_id: uuid.UUID
+    task_number: int
     agent_id: uuid.UUID
     assignment_id: uuid.UUID
     execution_id: uuid.UUID
@@ -154,6 +155,7 @@ async def activity_world():
         )
         agent = Agent(
             name=f"Agent Activity Worker {suffix}",
+            sector="Operações",
             agent_type="executor",
             runtime_type="codex",
             profile_slug=f"activity-{suffix}",
@@ -286,7 +288,7 @@ async def activity_world():
             version_id=version.id,
             project_id=project.id,
             planning_item_id=planning_item.id,
-            task_id=task.id,
+            task_id=task.id, task_number=task.number,
             agent_id=agent.id,
             assignment_id=assignment.id,
             execution_id=execution.id,
@@ -419,9 +421,10 @@ async def test_build_activity_joins_message_execution_checkpoint_and_approval(
     agent = next(item for item in view.agents if item.id == activity_world.agent_id)
     assert agent.current_execution_id == activity_world.execution_id
     assert agent.latest_checkpoint.resume_from_step_key == "verify-tests"
-    assert any(
-        edge.message_id == activity_world.demand_id for edge in view.message_edges
-    )
+    edge = next(edge for edge in view.message_edges if edge.message_id == activity_world.demand_id)
+    assert edge.task_number == agent.current_work.task_number == activity_world.task_number
+    assert edge.task_owner_agent_id == agent.current_work.task_owner_agent_id == agent.id
+    assert agent.sector == "Operações"
     incident = next(
         item
         for item in view.incidents

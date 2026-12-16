@@ -323,6 +323,7 @@ function traceVM(overrides: Partial<ActivityTraceViewModel> = {}): ActivityTrace
     timeline: null,
     isFetching: false,
     cursor: null,
+    playbackSpeed: 60, setPlaybackSpeed: vi.fn(),
     playing: false,
     replaySnapshot: null,
     replayLoading: false,

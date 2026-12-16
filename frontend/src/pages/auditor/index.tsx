@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import {
@@ -35,6 +35,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  useAuditBatch,
   useAuditChecks,
   useAuditRuns,
   useAuditStatus,
@@ -345,7 +346,28 @@ function CheckHistory({ check }: { check: AuditCheck }) {
   );
 }
 
+function BatchEvidence({ batchId, checks }: { batchId: string; checks: AuditCheck[] }) {
+  const { t } = useTranslation(["operations", "auditor"]);
+  const batch = useAuditBatch(batchId);
+  const names = new Map(checks.map((check) => [check.id, check.name]));
+  return <section className="rounded-md border bg-card p-4 text-sm">
+    <h2 className="break-all font-semibold">{t("auditBatch")} · {batchId}</h2>
+    {batch.isLoading && <p role="status">{t("loading")}</p>}
+    {batch.isError && <p role="alert">{t("loadError")}</p>}
+    {batch.data?.length === 0 && <p>{t("noRuns")}</p>}
+    <ul className="mt-2 divide-y">{batch.data?.map((run) => (
+      <li key={run.id} className="py-2"><details>
+        <summary className="cursor-pointer break-words">{names.get(run.check_id) ?? run.check_id} · {run.status}</summary>
+        <p>{formatTimestamp(run.created_at)}</p>
+        <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words">{run.output ?? "—"}</pre>
+      </details></li>
+    ))}</ul>
+  </section>;
+}
+
 export default function AuditorPage() {
+  const [params] = useSearchParams();
+  const batchId = params.get("batch");
   const { t } = useTranslation("auditor");
   const { data: checks, isLoading, isError, error } = useAuditChecks();
   const { data: status, isError: statusError, error: statusFailure } = useAuditStatus();
@@ -433,6 +455,7 @@ export default function AuditorPage() {
           <AssistantToggleButton size="sm" />
         </>} />
 
+      {batchId && <BatchEvidence batchId={batchId} checks={checks ?? []} />}
       <section aria-label={t("auditor.summary")} className="grid grid-cols-2 gap-2 rounded-md border bg-card p-3 text-sm md:grid-cols-6">
         {[["enabled", status?.enabled], ["working", status?.ok], ["failed", status?.fail],
           ["stale", status?.stale], ["neverRun", status?.never_ran], ["disabled", status ? status.total - status.enabled : undefined]].map(([label, value]) => (

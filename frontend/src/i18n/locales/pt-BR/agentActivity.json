@@ -248,6 +248,7 @@
     "failures_other": "{{count}} falhas"
   },
   "mainView": {
+    "central": "Central 3D",
     "label": "Visualização principal",
     "cards": "Cartões vivos",
     "topology": "Topologia",

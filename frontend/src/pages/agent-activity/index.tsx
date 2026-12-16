@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, History, LayoutGrid, Loader2, Network, Radio, RefreshCw } from "lucide-react";
+import { AlertTriangle, Boxes, History, LayoutGrid, Loader2, Network, Radio, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ActivityEventTable } from "@/components/agent-activity/ActivityEventTable";
 import { ActivityPulse } from "@/components/agent-activity/ActivityPulse";
@@ -20,13 +20,18 @@ import { useAgentActivityStreamViewModel } from "@/hooks/useAgentActivityStreamV
 import { useAgentBoardViewModel } from "@/hooks/useAgentBoardViewModel";
 import { cn } from "@/lib/utils";
 
-type MainView = "cards" | "constellation";
+import { OperationsCentral } from "@/components/agent-activity/OperationsCentral";
+import { readOperationsLocation, writeOperationsLocation } from "@/components/agent-activity/operationsLocation";
+import { useAuthStore } from "@/store/authStore";
+
+type MainView = "cards" | "constellation" | "central";
 const MAIN_VIEW_STORAGE_KEY = "forgehub:agent-activity:main:v1";
 
 function readMainView(): MainView {
   try {
     // "topology" was the pre-phase-3 value; the constellation replaced that view.
     const saved = window.localStorage.getItem(MAIN_VIEW_STORAGE_KEY);
+    if (saved === "central") return "central";
     return saved === "constellation" || saved === "topology" ? "constellation" : "cards";
   } catch {
     return "cards";
@@ -79,19 +84,22 @@ function ReservedMainState({ state }: { state: "loading" | "error" }) {
 export default function AgentActivityPage() {
   const { t, i18n } = useTranslation("agentActivity");
   const stream = useAgentActivityStreamViewModel();
-  // The stream carries the fast-moving part; while it's up the full read model only
-  // refreshes the slower parts (message records, flow, timeline).
-  const activity = useAgentActivity({}, { refetchInterval: stream.status === "live" ? 30_000 : 5_000 });
-  const trace = useActivityTraceViewModel();
+  const userId = useAuthStore((state) => state.user?.id ?? "local");
+  const [initial] = useState(() => readOperationsLocation(userId, readMainView() === "central"));
+  const trace = useActivityTraceViewModel(initial.preset, initial.cursor, initial.anchor);
   const clock = useNow();
   // Replay (phase 4): with the cursor on a past instant, the cards, constellation and pulse
   // show the frame as it stood then instead of the stream's current one.
   const replaying = trace.cursor !== null;
   const liveSnapshot = replaying ? trace.replaySnapshot : stream.snapshot;
   const now = replaying ? trace.cursor! : clock;
-  const [mainView, setMainView] = useState<MainView>(readMainView);
+  const [mainView, setMainView] = useState<MainView>(() => initial.active ? "central" : readMainView());
+  const activity = useAgentActivity(
+    mainView === "central" && trace.preset !== "custom" ? { window_minutes: parseInt(trace.preset) * 60 } : {},
+    { keepWindow: true, refetchInterval: stream.status === "live" ? 30_000 : 5_000 },
+  );
   const syncHermes = useSyncHermesAgents();
-  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(initial.agent);
   const [monitoringIncident, setMonitoringIncident] = useState<ActivityIncident | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [operationalView, setOperationalView] = useState<ActivityOperationalView>(readActivityView);
@@ -120,6 +128,9 @@ export default function AgentActivityPage() {
       window.localStorage.setItem(MAIN_VIEW_STORAGE_KEY, next);
     } catch {
       // Private mode / blocked storage: the choice just isn't remembered.
+    }
+    if (next !== "central" && mainView === "central") {
+      writeOperationsLocation({ central: null, agent: null, at: null, anchor: null, record: null, period: null });
     }
     setMainView(next);
   };
@@ -298,12 +309,13 @@ export default function AgentActivityPage() {
         </div>
       )}
 
-      <ActivityPulse pulse={liveSnapshot?.pulse ?? null} />
+      {(mainView !== "central" || liveSnapshot?.pulse) && <ActivityPulse pulse={liveSnapshot?.pulse ?? null} />}
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="min-w-0 space-y-2">
-          <div role="tablist" aria-label={t("mainView.label")} className="inline-flex rounded-md border border-border bg-card p-0.5">
+        <div className={cn("min-w-0 space-y-2", mainView === "central" && "lg:col-span-2")}>
+          <div role="tablist" aria-label={t("mainView.label")} className="inline-flex flex-wrap rounded-md border border-border bg-card p-0.5">
             {([
+              { value: "central" as const, icon: Boxes },
               { value: "cards" as const, icon: LayoutGrid },
               { value: "constellation" as const, icon: Network },
             ]).map((option) => {
@@ -331,6 +343,9 @@ export default function AgentActivityPage() {
             <ReservedMainState state="loading" />
           ) : board.status === "error" ? (
             <ReservedMainState state="error" />
+          ) : mainView === "central" && data ? (
+            <OperationsCentral data={data} trace={trace} now={clock} selectedAgentId={explicitAgentId}
+              onSelectAgent={setSelectedAgentId} userId={userId} />
           ) : mainView === "cards" ? (
             <LiveAgentCards
               agents={agents}
@@ -353,7 +368,7 @@ export default function AgentActivityPage() {
           )}
         </div>
 
-        <aside aria-label={t("rail.title")} className="grid content-start gap-3">
+        {mainView !== "central" && <aside aria-label={t("rail.title")} className="grid content-start gap-3">
           <SeverityInbox
             incidents={data?.incidents ?? []}
             selectedAgent={selectedAgent}
@@ -368,9 +383,9 @@ export default function AgentActivityPage() {
             onClearSelection={() => setSelectedAgentId("")}
             onOpenRecord={openCanonicalRecord}
           />
-        </aside>
+        </aside>}
 
-        <div className="space-y-2 lg:col-span-2">
+        {mainView !== "central" && <div className="space-y-2 lg:col-span-2">
           <ActivityViewSwitch value={operationalView} onChange={setOperationalView} />
           <div role="tabpanel" aria-label={t(`views.${operationalView}`)}>
             {operationalView === "lanes" ? (
@@ -394,7 +409,7 @@ export default function AgentActivityPage() {
               <ContinuityTimeline events={data?.timeline ?? []} selectedAgentId={effectiveSelectedAgentId} />
             )}
           </div>
-        </div>
+        </div>}
       </div>
 
       <RequestAthosDialog incident={monitoringIncident} open={dialogOpen} onOpenChange={setDialogOpen} />

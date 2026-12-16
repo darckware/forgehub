@@ -615,11 +615,15 @@ async def run_internal(
 
 @router.get("/runs", response_model=list[AuditRunOut])
 async def list_runs(
+    batch_id: uuid.UUID | None = None,
     check_id: uuid.UUID | None = None,
     limit: int = 50,
     db: AsyncSession = Depends(get_db),
 ) -> list[AuditRunOut]:
-    query = select(AuditCheckRun).order_by(AuditCheckRun.created_at.desc(), AuditCheckRun.id.desc()).limit(min(limit, 200))
+    query = select(AuditCheckRun).order_by(AuditCheckRun.created_at.desc(), AuditCheckRun.id.desc())
+    query = query.limit(max(1, min(limit, 200)))
+    if batch_id is not None:
+        query = query.where(AuditCheckRun.batch_id == batch_id)
     if check_id is not None:
         query = query.where(AuditCheckRun.check_id == check_id)
     result = await db.execute(query)

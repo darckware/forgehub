@@ -75,6 +75,8 @@ export const activityCurrentWorkSchema = z.object({
   project_name: z.string().nullable(),
   project_path: z.string().nullable(),
   task_id: uuidSchema.nullable(),
+  task_number: z.number().int().nullish(),
+  task_owner_agent_id: uuidSchema.nullish(),
   task_title: z.string().nullable(),
   task_path: z.string().nullable(),
   assignment_id: uuidSchema.nullable(),
@@ -122,6 +124,8 @@ export type ActivityChannelHealth = z.infer<typeof activityChannelHealthSchema>;
 export const activityAgentSchema = z.object({
   id: uuidSchema,
   name: z.string(),
+  sector: z.string().nullish(),
+  department: z.string().nullish(),
   avatar_data_url: z.string().nullable(),
   profile_slug: z.string().nullable(),
   runtime_type: z.string(),
@@ -182,6 +186,10 @@ export const activityMessageEdgeSchema = z.object({
   from_agent_name: z.string().nullable(),
   target_agent_id: uuidSchema.nullable(),
   target_agent_name: z.string().nullable(),
+  task_number: z.number().int().nullish(),
+  task_owner_agent_id: uuidSchema.nullish(),
+  channel: z.string().nullish(),
+  feedback_sent_at: timestampSchema.nullish(),
   reply_to_id: uuidSchema.nullable(),
   project_id: uuidSchema.nullable(),
   development_request_id: uuidSchema.nullable().default(null),
@@ -426,11 +434,12 @@ export type AgentLiveSnapshot = z.infer<typeof agentLiveSnapshotSchema>;
  * The full read model. While the live stream is connected the page only needs it for the
  * slower-moving parts (topology, flow, timeline), so the caller relaxes the poll.
  */
-export function useAgentActivity(filters: ActivityFilters = {}, options: { refetchInterval?: number } = {}) {
+export function useAgentActivity(filters: ActivityFilters = {}, options: { refetchInterval?: number; keepWindow?: boolean } = {}) {
   return useQuery({
     queryKey: agentActivityKeys.detail(filters),
     queryFn: () => apiClient.get<unknown>("/api/v1/agent-activity", { params: filters }),
     select: (value) => agentActivitySchema.parse(value),
+    placeholderData: options.keepWindow ? (previous) => previous : undefined,
     refetchInterval: options.refetchInterval ?? 5_000,
     refetchIntervalInBackground: true,
   });

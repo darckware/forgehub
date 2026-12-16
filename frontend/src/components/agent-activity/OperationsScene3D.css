@@ -1,0 +1,45 @@
+.ops-scene { min-width: 0; overflow:hidden }
+.ops-viewport { max-height: 36rem; overflow: auto; overscroll-behavior:contain; background-color:#10192b; background-image:linear-gradient(28deg,transparent 48%,#7185ae18 49%,transparent 51%),linear-gradient(-28deg,transparent 48%,#7185ae18 49%,transparent 51%);background-size:50px 28px }
+.ops-world { position:relative; width:700px; margin:auto; isolation:isolate; color:#f1f5ff }
+.ops-floor {position:absolute; left:15px; right:15px; padding:8px 18px; border:1px solid #546685; border-radius:12px; background:linear-gradient(130deg,#263451df,#17233bd9); transform:perspective(1250px) rotateX(10deg) skewX(-5deg); box-shadow:1px 5px 0 #111b30,2px 6px 0 #435477; font-size:12px}
+.ops-floor span {margin-left:12px; color:#c1cee1;font-size:11px}
+.ops-routes {position:absolute;inset:0;pointer-events:none;color:#b29bff}
+.ops-routes line {stroke:currentColor;stroke-width:2;stroke-dasharray:4 4;opacity:.7}
+.ops-station {position:absolute; transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;width:146px;line-height:1.15; font-size:12px}
+.ops-station strong {max-width:100%; overflow-wrap:anywhere; padding:2px 5px; background:#162138; border-radius:4px}
+.ops-avatar {width:39px;height:39px;border:2px solid #8e9fbd; border-radius:50%;background:#293956;display:grid;place-items:center; box-shadow:0 3px 0 #121b2c,0 6px 0 #354765}
+.ops-avatar[data-app=true] {border-radius:8px; border-color:#69c8dd}
+.ops-avatar img {object-fit:cover;width:100%;height:100%;border-radius:inherit}
+.ops-station[aria-pressed=true] .ops-avatar {outline:3px solid #ae99ff;outline-offset:2px}
+.ops-station small {color:#b4edec;background:#0e2634;padding:2px 4px;border-radius:4px}
+.ops-envelope {position:absolute;z-index:2;display:flex;align-items:center;gap:2px;background:#e6e2ff;color:#292452;border:1px solid #8c82ba;border-radius:5px;padding:3px 5px;box-shadow:0 3px 0 #594e79;font-size:10px;animation:ops-flight 2.4s ease-in-out both;white-space:nowrap}
+.ops-envelope img,.ops-envelope svg {width:13px;height:13px;border-radius:3px}
+.ops-route-badge {position:absolute;color:#dce7ff;background:#172544;border:1px solid #607299;border-radius:5px;padding:1px 4px;font-size:10px;transform:translate(-50%,-50%)}
+@keyframes ops-flight {
+  from {transform:translate(-50%,-50%)}
+  50% {transform:translate(calc(-50% + var(--dx) * .5),calc(-50% + var(--dy) * .5 + var(--rise)))}
+  to {transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy)))}
+}
+@media (prefers-reduced-motion: reduce) {.ops-envelope {display:none}}
+.ops-owner {display:inline-block;width:18px;height:18px;object-fit:cover;border-radius:50%;vertical-align:middle;margin-right:4px}
+@media (max-width:767px) {
+  .ops-station {width:120px}
+  .ops-floor {left:4px;right:4px;padding:7px 10px}
+  .ops-floor span {display:block;margin-left:0}
+}
+
+.ops-avatar[data-running=true] {
+  outline: 2px solid #34d399;
+  outline-offset: 4px;
+  animation: ops-working 1.8s ease-in-out infinite alternate;
+}
+@keyframes ops-working {
+  to { box-shadow: 0 0 18px #34d39999; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ops-avatar[data-running=true] { animation: none; }
+}
+.ops-floor strong { display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; }
+.ops-scene select { max-width: 13rem; }
+.ops-scene li button { overflow-wrap:anywhere; }
+.ops-station strong { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
