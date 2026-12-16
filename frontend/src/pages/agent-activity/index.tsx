@@ -25,16 +25,14 @@ import { readOperationsLocation, writeOperationsLocation } from "@/components/ag
 import { useAuthStore } from "@/store/authStore";
 
 type MainView = "cards" | "constellation" | "central";
-const MAIN_VIEW_STORAGE_KEY = "forgehub:agent-activity:main:v1";
+const MAIN_VIEW_STORAGE_KEY = "forgehub:agent-activity:main:v2";
 
 function readMainView(): MainView {
   try {
-    // "topology" was the pre-phase-3 value; the constellation replaced that view.
     const saved = window.localStorage.getItem(MAIN_VIEW_STORAGE_KEY);
-    if (saved === "central") return "central";
-    return saved === "constellation" || saved === "topology" ? "constellation" : "cards";
+    return saved === "cards" || saved === "constellation" ? saved : "central";
   } catch {
-    return "cards";
+    return "central";
   }
 }
 
@@ -309,7 +307,7 @@ export default function AgentActivityPage() {
         </div>
       )}
 
-      {(mainView !== "central" || liveSnapshot?.pulse) && <ActivityPulse pulse={liveSnapshot?.pulse ?? null} />}
+      {mainView !== "central" && <ActivityPulse pulse={liveSnapshot?.pulse ?? null} />}
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className={cn("min-w-0 space-y-2", mainView === "central" && "lg:col-span-2")}>
@@ -368,7 +366,10 @@ export default function AgentActivityPage() {
           )}
         </div>
 
-        {mainView !== "central" && <aside aria-label={t("rail.title")} className="grid content-start gap-3">
+        {mainView === "central" && liveSnapshot?.pulse && (
+          <div className="lg:col-span-2"><ActivityPulse pulse={liveSnapshot.pulse} /></div>
+        )}
+        <aside aria-label={t("rail.title")} className={cn("grid content-start gap-3", mainView === "central" && "lg:col-span-2 lg:grid-cols-2")}>
           <SeverityInbox
             incidents={data?.incidents ?? []}
             selectedAgent={selectedAgent}
@@ -383,7 +384,7 @@ export default function AgentActivityPage() {
             onClearSelection={() => setSelectedAgentId("")}
             onOpenRecord={openCanonicalRecord}
           />
-        </aside>}
+        </aside>
 
         {mainView !== "central" && <div className="space-y-2 lg:col-span-2">
           <ActivityViewSwitch value={operationalView} onChange={setOperationalView} />

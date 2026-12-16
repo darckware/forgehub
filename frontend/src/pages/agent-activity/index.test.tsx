@@ -342,7 +342,7 @@ describe("AgentActivityPage", () => {
   beforeEach(async () => {
     localStorage.clear();
     // These cases exercise the constellation view; live cards have their own cases below.
-    localStorage.setItem("forgehub:agent-activity:main:v1", "constellation");
+    localStorage.setItem("forgehub:agent-activity:main:v2", "constellation");
     // The pre-phase-4 operational views (flow/history); lanes/events have their own cases.
     localStorage.setItem("forgehub:agent-activity:view:v1", "flow");
     hookMocks.useActivityTrace.mockReset();
@@ -805,6 +805,7 @@ describe("AgentActivityPage live stream (phase 2)", () => {
 
   beforeEach(async () => {
     localStorage.clear();
+    localStorage.setItem("forgehub:agent-activity:main:v2", "cards");
     hookMocks.useAgentActivity.mockReset();
     hookMocks.useActivityTrace.mockReset();
     hookMocks.useActivityTrace.mockReturnValue(traceVM());
@@ -812,7 +813,18 @@ describe("AgentActivityPage live stream (phase 2)", () => {
     await i18n.changeLanguage("pt-BR");
   });
 
-  it("defaults to live cards showing what each agent is doing, plus the pulse", () => {
+  it.each([null, "cards", "constellation"])("opens the new central view on first visit with legacy preference %s", (legacy) => {
+    localStorage.clear();
+    if (legacy) localStorage.setItem("forgehub:agent-activity:main:v1", legacy);
+    stream([]);
+    renderPage(withExternal);
+    expect(screen.getByRole("tab", { name: "Central 3D" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "Mapa 3D de operações" })).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Cartões vivos" }));
+    expect(localStorage.getItem("forgehub:agent-activity:main:v2")).toBe("cards");
+  });
+
+  it("respects the live cards preference showing what each agent is doing, plus the pulse", () => {
     stream([{ agent_id: IDS.athos, live: { ...LIVE_BASE, state: "executing" } }]);
     renderPage(withExternal);
     const cards = screen.getByTestId("live-agent-cards");
@@ -929,6 +941,7 @@ describe("AgentActivityPage traceability (phase 4)", () => {
 
   beforeEach(async () => {
     localStorage.clear();
+    localStorage.setItem("forgehub:agent-activity:main:v2", "cards");
     hookMocks.useAgentActivity.mockReset();
     hookMocks.useAgentActivityStream.mockReturnValue({ status: "live", snapshot: null, receivedAt: null, attempts: 0 });
     hookMocks.useReducedMotion.mockReturnValue(false);
@@ -1016,7 +1029,7 @@ describe("AgentActivityPage traceability (phase 4)", () => {
   });
 
   it("replays: the pulse and cards use the past frame, with a way back to live", () => {
-    localStorage.setItem("forgehub:agent-activity:main:v1", "cards");
+    localStorage.setItem("forgehub:agent-activity:main:v2", "cards");
     const backToLive = vi.fn();
     hookMocks.useActivityTrace.mockReturnValue(traceVM({
       timeline: TIMELINE,
@@ -1052,6 +1065,7 @@ describe("AgentActivityPage traceability (phase 4)", () => {
 describe("AgentActivityPage runtime alerts (phase 5)", () => {
   beforeEach(async () => {
     localStorage.clear();
+    localStorage.setItem("forgehub:agent-activity:main:v2", "cards");
     hookMocks.useAgentActivity.mockReset();
     hookMocks.useActivityTrace.mockReturnValue(traceVM());
     hookMocks.useAgentActivityStream.mockReturnValue({ status: "live", snapshot: null, receivedAt: null, attempts: 0 });
