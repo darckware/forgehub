@@ -29,6 +29,28 @@ describe("OperationsScene3D", () => {
     expect(world).toHaveAttribute("data-paused", "true");
   });
 
+  it("shows Darckware on the office wall and toggles fullscreen", async () => {
+    const scene = <OperationsScene3D nodes={nodes} transfers={[]} onSelectNode={vi.fn()} onSelectTransfer={vi.fn()} />;
+    const view = render(scene);
+    const logo = view.container.querySelector<HTMLImageElement>(".ops-company-sign img");
+    expect(logo?.getAttribute("src")).toBe("/brand/darckware-lockup-dark.png");
+
+    const fullscreen = vi.fn(async () => {});
+    const exitFullscreen = vi.fn(async () => {});
+    Object.defineProperty(HTMLElement.prototype, "requestFullscreen", { configurable: true, value: fullscreen });
+    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: exitFullscreen });
+    fireEvent.click(screen.getByRole("button", { name: "Abrir em tela cheia" }));
+    expect(fullscreen).toHaveBeenCalledOnce();
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, value: view.container.querySelector(".ops-scene") });
+    document.dispatchEvent(new Event("fullscreenchange"));
+    const exitButton = await screen.findByRole("button", { name: "Sair da tela cheia" });
+    fireEvent.click(exitButton);
+    expect(exitFullscreen).toHaveBeenCalledOnce();
+    delete (HTMLElement.prototype as {requestFullscreen?: unknown}).requestFullscreen;
+    delete (document as {exitFullscreen?: unknown}).exitFullscreen;
+    delete (document as {fullscreenElement?: unknown}).fullscreenElement;
+  });
+
   it("keeps the task number on each active envelope and preserves both records after flight", () => {
     const select = vi.fn();
     const props = { nodes, transfers, onSelectNode: vi.fn(), onSelectTransfer: select };

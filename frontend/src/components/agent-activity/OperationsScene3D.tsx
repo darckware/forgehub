@@ -1,5 +1,5 @@
-import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowRight, Box, Mail, Pause, Play, Star, UserRound } from "lucide-react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ArrowRight, Box, Expand, Mail, Minimize, Pause, Play, Star, UserRound } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import type { ActivityAgent, ActivityLiveState } from "@/hooks/useAgentActivity";
 import { OfficeCharacter } from "./OfficeCharacter";
@@ -65,6 +65,21 @@ export function OperationsScene3D(props: Props) {
 
 function Scene({ nodes, transfers, selectedId, onSelectNode, onSelectTransfer, paused = false, animateIds, storageKey }: Props & {storageKey: string | null}) {
   const [focus, setFocus] = useState<string | null>(null);
+  const sceneRef = useRef<HTMLElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+
+  useEffect(() => {
+    const updateFullscreen = () => setFullscreen(document.fullscreenElement === sceneRef.current);
+    document.addEventListener("fullscreenchange", updateFullscreen);
+    return () => document.removeEventListener("fullscreenchange", updateFullscreen);
+  }, []);
+
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement === sceneRef.current) await document.exitFullscreen();
+      else await sceneRef.current?.requestFullscreen();
+    } catch { /* Fullscreen can be unavailable in embedded or restricted browsers. */ }
+  }
   const [finished, setFinished] = useState<Set<string>>(() => new Set());
   const marker = useId().replace(/:/g, "");
   const [prefs, setPrefs] = useState<Preferences>(() => {
@@ -126,7 +141,7 @@ function Scene({ nodes, transfers, selectedId, onSelectNode, onSelectTransfer, p
     onSelectNode(id);
   }
 
-  return <section aria-label="Mapa 3D de operações" className="ops-scene">
+  return <section ref={sceneRef} aria-label="Mapa 3D de operações" className="ops-scene">
     <div className="ops-toolbar">
       <label>Setor <select value={effectiveSector} onChange={event => {
         changePrefs({ sector: event.target.value });
@@ -146,9 +161,16 @@ function Scene({ nodes, transfers, selectedId, onSelectNode, onSelectTransfer, p
       <button type="button" aria-pressed={still} onClick={() => changePrefs({still:!still})}>
         {still ? <Play size={14}/> : <Pause size={14}/>} {still ? "Retomar animação" : "Pausar animação"}
       </button>
+      <button type="button" className="ops-fullscreen" onClick={toggleFullscreen}
+        aria-label={fullscreen ? "Sair da tela cheia" : "Abrir em tela cheia"} title={fullscreen ? "Sair da tela cheia" : "Abrir em tela cheia"}>
+        {fullscreen ? <Minimize size={16}/> : <Expand size={16}/>} <span>{fullscreen ? "Sair da tela cheia" : "Tela cheia"}</span>
+      </button>
     </div>
     <div className="ops-layout">
       <div className="ops-world" data-paused={still || paused}>
+        <div className="ops-company-sign" aria-label="Darckware" role="img">
+          <img src="/brand/darckware-lockup-dark.png" alt="" />
+        </div>
         {[...occupants].map(([node, seat]) => (
           <OfficeCharacter key={node.id} node={node} seat={seat} receiving={moving && node === to} />
         ))}
