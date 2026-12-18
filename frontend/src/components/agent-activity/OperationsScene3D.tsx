@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowRight, Box, Mail, Pause, Play, UserRound } from "lucide-react";
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
+import { ArrowRight, Box, Mail, Pause, Play, Star, UserRound } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import "./OperationsScene3D.css";
 
@@ -23,6 +23,10 @@ export interface SceneTransfer {
   at?: number;
   label: string;
   delivered?: boolean;
+  ownerId?: string | null;
+  detail?: string | null;
+  status?: string;
+  type?: "messages" | "routines";
 }
 
 interface Props {
@@ -44,31 +48,8 @@ function sectorOf(node: SceneNode) {
   return node.sector?.trim() || (node.kind === "application" ? "Aplicações" : "Sem setor");
 }
 
-function layoutScene(nodes: SceneNode[], compact: boolean) {
-  const groups = new Map<string, SceneNode[]>();
-  for (const node of [...nodes].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))) {
-    const sector = sectorOf(node);
-    const group = groups.get(sector) ?? [];
-    group.push(node);
-    groups.set(sector, group);
-  }
-  const positions = new Map<string, { x: number; y: number; node: SceneNode }>();
-  const columns = compact ? 2 : 4;
-  const spacing = compact ? 135 : 168;
-  let y = 16;
-  const sectors = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, members]) => {
-    const top = y;
-    const height = 60 + Math.ceil(members.length / columns) * 112;
-    members.forEach((node, i) => positions.set(node.id, {
-      x: (compact ? 145 : 350) + spacing * ((i % columns) -
-        (Math.min(columns, members.length - Math.floor(i / columns) * columns) - 1) / 2),
-      y: top + 92 + Math.floor(i / columns) * 112, node,
-    }));
-    y += height + 12;
-    return { name, top, height, owner: members.find(n => n.sectorOwner), hasAgents: members.some(n => n.kind === "agent") };
-  });
-  return { sectors, positions, height: y };
-}
+const desks = [[22, 14], [47, 12], [22, 60], [52, 57]];
+const stations = [[76, 19], [89.5, 21]];
 
 type Preferences = { sector: string; pinned: string; applications: boolean; still: boolean };
 const defaults: Preferences = { sector: "", pinned: "", applications: true, still: false };
@@ -79,12 +60,8 @@ export function OperationsScene3D(props: Props) {
 }
 
 function Scene({ nodes, transfers, selectedId, onSelectNode, onSelectTransfer, paused = false, animateIds, storageKey }: Props & {storageKey: string | null}) {
-  const [compact, setCompact] = useState(() => window.innerWidth < 768);
-  useEffect(() => {
-    const resize = () => setCompact(window.innerWidth < 768);
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, []);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [finished, setFinished] = useState<Set<string>>(() => new Set());
   const marker = useId().replace(/:/g, "");
   const [prefs, setPrefs] = useState<Preferences>(() => {
     try { return { ...defaults, ...(storageKey ? JSON.parse(localStorage.getItem(storageKey) ?? "{}") : {}) }; }
@@ -98,74 +75,148 @@ function Scene({ nodes, transfers, selectedId, onSelectNode, onSelectTransfer, p
   }
   const sectorOptions = [...new Set(nodes.map(sectorOf))].sort();
   const effectiveSector = sectorOptions.includes(sector) ? sector : "";
-  const scene = useMemo(() => layoutScene(nodes.filter(n => (applications || n.kind !== "application") && (!effectiveSector || sectorOf(n) === effectiveSector || n.id === pinned)), compact), [nodes, effectiveSector, applications, pinned, compact]);
-  const allNodes = useMemo(() => new Map(nodes.map(n => [n.id, n])), [nodes]);
-  const events = transfers.filter(e => (scene.positions.has(e.from) || scene.positions.has(e.to)) &&
-    (!selectedId || e.from === selectedId || e.to === selectedId));
-  // Serialize flights so two task numbers never cover each other.
-  const [finished, setFinished] = useState<Set<string>>(() => new Set());
-  const flight = events.find(event => !finished.has(event.id) && (animateIds?.has(event.id) ?? true)
-    && scene.positions.has(event.from) && scene.positions.has(event.to));
+  const allNodes = new Map(nodes.map(node => [node.id, node]));
+  const agents = nodes.filter(node => node.kind === "agent");
+  const visible = nodes.filter(node => (applications || node.kind === "agent") &&
+    (!effectiveSector || sectorOf(node) === effectiveSector || node.id === pinned));
+  const visibleIds = new Set(visible.map(node => node.id));
+  const events = transfers.filter(event =>
+    (visibleIds.has(event.from) || visibleIds.has(event.to)) &&
+    (applications || ![event.from,event.to].some(id => allNodes.get(id)?.kind === "application")) &&
+    (!selectedId || event.from === selectedId || event.to === selectedId));
+  const recent = events.find(event => event.from !== event.to && allNodes.has(event.from) && allNodes.has(event.to) && !finished.has(event.id) && (animateIds?.has(event.id) ?? true));
+  const inspected = events.find(event => event.id === focus);
+  const current = inspected ?? recent ?? events[0];
+  const from = current && allNodes.get(current.from);
+  const to = current && allNodes.get(current.to);
+  const owner = current?.ownerId ? allNodes.get(current.ownerId) : undefined;
+  const active = selectedId ? allNodes.get(selectedId) : undefined;
+  const pinnedNode = allNodes.get(pinned);
+  const priority = new Set([from, to, active, owner, pinnedNode, ...visible]);
+  const seated = [...priority].filter((node): node is SceneNode => node?.kind === "agent").slice(0, 4)
+    .sort((a,b) => sectorOf(a).localeCompare(sectorOf(b)) || a.name.localeCompare(b.name));
+  const apps = [...priority].filter((node): node is SceneNode => node?.kind === "application").slice(0, 2);
+  const positions = new Map<SceneNode, number[]>();
+  seated.forEach((node,index) => {
+    const separate = seated.length <= 2 && sectorOf(node) !== sectorOf(seated[0]);
+    positions.set(node, desks[separate ? 2 : index]);
+  });
+  apps.forEach((node,index) => positions.set(node, stations[index]));
+  const start = from && positions.get(from);
+  const end = to && positions.get(to);
+  const moving = !!recent && !inspected;
+  const time = current?.at ? new Date(current.at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+  const eventTitle = current?.taskNumber != null ? "Tarefa #" + current.taskNumber : current?.label;
+
   useEffect(() => {
     if (!animateIds || !finished.size) return;
     const retained = new Set([...finished].filter(id => animateIds.has(id)));
     if (retained.size !== finished.size) setFinished(retained);
   }, [animateIds, finished]);
 
-  return <section aria-label="Mapa 3D de operações" className="ops-scene rounded-lg border bg-card">
-    <div className="flex flex-wrap items-center gap-3 border-b p-3 text-xs">
-      <label>Setor <select className="ml-1 rounded border bg-background p-1" value={effectiveSector} onChange={e => changePrefs({sector:e.target.value})}>
-        <option value="">Todos</option>{sectorOptions.map(name => <option key={name}>{name}</option>)}
+  function select(id: string) {
+    setFocus(null);
+    onSelectNode(id);
+  }
+
+  return <section aria-label="Mapa 3D de operações" className="ops-scene">
+    <div className="ops-toolbar">
+      <label>Setor <select value={effectiveSector} onChange={event => {
+        changePrefs({ sector: event.target.value });
+        select("");
+      }}>
+        <option value="">Todos</option>
+        {sectorOptions.map(name => <option key={name}>{name}</option>)}
       </select></label>
-      <label>Fixar agente <select className="ml-1 rounded border bg-background p-1" value={nodes.some(n => n.id === pinned) ? pinned : ""} onChange={e => changePrefs({pinned:e.target.value})}>
-        <option value="">Nenhum</option>{nodes.filter(n => n.kind === "agent").map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
+      <label>Fixar agente <select value={pinnedNode?.id ?? ""} onChange={event => changePrefs({ pinned:event.target.value })}>
+        <option value="">Nenhum</option>
+        {agents.map(node => <option key={node.id} value={node.id}>{node.name}</option>)}
       </select></label>
-      <label className="inline-flex items-center gap-1"><input type="checkbox" checked={applications} onChange={e => changePrefs({applications:e.target.checked})}/>Aplicações</label>
-      <button type="button" className="ml-auto inline-flex items-center gap-1" aria-pressed={still} onClick={() => changePrefs({still:!still})}>
+      <label><input type="checkbox" checked={applications} onChange={event => {
+        changePrefs({ applications:event.target.checked });
+        if (active?.kind === "application") select("");
+      }}/> Aplicações</label>
+      <button type="button" aria-pressed={still} onClick={() => changePrefs({still:!still})}>
         {still ? <Play size={14}/> : <Pause size={14}/>} {still ? "Retomar animação" : "Pausar animação"}
       </button>
     </div>
-    {!nodes.length && <p className="p-3 text-sm">Nenhum participante disponível neste período.</p>}
-    {!!nodes.length && <div className="ops-viewport" tabIndex={0} aria-label="Área navegável do mapa">
-      <div className="ops-world" style={{height: scene.height, width: compact ? 290 : 700}}>
-        {scene.sectors.map(group => <div key={group.name} className="ops-floor" style={{top:group.top, height:group.height}}>
-          <strong>{group.name}</strong>
-          {group.hasAgents && <span>{group.owner?.portrait && <img className="ops-owner" src={group.owner.portrait} alt=""/>}{group.owner ? 'Responsável pelo setor · ' + group.owner.name : 'Responsável a definir'}</span>}
-        </div>)}
-        <svg aria-hidden="true" className="ops-routes" width={compact ? 290 : 700} height={scene.height}>
-          <defs><marker id={marker} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="currentColor"/></marker></defs>
-          {events.map(e => {
-            const a = scene.positions.get(e.from), b = scene.positions.get(e.to);
-            if (!a || !b) return null;
-            return <line key={e.id} x1={a.x} y1={a.y-17} x2={b.x+(a.x-b.x)*0.18} y2={b.y-17+(a.y-b.y)*0.18} markerEnd={'url(#'+marker+')'}/>;
-          })}
-        </svg>
-        {[...scene.positions.values()].map(({node,x,y}) => <button key={node.id} type="button" className="ops-station" aria-pressed={selectedId === node.id} onClick={() => onSelectNode(node.id)} style={{left:x, top:y}}>
-          <span className="ops-avatar" data-running={node.running} data-app={node.kind === "application"}><Face node={node}/></span>
-          <strong>{node.name}</strong>
-          {node.running && <small>Em execução</small>}
-          {node.taskNumber != null && <small>Tarefa #{node.taskNumber}</small>}
-        </button>)}
-        {(flight ? [flight] : []).map((event) => {
-          const a = scene.positions.get(event.from), b = scene.positions.get(event.to);
-          if (!a || !b) return null;
-          const style = {left:a.x, top:a.y-36, "--dx":(b.x-a.x)+"px", "--dy":(b.y-a.y)+"px", "--rise":"-18px", animationPlayState: still || paused ? "paused" : "running"} as CSSProperties;
-          return <button key={event.id} type="button" className="ops-envelope" style={style}
-            onAnimationEnd={() => setFinished(previous => new Set(previous).add(event.id))} onClick={() => onSelectTransfer(event.id)} aria-label={event.label + (event.taskNumber != null ? ' · Tarefa #' + event.taskNumber : '')}>
-            <Face node={a.node}/><Mail size={14}/><ArrowRight size={10}/><Face node={b.node}/>
-            {event.taskNumber != null && <b>Tarefa #{event.taskNumber}</b>}
+    <div className="ops-layout">
+      <div className="ops-world">
+        {[...positions].map(([node,[x,y]]) => {
+          const app = node.kind === "application";
+          return <button key={node.id} type="button" className={app ? "ops-server" : "ops-desk"}
+            title={node.name} aria-pressed={selectedId === node.id} onClick={() => select(node.id)}
+            style={{left:x+"%",top:y+"%"}}>
+            {!app && <small>{sectorOf(node)}</small>}
+            <span className="ops-avatar" data-running={node.running}><Face node={node}/></span>
+            <strong>{node.name}</strong>
+            {owner === node && <Star className="ops-star" size={16} aria-label="Responsável pela tarefa"/>}
+            {node.sectorOwner && <small className="ops-owner">Responsável pelo setor · {node.name}</small>}
+            {node.taskNumber != null && <em>Tarefa #{node.taskNumber}</em>}
           </button>;
         })}
+        {current && start && end && from && to && from !== to && (() => {
+          const app = [from,to].find(node => node.kind === "application");
+          const [x,y] = start;
+          const [u,v] = end;
+          const midX = (x+u)/2;
+          const midY = (y+v)/2;
+          const bend = Math.abs(y-v) < 15 ? 16 : 0;
+          const side = Math.abs(x-u) < 15 ? (x > 60 ? -13 : 13) : 0;
+          const style = {
+            "--a": x+"%", "--b": (y+6)+"%", "--c": u+"%", "--d": (v+6)+"%",
+            "--side": side+"%", "--bend": bend+"%",
+            animationPlayState: still || paused ? "paused" : "running",
+          } as CSSProperties;
+          return <div className="ops-flight" data-app={!!app}>
+            <svg viewBox="0 0 150 100" aria-hidden="true">
+              <defs><marker id={marker} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="currentColor"/></marker></defs>
+              <path d={`M${x*1.5} ${y+6} Q${(midX+2*side)*1.5} ${midY+6+2*bend} ${u*1.5} ${v+6}`}
+                fill="none" stroke="currentColor" strokeDasharray="1.5 1" strokeWidth=".65" markerEnd={`url(#${marker})`}/>
+            </svg>
+            <button type="button" key={current.id} className="ops-envelope" data-moving={moving} style={style}
+              onAnimationEnd={() => setFinished(previous => new Set(previous).add(current.id))}
+              onClick={() => onSelectTransfer(current.id)}
+              aria-label={current.label + (current.taskNumber != null ? " · Tarefa #" + current.taskNumber : "")}>
+              <span>{app?.icon ?? <Mail/>}</span>
+              {current.taskNumber != null && <b>{eventTitle}</b>}
+            </button>
+          </div>;
+        })()}
       </div>
-    </div>}
-    <div className="border-t p-3"><h3 className="mb-2 text-sm font-medium">Cartas no período</h3>
-      {!events.length && <p className="text-xs text-muted-foreground">Nenhuma carta para a seleção atual.</p>}
-      <ul className="max-h-52 space-y-1 overflow-auto">{events.map(event => <li key={event.id}><button type="button" className="flex w-full flex-wrap items-center gap-x-2 rounded border px-2 py-1 text-left text-xs hover:bg-muted" onClick={() => onSelectTransfer(event.id)}>
-        {event.taskNumber != null && <strong>Tarefa #{event.taskNumber}</strong>}
-        {event.at != null && <time className="font-mono text-muted-foreground">{new Date(event.at).toLocaleTimeString()}</time>}
-        <span>{allNodes.get(event.from)?.name ?? "Origem desconhecida"} → {allNodes.get(event.to)?.name ?? "Destino desconhecido"}</span>
-        <span className="text-muted-foreground">{event.label}{event.delivered && " · Entregue"}</span>
-      </button></li>)}</ul>
+      <aside className="ops-info">
+        <h3>{current?.taskNumber != null ? "Detalhes da tarefa" : "Detalhes da interação"}</h3>
+        {current ? <>
+          <h4>{eventTitle}</h4>
+          {current.taskNumber != null && <p>{current.label}</p>}
+          <div className="ops-pair">
+            {[from,to].map((node,index) => <div key={index}>
+              {node && <span className="ops-avatar"><Face node={node}/></span>}
+              {node?.name ?? "Desconhecido"}
+            </div>)}
+            <ArrowRight size={18}/>
+          </div>
+          {owner && <p>Responsável pela tarefa<br/><strong>{owner.name}</strong></p>}
+          <p>{!moving && (inspected ? "Histórico · " : "Mais recente · ")}{time} · {current.delivered ? "Lote registrado" : "Mensagem"}</p>
+          {current.status && <strong>{current.status}</strong>}
+          {current.detail && <p>{current.detail}</p>}
+          <button type="button" className="ops-open" onClick={() => onSelectTransfer(current.id)}>
+            {current.type === "routines" ? "Ver execução" : "Ver mensagem"}
+          </button>
+          {inspected && <button type="button" onClick={() => setFocus(null)}>Voltar ao fluxo</button>}
+        </> : <p>Nenhuma carta para a seleção atual.</p>}
+      </aside>
+    </div>
+    <div className="ops-log">
+      <h3>Cartas no período · {events.length}</h3>
+      <ul>{events.map(event => <li key={event.id}>
+        <button type="button" aria-pressed={current === event} onClick={() => setFocus(event.id)}>
+          {event.taskNumber != null && <strong>Tarefa #{event.taskNumber}</strong>}
+          <span>{allNodes.get(event.from)?.name ?? "Origem desconhecida"} → {allNodes.get(event.to)?.name ?? "Destino desconhecido"}</span>
+          <span>{event.label}</span>
+          {event.at != null && <time>{new Date(event.at).toLocaleTimeString("pt-BR")}</time>}
+        </button>
+      </li>)}</ul>
     </div>
   </section>;
 }

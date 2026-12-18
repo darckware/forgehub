@@ -760,7 +760,7 @@ describe("AgentActivityPage", () => {
 describe("AgentActivityPage live stream (phase 2)", () => {
   const ARAMIS_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const LIVE_BASE = {
-    since: new Date(Date.now() - 42_000).toISOString(),
+    get since() { return new Date(Date.now() - 42_000).toISOString(); },
     source: "runtime" as const,
     platform: "telegram",
     counterpart_kind: "owner" as const,

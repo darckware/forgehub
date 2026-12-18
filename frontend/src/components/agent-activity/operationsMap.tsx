@@ -60,6 +60,7 @@ export function buildOperationsMap(data: AgentActivity, timeline: ActivityTimeli
     if (from && to) records.set(edge.message_id, {
       id: edge.message_id, from, to, at, label: edge.subject ?? "Mensagem",
       path: edge.canonical_path, taskNumber: edge.task_number, type: "messages",
+      status: replay ? undefined : edge.dispatch_status === "failed" ? "Falha no envio" : edge.waiting_for_response ? "Aguardando resposta" : edge.responded_at ? "Respondida" : undefined,
       ownerId: replay ? null : edge.task_owner_agent_id,
     });
   }
@@ -77,7 +78,9 @@ export function buildOperationsMap(data: AgentActivity, timeline: ActivityTimeli
     if (!inWindow(at)) continue;
     const id = "audit:" + run.audit_batch_id;
     records.set(id, { id, from: run.agent_id, to: application("auditor")!, at,
-      label: run.title, path: run.canonical_path, type: "routines", delivered: true });
+      label: run.title, detail: run.detail, path: run.canonical_path, type: "routines", delivered: true });
   }
+  application("auditor");
+  application("workspace");
   return { nodes: [...nodes.values()], transfers: [...records.values()].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id)) };
 }
