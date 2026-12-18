@@ -31,7 +31,8 @@ export function buildOperationsMap(data: AgentActivity, timeline: ActivityTimeli
   }
   for (const agent of data.agents) {
     nodes.set(agent.id, { id: agent.id, name: agent.name, portrait: agent.avatar_data_url,
-      kind: "agent", sector: agent.sector ?? agent.department });
+      kind: "agent", sex: agent.sex, liveState: replay ? undefined : agent.live?.state,
+      sector: agent.sector ?? agent.department });
   }
   for (const agent of data.agents) {
     const work = agent.current_work;

@@ -12,6 +12,23 @@ const transfers = [
 ];
 
 describe("OperationsScene3D", () => {
+  it("uses the registered character and live state, including neutral and paused views", () => {
+    const people: SceneNode[] = [
+      { ...nodes[0], sex: "male", liveState: "executing" },
+      { id: "two", kind: "agent", name: "Maia", sex: "female", liveState: "thinking" },
+      { id: "three", kind: "agent", name: "Aramis", sex: null },
+    ];
+    const view = render(<OperationsScene3D nodes={people} transfers={[]}
+      onSelectNode={vi.fn()} onSelectTransfer={vi.fn()} />);
+    const world = view.container.querySelector(".ops-world")!;
+    expect(world.querySelectorAll(".office-person")).toHaveLength(3);
+    expect(world.querySelector('[data-variant="male"]')).toHaveAttribute("data-typing", "true");
+    expect(world.querySelector('[data-variant="female"]')).toHaveAttribute("data-state", "thinking");
+    expect(world.querySelector('[data-variant="neutral"]')).toHaveAttribute("data-typing", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Pausar animação" }));
+    expect(world).toHaveAttribute("data-paused", "true");
+  });
+
   it("keeps the task number on each active envelope and preserves both records after flight", () => {
     const select = vi.fn();
     const props = { nodes, transfers, onSelectNode: vi.fn(), onSelectTransfer: select };

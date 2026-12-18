@@ -195,6 +195,7 @@ class ActivityAgentOut(BaseModel):
 
     id: uuid.UUID
     name: str
+    sex: Literal["male", "female"] | None = None
     avatar_data_url: str | None = None
     profile_slug: str | None = None
     runtime_type: str

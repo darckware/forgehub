@@ -122,6 +122,7 @@ export const activityChannelHealthSchema = z.object({
 export type ActivityChannelHealth = z.infer<typeof activityChannelHealthSchema>;
 
 export const activityAgentSchema = z.object({
+  sex: z.enum(["male", "female"]).nullish(),
   id: uuidSchema,
   name: z.string(),
   sector: z.string().nullish(),

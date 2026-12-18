@@ -1,3 +1,5 @@
+import { usePermission } from "@/hooks/usePermission";
+import { AgentIdentityForm } from "./AgentIdentityForm";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -125,6 +127,7 @@ export default function AgentDetailPage() {
   const telegram = telegramStatus?.agents.find((entry) => entry.agent_id === id);
 
   const removeSkill = useRemoveSkillFromAgent(id ?? "");
+  const { can_write: canWrite } = usePermission("agents");
   const updateAgent = useUpdateAgent(id ?? "");
   const importForgeRouterKey = useImportAgentForgeRouterKey(id ?? "");
 
@@ -277,6 +280,8 @@ export default function AgentDetailPage() {
               )}
             </div>
           </div>
+
+          {canWrite && <AgentIdentityForm key={agent.id} agent={agent} />}
 
           <Card>
             <CardHeader>

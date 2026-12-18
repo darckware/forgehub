@@ -1,0 +1,46 @@
+.office-person {
+  position: absolute;
+  pointer-events: none;
+  overflow: visible;
+}
+.person-torso {
+  transform-origin: 78px 153px;
+  animation: person-breathe 5s ease-in-out var(--phase) infinite;
+}
+.person-head {
+  transform-origin: 83px 55px;
+  animation: person-look 8s ease-in-out var(--phase) infinite;
+}
+.person-ponytail {
+  transform-origin: 60px 35px;
+  animation: person-look 8s ease-in-out calc(var(--phase) + .18s) infinite reverse;
+}
+.person-arm { transform-origin: 109px 83px }
+.person-fingers { transform-origin: 96px 107px }
+.office-person[data-typing=true] .person-arm { animation: person-type .63s ease-in-out var(--phase) infinite }
+.office-person[data-typing=true] .person-fingers { animation: person-type .47s ease-in-out var(--phase) infinite reverse }
+.office-person[data-state=thinking] .person-head { animation-duration: 3.9s }
+.office-person[data-receiving=true] .person-head { animation: person-nod 3s ease-in-out both }
+.ops-world[data-paused=true] .office-person * { animation-play-state: paused }
+@media (prefers-reduced-motion: reduce) {
+  .ops-world .office-person [class] { animation: none }
+}
+@keyframes person-type {
+  0%, 62%, 100% { transform: rotate(0) }
+  26% { transform: rotate(-6deg) }
+  84% { transform: rotate(-3deg) }
+}
+@keyframes person-breathe {
+  0%, 100% { transform: rotate(0) }
+  50% { transform: translateY(-1.5px) rotate(2deg) }
+}
+@keyframes person-look {
+  0%, 30%, 64%, 100% { transform: rotate(0) }
+  42%, 53% { transform: rotate(9deg) }
+  82% { transform: rotate(-5deg) }
+}
+@keyframes person-nod {
+  0%, 68%, 100% { transform: rotate(0) }
+  79% { transform: rotate(-8deg) }
+  89% { transform: rotate(13deg) }
+}

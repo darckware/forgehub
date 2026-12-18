@@ -1,4 +1,16 @@
 {
+  "identity": {
+    "create": "Nuevo agente",
+    "name": "Nombre del agente",
+    "sex": "Sexo del personaje",
+    "unspecified": "Sin especificar",
+    "male": "Masculino",
+    "female": "Femenino",
+    "hint": "El sexo es opcional y determina la apariencia del personaje en la Central 3D.",
+    "conflict": "Ya existe un agente con ese nombre.",
+    "error": "No se pudo guardar el agente.",
+    "saved": "Cambios guardados."
+  },
   "list": {
     "title": "Agentes",
     "subtitle": "Ejecutores y coordinadores registrados para la asignación de tareas, con sus subagentes, habilidades, tarifas de costos y capacidades.",

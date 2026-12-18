@@ -1,6 +1,8 @@
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowRight, Box, Mail, Pause, Play, Star, UserRound } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
+import type { ActivityAgent, ActivityLiveState } from "@/hooks/useAgentActivity";
+import { OfficeCharacter } from "./OfficeCharacter";
 import "./OperationsScene3D.css";
 
 export interface SceneNode {
@@ -11,6 +13,8 @@ export interface SceneNode {
   portrait?: string | null;
   icon?: ReactNode;
   running?: boolean;
+  sex?: ActivityAgent["sex"];
+  liveState?: ActivityLiveState["state"];
   sectorOwner?: boolean;
   taskNumber?: number | null;
 }
@@ -48,7 +52,7 @@ function sectorOf(node: SceneNode) {
   return node.sector?.trim() || (node.kind === "application" ? "Aplicações" : "Sem setor");
 }
 
-const desks = [[22, 14], [47, 12], [22, 60], [52, 57]];
+const desks = [[21, 12], [48, 10], [21, 57], [54, 54]];
 const stations = [[76, 19], [89.5, 21]];
 
 type Preferences = { sector: string; pinned: string; applications: boolean; still: boolean };
@@ -97,9 +101,12 @@ function Scene({ nodes, transfers, selectedId, onSelectNode, onSelectTransfer, p
     .sort((a,b) => sectorOf(a).localeCompare(sectorOf(b)) || a.name.localeCompare(b.name));
   const apps = [...priority].filter((node): node is SceneNode => node?.kind === "application").slice(0, 2);
   const positions = new Map<SceneNode, number[]>();
+  const occupants = new Map<SceneNode, number>();
   seated.forEach((node,index) => {
     const separate = seated.length <= 2 && sectorOf(node) !== sectorOf(seated[0]);
-    positions.set(node, desks[separate ? 2 : index]);
+    const seat = separate ? 2 : index;
+    occupants.set(node, seat);
+    positions.set(node, desks[seat]);
   });
   apps.forEach((node,index) => positions.set(node, stations[index]));
   const start = from && positions.get(from);
@@ -141,7 +148,10 @@ function Scene({ nodes, transfers, selectedId, onSelectNode, onSelectTransfer, p
       </button>
     </div>
     <div className="ops-layout">
-      <div className="ops-world">
+      <div className="ops-world" data-paused={still || paused}>
+        {[...occupants].map(([node, seat]) => (
+          <OfficeCharacter key={node.id} node={node} seat={seat} receiving={moving && node === to} />
+        ))}
         {[...positions].map(([node,[x,y]]) => {
           const app = node.kind === "application";
           return <button key={node.id} type="button" className={app ? "ops-server" : "ops-desk"}
