@@ -824,12 +824,32 @@ async def receive_incubation(
     await assert_acts_as(request, db, agent)
     demand = await _get_owned_incubation_or_error(db, demand_id, agent)
 
+    # A Task needs both agents (2026-07-28), and the owner is always one of
+    # them or stands in for the missing one: ownership resolves target ->
+    # sender, and the CHECK guarantees an owner. Receiving is the owner
+    # taking the work on, so a missing To is the owner (it will run it) and a
+    # missing From is the owner too (it addressed the work to itself) -- a
+    # self-addressed Task, the same shape a blank To already resolves to.
+    # Refusing here left decided thoughts stuck forever: the maturation
+    # decision Task (#42620 for #42590, 2026-12-19) called this route twice
+    # and got 400 both times, with no way for the agent to fix the fields.
+    filled: dict[str, str] = {}
     if demand.target_agent_id is None or demand.from_agent_id is None:
-        raise HTTPException(
-            400,
-            "A Task needs both a sender (From) and a target (To). Set the missing "
-            "one before receiving this thought, or drop it.",
-        )
+        owner = await _get_agent_or_404(db, demand.incubation_owner_id)
+        if demand.target_agent_id is None:
+            demand.target_agent_id = owner.id
+            filled["target_agent_id"] = str(owner.id)
+        if demand.from_agent_id is None:
+            filled["from_agent_id"] = str(owner.id)
+            filled["previous_from_agent"] = demand.from_agent
+            demand.from_agent_id = owner.id
+            demand.from_agent = owner.profile_slug or owner.name
+        from app.db.models.governance import AuditEvent
+        db.add(AuditEvent(
+            entity_type="agent_demand", entity_id=demand.id,
+            event_type="demand_incubation_receive_filled_agents",
+            actor=f"agent:{agent}", payload=filled,
+        ))
     demand.origin_type = "task"
     # The listener clears owner/state/matures_at on the type change; the row
     # is a Task now and its own lifecycle takes over (see the model's

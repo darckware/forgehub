@@ -15,13 +15,14 @@ import uuid
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.core.config import settings
 from app.core.security import create_access_token
 from app.db.base import AsyncSessionLocal
 from app.db.models.agent import Agent
 from app.db.models.demand import AgentDemand
+from app.db.models.governance import AuditEvent
 
 
 @pytest_asyncio.fixture
@@ -171,20 +172,65 @@ async def test_deciding_twice_is_refused(client: AsyncClient, pair):
     assert second.status_code == 409, second.text
 
 
-async def test_receiving_without_a_sender_is_refused(client: AsyncClient, pair):
-    """A Task needs both agents (2026-07-28). Refused with an explanation
-    rather than promoted into a Task nobody can run."""
+async def test_receiving_without_a_sender_makes_the_owner_the_sender(client: AsyncClient, pair):
+    """A Task needs both agents (2026-07-28). Receiving is the owner taking
+    the work on, so a missing From becomes the owner -- a self-addressed
+    Task -- instead of a 400 the agent has no way to fix (#42590/#42620)."""
     demand_id = await _incubate(pair, with_sender=False)
     response = await client.post(
         f"/api/v1/demands/{demand_id}/incubation:receive",
         params={"agent": pair["owner_slug"]},
         headers=_bridge_headers(),
     )
-    assert response.status_code == 400, response.text
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["origin_type"] == "task"
+    assert body["from_agent_id"] == str(pair["owner_id"])
+    assert body["target_agent_id"] == str(pair["owner_id"])
+    assert body["from_agent"] == pair["owner_slug"]
+    assert body["scheduled_at"] is not None
 
     async with AsyncSessionLocal() as session:
-        still = await session.get(AgentDemand, demand_id)
-        assert still.origin_type == "incubation"  # unchanged, not half-promoted
+        events = (await session.execute(
+            select(AuditEvent).where(
+                AuditEvent.entity_id == demand_id,
+                AuditEvent.event_type == "demand_incubation_receive_filled_agents",
+            )
+        )).scalars().all()
+        assert len(events) == 1
+        assert events[0].payload["previous_from_agent"] == "ninguem"
+        await session.execute(delete(AuditEvent).where(AuditEvent.entity_id == demand_id))
+        await session.commit()
+
+
+async def test_receiving_without_a_target_makes_the_owner_the_target(client: AsyncClient, pair):
+    """Ownership falls back to the sender when there is no To; receiving
+    then makes that owner the executor too."""
+    async with AsyncSessionLocal() as session:
+        demand = AgentDemand(
+            from_agent=pair["owner_slug"],
+            from_agent_id=pair["owner_id"],
+            target_agent_id=None,
+            subject=f"pensamento {uuid.uuid4().hex[:6]}",
+            body="vale a pena?",
+            origin_type="incubation",
+        )
+        session.add(demand)
+        await session.commit()
+        demand_id = demand.id
+    response = await client.post(
+        f"/api/v1/demands/{demand_id}/incubation:receive",
+        params={"agent": pair["owner_slug"]},
+        headers=_bridge_headers(),
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["origin_type"] == "task"
+    assert body["target_agent_id"] == str(pair["owner_id"])
+    assert body["from_agent_id"] == str(pair["owner_id"])
+    async with AsyncSessionLocal() as session:
+        await session.execute(delete(AuditEvent).where(AuditEvent.entity_id == demand_id))
+        await session.commit()
 
 
 async def test_owner_lists_only_what_it_owns(client: AsyncClient, pair):
