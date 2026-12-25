@@ -13,7 +13,9 @@ COPY . .
 # keep working unchanged until the key pair is provisioned for
 # forgehub.darckware.net.
 ARG VITE_RECAPTCHA_SITE_KEY=""
-ENV VITE_RECAPTCHA_SITE_KEY=$VITE_RECAPTCHA_SITE_KEY
+ARG VITE_APP_VERSION=""
+ENV VITE_RECAPTCHA_SITE_KEY=$VITE_RECAPTCHA_SITE_KEY \
+    VITE_APP_VERSION=$VITE_APP_VERSION
 RUN if [ -f public/downloads/forgehub.apk ]; then export VITE_FORGEHUB_APK_AVAILABLE=true; fi \
     && npm run build
 

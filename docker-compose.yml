@@ -87,6 +87,7 @@ services:
       # source (its .git included). Treat any Docs-domain path-handling
       # bug as host-filesystem-wide, not container-scoped.
       - /:/host-root
+      - ./docs/releases/CHANGELOG.md:/app/CHANGELOG.md:ro
       # Crons/Scripts control pages (api/routes/foundation.py,
       # api/routes/cron_scripts.py) read everything through the /profiles
       # mount above: since hermes moved cron back to per-profile stores
@@ -112,6 +113,7 @@ services:
         # provisioned for forgehub.darckware.net (see CLAUDE.md); the login
         # screen keeps working unchanged until then.
         VITE_RECAPTCHA_SITE_KEY: ${RECAPTCHA_SITE_KEY:-}
+        VITE_APP_VERSION: ${FORGEHUB_VERSION:-}
     container_name: forgehub-frontend
     restart: unless-stopped
     ports:

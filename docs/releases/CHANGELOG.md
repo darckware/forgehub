@@ -4,6 +4,20 @@ Este arquivo registra o **próprio ForgeHub**. Cada item deve explicar contexto 
 impacto e apontar evidências. O registro não declara que uma versão foi implantada;
 para isso, consulte a evidência operacional de deploy.
 
+## [0.2.0] - 2026-12-25
+
+### Implementações
+
+- Padronização do Controle de Versões no ecossistema Darckware: script automatizado `scripts/bump_version.py` (`--check`, `patch`, `minor`, `major`), badge permanente `ForgeHub v0.2.0` no rodapé da barra lateral, paridade Backend vs Painel Web e exibição do histórico de releases na página `/version-control`.
+- Endpoint `GET /api/v1/system/version` enriquecido de forma retrocompatível com `release_date` e `changelog` estruturado a partir de `docs/releases/CHANGELOG.md`, além de fallback automático para `VERSION`.
+- Central 3D interativa de atividades, navegador controlado em pt-BR, abas organizadas em MCP Servers e Settings/Access, e melhorias de incubação em Messages.
+
+## [0.1.0] - 2026-09-06
+
+### Implementações
+
+- Baseline inicial do ForgeHub com governança de agentes, missões, Kanban, auditoria, endpoint `/api/v1/system/version`, página `/version-control` e detecção automática de nova versão (`NewVersionBanner`).
+
 ## Não publicado
 
 ### Correções

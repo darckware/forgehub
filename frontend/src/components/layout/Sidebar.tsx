@@ -397,6 +397,35 @@ export function Sidebar() {
               <NotificationBell collapsed />
             </>
           )}
+          {user?.is_admin ? (
+            <NavLink
+              to="/version-control"
+              title={`ForgeHub v${__APP_VERSION__} — abrir Controle de Versão`}
+              className={({ isActive }) =>
+                cn(
+                  "mt-1 flex items-center justify-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] transition-colors",
+                  isActive
+                    ? "border-primary/60 bg-accent text-foreground"
+                    : "border-border bg-background/60 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                )
+              }
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+              <span className="truncate">
+                {effectiveCollapsed ? `v${__APP_VERSION__}` : `ForgeHub v${__APP_VERSION__}`}
+              </span>
+            </NavLink>
+          ) : (
+            <div
+              title={`ForgeHub v${__APP_VERSION__}`}
+              className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-border bg-background/60 px-2 py-1 font-mono text-[11px] text-muted-foreground"
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+              <span className="truncate">
+                {effectiveCollapsed ? `v${__APP_VERSION__}` : `ForgeHub v${__APP_VERSION__}`}
+              </span>
+            </div>
+          )}
         </div>
       </aside>
 
