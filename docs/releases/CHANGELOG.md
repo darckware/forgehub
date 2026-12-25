@@ -4,6 +4,12 @@ Este arquivo registra o **próprio ForgeHub**. Cada item deve explicar contexto 
 impacto e apontar evidências. O registro não declara que uma versão foi implantada;
 para isso, consulte a evidência operacional de deploy.
 
+## [0.2.1] - 2026-12-25
+
+### Segurança
+
+- Remediação dos 12 alertas do GitHub Dependabot no frontend (overrides para css-what >=8.1.0, domutils >=4.1.0, es-toolkit >=1.53.1, katex >=0.18.2 e parse5 >=8.1.1; npm audit com 0 vulnerabilidades).
+
 ## [0.2.0] - 2026-12-25
 
 ### Implementações

@@ -1,7 +1,7 @@
 {
   "name": "forgehub-frontend",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -76,6 +76,11 @@
     },
     "@excalidraw/mermaid-to-excalidraw": {
       "nanoid": "5.1.16"
-    }
+    },
+    "css-what": "^8.1.0",
+    "domutils": "^4.1.0",
+    "es-toolkit": "^1.53.1",
+    "katex": "^0.18.2",
+    "parse5": "^8.1.1"
   }
 }
