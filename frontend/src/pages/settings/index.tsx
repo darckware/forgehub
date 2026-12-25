@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AgentAccessCard } from "./AgentAccessCard";
 import { AgentMcpAccessCard } from "./AgentMcpAccessCard";
+import { SecurityCveSettingsCard } from "./SecurityCveSettingsCard";
 import { ServiceLinesCard } from "./ServiceLinesCard";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuthStore } from "@/store/authStore";
@@ -425,6 +426,7 @@ export default function SettingsPage({ section = "all" }: { section?: SettingsSe
           </div>
         </CardContent>
       </Card>
+      {isAdmin && <SecurityCveSettingsCard />}
       </>
       )}
 

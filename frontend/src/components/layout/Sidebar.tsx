@@ -20,6 +20,7 @@ import { PwaInstallButton } from "@/components/PwaInstallButton";
 import { useAuthStore } from "@/store/authStore";
 import { usePermission } from "@/hooks/usePermission";
 import { computeInboxTotalCount, useDemands } from "@/hooks/useDemands";
+import { useSecurityOverview } from "@/hooks/useSecurityCves";
 
 const COLLAPSE_STORAGE_KEY = "forgehub-sidebar-collapsed";
 const GROUP_COLLAPSE_STORAGE_KEY = "forgehub-sidebar-group-collapsed";
@@ -83,6 +84,9 @@ export function Sidebar() {
   // tem que haver sync").
   const { data: demandsForBadge } = useDemands();
   const unreadDemandsCount = computeInboxTotalCount(demandsForBadge ?? []);
+  const securityCvePerm = usePermission("security_cves");
+  const { data: securityOverviewForBadge } = useSecurityOverview(securityCvePerm.can_view);
+  const openCveCount = securityOverviewForBadge?.open_total ?? 0;
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem(COLLAPSE_STORAGE_KEY) === "1"
   );
@@ -139,7 +143,12 @@ export function Sidebar() {
     if (!isNavEntryVisible(entry, user?.is_admin === true)) return null;
     // Only "Messages" carries a badge today -- generalize (a `badgeCount`
     // field on NavLinkEntry) if a second nav item ever needs one.
-    const badgeCount = entry.to === "/demands" ? unreadDemandsCount : 0;
+    const badgeCount =
+      entry.to === "/demands"
+        ? unreadDemandsCount
+        : entry.to === "/security-cves"
+          ? openCveCount
+          : 0;
     const badgeText = badgeCount > 9 ? "9+" : String(badgeCount);
     return (
       <PermissionGate key={entry.to} module={entry.module}>

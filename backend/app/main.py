@@ -97,6 +97,7 @@ from app.api.routes import (
     host_execution,
     host_group,
     host_script,
+    security_cves,
     server,
     system_control,
     offsite_backup,
@@ -607,6 +608,7 @@ app.include_router(message_triage.router)
 app.include_router(system_scope.router)
 app.include_router(muse_mcp.router)
 app.include_router(controlled_browser.router)
+app.include_router(security_cves.router)
 # ---------------------------------------------------------------------------
 
 logger = logging.getLogger(__name__)
@@ -1193,6 +1195,31 @@ async def _blocklist_auto_update_loop() -> None:
         await asyncio.sleep(900)
 
 
+async def _security_cve_sync_poll_loop() -> None:
+    """Periodically check whether the scheduled GitHub Dependabot CVE sync is due
+    (default weekly / 168h, configurable in ForgeHub Settings)."""
+    from app.core.security_cves import run_due_security_cve_sync
+    from app.db.base import AsyncSessionLocal
+
+    await asyncio.sleep(75)
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                run = await run_due_security_cve_sync(db)
+                if run is not None:
+                    logger.info(
+                        "Scheduled security CVE sync finished: status=%s synced=%d failed=%d open=%d new=%d",
+                        run.status,
+                        run.repos_synced,
+                        run.repos_failed,
+                        run.alerts_total_open,
+                        run.new_alerts_count,
+                    )
+        except Exception:
+            logger.exception("Scheduled security CVE sync loop error")
+        await asyncio.sleep(1800)
+
+
 async def _start_background_tasks() -> None:
     """Start each independent maintenance loop exactly once."""
     global _background_tasks
@@ -1207,6 +1234,7 @@ async def _start_background_tasks() -> None:
     workers = (
         ("message-triage", message_triage_loop),
         ("blocklist-auto-update", _blocklist_auto_update_loop),
+        ("security-cve-sync", _security_cve_sync_poll_loop),
         ("audit-retention", _audit_retention_loop),
         ("tool-version-poll", _tool_version_poll_loop),
         ("scheduled-dispatch-poll", _scheduled_dispatch_poll_loop),

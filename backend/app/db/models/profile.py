@@ -21,6 +21,7 @@ MODULES = [
     "artifacts", "governance", "forgerouter", "obsidian",
     "foundation", "crons", "deploy", "database", "users", "profiles",
     "demands", "docs", "auditor", "servers", "system_control",
+    "security_cves",
 ]
 
 SENSITIVE_ACTIONS = (

@@ -4,6 +4,15 @@ Este arquivo registra o **próprio ForgeHub**. Cada item deve explicar contexto 
 impacto e apontar evidências. O registro não declara que uma versão foi implantada;
 para isso, consulte a evidência operacional de deploy.
 
+## [0.3.0] - 2026-12-25
+
+### Implementações
+
+- Novo módulo CVEs & Dependabot (/security-cves) com entrada dedicada na sidebar (Operações), badge de alertas abertos e RBAC (security_cves).
+- Catálogo inicial de 10 aplicações monitoradas incluindo o Site Darckware (darckware/darckware) e excluindo Hermes, com descoberta de repositórios e cadastro manual.
+- Integração exclusiva com ForgeVault (namespace GITHUB_/DEPENDABOT_/SECURITY_CVE_) para leitura/rotação do PAT do GitHub sem persistência no banco.
+- Varredura automática semanal (168h) ajustável em Configurações do ForgeHub, histórico de execuções e notificações automáticas no sino para novos CVEs Críticos/Altos.
+
 ## [0.2.1] - 2026-12-25
 
 ### Segurança

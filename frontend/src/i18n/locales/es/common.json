@@ -85,6 +85,7 @@
     "systemControl": "Control del sistema",
     "hindsight": "Hindsight",
     "auditor": "Auditor",
+    "securityCves": "CVEs y Dependabot",
     "deployControl": "Control de despliegues",
     "remoteAccess": "Acceso Remoto",
     "agentActivity": "Actividad de agentes",

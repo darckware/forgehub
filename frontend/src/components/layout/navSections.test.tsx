@@ -46,3 +46,17 @@ describe("Clients navigation policy", () => {
     expect(links).toContain("/client-accounts");
   });
 });
+
+describe("Security CVEs & Dependabot navigation policy", () => {
+  it("places CVEs & Dependabot in Operations on the security_cves module", () => {
+    const operations = NAV_SECTIONS.find((section) => section.labelKey === "nav.section.operations");
+    const entry = operations?.entries.find(
+      (candidate) => candidate.type === "link" && candidate.to === "/security-cves",
+    );
+    expect(entry).toBeDefined();
+    if (!entry || entry.type !== "link") throw new Error("Security CVEs entry missing");
+    expect(entry.labelKey).toBe("nav.securityCves");
+    expect(entry.module).toBe("security_cves");
+    expect(entry.adminOnly).toBeFalsy();
+  });
+});

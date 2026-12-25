@@ -162,3 +162,9 @@ from app.db.models.worker_observation import WorkerObservation  # noqa: F401
 from app.db.models.remote_collaboration import RemoteCollaborationCommand, RemoteCollaborationSession  # noqa: F401
 from app.db.models.agent_mcp_access import AgentMcpAccess  # noqa: F401,E402
 from app.db.models.controlled_browser import ControlledBrowserBlocklist, ControlledBrowserPolicy  # noqa: F401,E402
+from app.db.models.security_cve import (  # noqa: F401,E402
+    SecurityCveAlert,
+    SecurityCveConfig,
+    SecurityMonitoredRepo,
+    SecuritySyncRun,
+)

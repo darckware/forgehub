@@ -26,6 +26,7 @@ import PromptCommandsPage from "@/pages/prompt-commands";
 import PromptTechniquesPage from "@/pages/prompt-techniques";
 import SkillsPage from "@/pages/skills";
 import AuditorPage from "@/pages/auditor";
+import SecurityCvesPage from "@/pages/security-cves";
 import DemandsPage from "@/pages/demands";
 import AgentActivityPage from "@/pages/agent-activity";
 import OperationsPage from "@/pages/operations";
@@ -144,6 +145,7 @@ export default function App() {
         <Route path="version-control" element={<RequireAdmin><VersionControlPage /></RequireAdmin>} />
         <Route path="access-audit" element={<RequireAdmin><AccessAuditPage /></RequireAdmin>} />
         <Route path="auditor" element={<AuditorPage />} />
+        <Route path="security-cves" element={<RequireModule module="security_cves"><SecurityCvesPage /></RequireModule>} />
         <Route path="demands" element={<DemandsPage />} />
         <Route path="suggestions" element={<Navigate to="/personal?tab=suggestions" replace />} />
         <Route path="agent-activity" element={<AgentActivityPage />} />

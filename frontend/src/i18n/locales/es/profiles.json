@@ -73,7 +73,8 @@
         "demands": "Demandas",
         "docs": "Documentos",
         "auditor": "Auditoría",
-        "system_control": "Control del sistema"
+        "system_control": "Control del sistema",
+        "security_cves": "CVEs y Dependabot"
       },
       "actions": {
         "planning_concept_view": "Ver detalles del concepto",

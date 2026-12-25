@@ -33,6 +33,7 @@ import {
   Server,
   Settings2,
   Share2,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Tag,
@@ -166,6 +167,7 @@ export const NAV_SECTIONS: NavSectionEntry[] = [
       // Ecosystem checkpoints (audit_checks) -- admins always see it; grant
       // the "auditor" module in Access Profiles for non-admin visibility.
       { type: "link", to: "/auditor", labelKey: "nav.auditor", icon: ClipboardCheck, module: "auditor" },
+      { type: "link", to: "/security-cves", labelKey: "nav.securityCves", icon: ShieldAlert, module: "security_cves" },
       { type: "link", to: "/deploy", labelKey: "nav.deployControl", icon: Server, module: "deploy" },
       // Servers and Remote Access are one screen since 2026-10-17
       // (REMOTE_ACCESS_SERVERS_UNIFICATION_PLAN.md): gated on the "servers"
