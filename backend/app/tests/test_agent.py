@@ -156,6 +156,7 @@ async def test_create_get_list_agent(client, cleanup_agent_ids):
     cleanup_agent_ids.append(created["id"])
     assert created["name"] == payload["name"]
     assert created["agent_type"] == "executor"
+    assert created["sex"] is None
     assert "id" in created
 
     get_resp = await client.get(f"/api/v1/agents/{created['id']}")
@@ -169,6 +170,29 @@ async def test_create_get_list_agent(client, cleanup_agent_ids):
     assert list_resp.status_code == 200
     listed_ids = {item["id"] for item in list_resp.json()}
     assert created["id"] in listed_ids
+
+
+@pytest.mark.asyncio
+async def test_agent_sex_is_explicit_and_can_be_cleared(client, cleanup_agent_ids):
+    result = await client.post(
+        "/api/v1/agents", json={"name": _unique_name("agent"), "sex": "female"}
+    )
+    assert result.status_code == 201, result.text
+    created = result.json()
+    cleanup_agent_ids.append(created["id"])
+    path = f"/api/v1/agents/{created['id']}"
+    assert created["sex"] == "female"
+
+    rename = await client.patch(path, json={"name": _unique_name("renamed")})
+    assert rename.json()["sex"] == "female"
+    invalid = await client.patch(path, json={"sex": "invalid"})
+    assert invalid.status_code == 422
+    changed = await client.patch(path, json={"sex": "male"})
+    assert changed.json()["sex"] == "male"
+    assert (await client.get(path)).json()["sex"] == "male"
+    cleared = await client.patch(path, json={"sex": None})
+    assert cleared.json()["sex"] is None
+    assert (await client.get(path)).json()["sex"] is None
 
 
 @pytest.mark.asyncio

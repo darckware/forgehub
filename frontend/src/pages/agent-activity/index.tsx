@@ -342,7 +342,7 @@ export default function AgentActivityPage() {
           ) : board.status === "error" ? (
             <ReservedMainState state="error" />
           ) : mainView === "central" && data ? (
-            <OperationsCentral data={data} trace={trace} now={clock} selectedAgentId={explicitAgentId}
+            <OperationsCentral data={{ ...data, agents }} trace={trace} now={clock} selectedAgentId={explicitAgentId}
               onSelectAgent={setSelectedAgentId} userId={userId} />
           ) : mainView === "cards" ? (
             <LiveAgentCards

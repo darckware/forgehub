@@ -1,6 +1,9 @@
+import { useState } from "react";
+import { usePermission } from "@/hooks/usePermission";
+import { AgentIdentityForm } from "./AgentIdentityForm";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertCircle, Bot, Download, KeyRound, Loader2, RefreshCw, Send, Wrench } from "lucide-react";
+import { AlertCircle, Bot, Download, KeyRound, Loader2, Plus, RefreshCw, Send, Wrench } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -22,6 +25,8 @@ export default function AgentPage() {
   const { t } = useTranslation("agent");
   const { data: agents, isLoading, isError, error } = useAgents();
   const { data: skills = [] } = useSkills();
+  const { can_write: canWrite } = usePermission("agents");
+  const [creating, setCreating] = useState(false);
   const syncHermes = useSyncHermesAgents();
   const syncForgeRouterKeys = useSyncForgeRouterKeys();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -48,6 +53,11 @@ export default function AgentPage() {
         }
         actions={
           <>
+          {canWrite && (
+            <Button onClick={() => setCreating(true)} disabled={creating}>
+              <Plus className="mr-2 h-4 w-4" />{t("identity.create")}
+            </Button>
+          )}
           {/* Keep the active-agent filter in the URL with table ordering. */}
           <Select
             value={focusedAgentId}
@@ -104,6 +114,16 @@ export default function AgentPage() {
           </>
         }
       />
+
+      {canWrite && creating && (
+        <AgentIdentityForm
+          onCancel={() => setCreating(false)}
+          onCreated={(id) => {
+            setCreating(false);
+            setFocusedAgentId(id);
+          }}
+        />
+      )}
 
       {syncHermes.isError && (
         <Card className="border-destructive/50">

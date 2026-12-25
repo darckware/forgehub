@@ -347,6 +347,7 @@ def build_activity_agents(
             ActivityAgentOut(
                 id=agent.id,
                 name=agent.name,
+                sex=agent.sex,
                 avatar_data_url=agent.avatar_data_url,
                 sector=agent.sector, department=agent.department,
                 profile_slug=agent.profile_slug,

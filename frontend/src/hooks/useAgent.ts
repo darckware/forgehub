@@ -134,7 +134,10 @@ export const agentCapacitySchema = z.object({
 
 export type AgentCapacity = z.infer<typeof agentCapacitySchema>;
 
+export const agentSexSchema = z.enum(["male", "female"]).nullish();
+
 export const agentSchema = z.object({
+  sex: agentSexSchema,
   id: z.string(),
   name: z.string(),
   description: z.string().nullable().optional(),
@@ -190,6 +193,7 @@ export type Agent = z.infer<typeof agentSchema>;
 
 /** Base payload shape -- server assigns id and timestamps. */
 export const agentInputSchema = z.object({
+  sex: agentSexSchema,
   name: z.string().min(1, "Name is required").max(150, "Name is too long"),
   description: z.string().max(2000, "Description is too long").optional().or(z.literal("")),
   agent_type: z.enum(AGENT_TYPES).default("executor"),
@@ -274,14 +278,27 @@ export function useAgent(id: string | undefined) {
   });
 }
 
+export function useCreateAgent() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: Pick<Agent, "name" | "sex">) => apiClient.post<Agent>(RESOURCE, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: agentKeys.all });
+      queryClient.invalidateQueries({ queryKey: ["agent-activity"] });
+    },
+  });
+}
+
 export function useUpdateAgent(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: AgentUpdateInput) =>
       apiClient.patch<Agent>(`${RESOURCE}/${id}`, payload),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      queryClient.setQueryData<Agent>(agentKeys.detail(id), current =>
+        current ? { ...current, name: saved.name, sex: saved.sex } : current);
       queryClient.invalidateQueries({ queryKey: agentKeys.all });
-      queryClient.invalidateQueries({ queryKey: agentKeys.detail(id) });
+      queryClient.invalidateQueries({ queryKey: ["agent-activity"] });
     },
   });
 }

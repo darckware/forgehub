@@ -156,6 +156,7 @@ async def activity_world():
         agent = Agent(
             name=f"Agent Activity Worker {suffix}",
             sector="Operações",
+            sex="female",
             agent_type="executor",
             runtime_type="codex",
             profile_slug=f"activity-{suffix}",
@@ -1218,6 +1219,7 @@ async def test_agent_activity_get_requires_authority_and_returns_canonical_view(
     assert payload["contract_version"] == "forge-agent-activity/v1"
     assert any(item["execution_id"] == str(activity_world.execution_id) for item in payload["incidents"])
     agent = next(item for item in payload["agents"] if item["id"] == str(activity_world.agent_id))
+    assert agent["sex"] == "female"
     assert agent["avatar_data_url"] == "data:image/png;base64,AA=="
     assert any(item["id"] == str(activity_world.project_id) for item in payload["projects"])
     assert any(r["key"] == "site:darckware" for r in payload["resources"])

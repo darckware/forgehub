@@ -98,6 +98,7 @@ class Agent(Base, TimestampMixin):
         String(20), nullable=False, default="active"
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    sex: Mapped[str | None] = mapped_column(String(6), nullable=True)
     # Small profile portrait stored like User.avatar_data_url. The API limits
     # decoded bytes and validates the actual JPEG/PNG/WebP signature.
     avatar_data_url: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -201,6 +202,7 @@ class Agent(Base, TimestampMixin):
     )
 
     __table_args__ = (
+        CheckConstraint("sex IN ('male', 'female')", name="ck_agents_sex"),
         CheckConstraint(
             f"agent_type IN {AGENT_TYPES}", name="ck_agents_agent_type"
         ),

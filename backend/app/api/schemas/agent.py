@@ -7,6 +7,7 @@ import base64
 import binascii
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -287,6 +288,7 @@ class AgentCapacityOut(AgentCapacityBase):
 
 
 class AgentBase(BaseModel):
+    sex: Literal["male", "female"] | None = None
     name: str = Field(min_length=1, max_length=150)
     description: str | None = None
     agent_type: str = "executor"
@@ -309,6 +311,7 @@ class AgentCreate(AgentBase):
 
 
 class AgentUpdate(BaseModel):
+    sex: Literal["male", "female"] | None = None
     name: str | None = Field(default=None, min_length=1, max_length=150)
     description: str | None = None
     agent_type: str | None = None

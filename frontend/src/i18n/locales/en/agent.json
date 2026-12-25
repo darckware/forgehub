@@ -1,4 +1,16 @@
 {
+  "identity": {
+    "create": "New agent",
+    "name": "Agent name",
+    "sex": "Character sex",
+    "unspecified": "Unspecified",
+    "male": "Male",
+    "female": "Female",
+    "hint": "Sex is optional and determines the character’s appearance in the 3D center.",
+    "conflict": "An agent with that name already exists.",
+    "error": "Could not save the agent.",
+    "saved": "Changes saved."
+  },
   "list": {
     "title": "Agents",
     "subtitle": "Executors and coordinators registered for task assignment, with their sub-agents, skills, cost rates, and capacities.",
