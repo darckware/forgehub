@@ -236,6 +236,11 @@
     "useRecoveryCode": "Usar código de recuperação",
     "restartSignIn": "← Entrar novamente com usuário e senha",
     "verifyAndSignIn": "Verificar e entrar",
+    "signInWithForgeAuth": "Entrar com ForgeAuth",
+    "localEmergencyAccess": "Acesso local de emergência",
+    "hideLocalAccess": "Ocultar acesso local",
+    "ssoCompleting": "Validando autenticação com o ForgeAuth…",
+    "ssoErrorFallback": "Não foi possível concluir o login via ForgeAuth. Tente novamente ou use o acesso local de emergência.",
     "restrictedAccess": "Acesso restrito — a atividade nesta plataforma é auditada."
   },
   "errorBoundary": {

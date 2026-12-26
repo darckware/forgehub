@@ -34,6 +34,7 @@ class UserCreate(BaseModel):
     must_change_password: bool = True
     profile_id: uuid.UUID | None = None
     connection_policy: ConnectionPolicySchema | None = None
+    forgeauth_identity_id: uuid.UUID | None = None
 
     @field_validator("user_type")
     @classmethod
@@ -58,6 +59,7 @@ class UserUpdate(BaseModel):
     password: str | None = None
     profile_id: uuid.UUID | None = None
     connection_policy: ConnectionPolicySchema | None = None
+    forgeauth_identity_id: uuid.UUID | None = None
 
     @field_validator("user_type")
     @classmethod
@@ -71,6 +73,7 @@ class UserOut(BaseModel):
     id: uuid.UUID
     username: str
     email: str | None
+    forgeauth_identity_id: uuid.UUID | None = None
     full_name: str | None
     phone: str | None
     job_title: str | None

@@ -13,13 +13,25 @@ import hashlib
 import hmac
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request, status
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.user import PermissionMap, TokenOut, UserOut
 from app.core.config import settings
+from app.core.forgeauth_oidc import (
+    OIDC_TX_COOKIE,
+    OIDC_TX_TTL_SECONDS,
+    ForgeAuthOidcError,
+    create_authorize_transaction,
+    exchange_code_and_verify,
+    expected_app_origin,
+)
 from app.core.agent_session import (
     EVENT_OPENED,
     EVENT_REFUSED,
@@ -316,3 +328,216 @@ async def logout(request: Request, current_user: User = Depends(get_current_user
                                                    UserSession.user_id == current_user.id).values(is_active=False))
     record_user_event(db, "logout", current_user.username, current_user.id, request)
     await db.commit()
+
+
+class ForgeAuthStartRequest(BaseModel):
+    remember_me: bool = True
+
+
+class ForgeAuthExchangeRequest(BaseModel):
+    code: str = Field(..., min_length=16, max_length=256)
+    state: str = Field(..., min_length=8, max_length=512)
+
+
+def _is_secure_request(request: Request) -> bool:
+    env = (settings.ENVIRONMENT or "").strip().lower()
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    if proto == "https" or request.url.scheme == "https":
+        return True
+    return env not in {"development", "dev", "test"}
+
+
+def _enforce_oidc_same_origin(request: Request) -> None:
+    """Prevent Login-CSRF under wildcard CORS by requiring same-origin requests on OIDC start/exchange."""
+    sec_fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
+    if sec_fetch_site == "cross-site":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cross-site OIDC request rejected",
+        )
+
+    raw_origin = request.headers.get("origin", "").strip()
+    if not raw_origin:
+        referer = request.headers.get("referer", "").strip()
+        if referer:
+            parts = urlsplit(referer)
+            if parts.scheme and parts.netloc:
+                raw_origin = f"{parts.scheme}://{parts.netloc}"
+
+    if not raw_origin:
+        env = (settings.ENVIRONMENT or "").strip().lower()
+        if env in {"development", "dev", "test"}:
+            return
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Origin header is required for OIDC authentication",
+        )
+
+    allowed_origins: set[str] = set()
+    try:
+        allowed_origins.add(expected_app_origin())
+    except ForgeAuthOidcError:
+        pass
+    req_parts = urlsplit(str(request.url))
+    if req_parts.scheme and req_parts.netloc:
+        allowed_origins.add(f"{req_parts.scheme}://{req_parts.netloc}".lower())
+
+    if raw_origin.lower() not in allowed_origins:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Origin not authorized for OIDC authentication",
+        )
+
+
+def _oidc_error_response(request: Request, status_code: int, detail: str) -> JSONResponse:
+    """Always emit Set-Cookie deletion + Cache-Control: no-store even on error responses."""
+    resp = JSONResponse(status_code=status_code, content={"detail": detail})
+    resp.headers["Cache-Control"] = "no-store"
+    resp.delete_cookie(
+        key=OIDC_TX_COOKIE,
+        path="/api/v1/auth/forgeauth",
+        httponly=True,
+        secure=_is_secure_request(request),
+        samesite="lax",
+    )
+    return resp
+
+
+@router.get("/forgeauth/config")
+async def forgeauth_sso_config() -> dict:
+    """Public discovery for the login page: reports whether ForgeAuth SSO is enabled."""
+    return {
+        "enabled": bool(settings.FORGEAUTH_SSO_ENABLED),
+        "issuer": settings.FORGEAUTH_ISSUER.rstrip("/") if settings.FORGEAUTH_SSO_ENABLED else None,
+    }
+
+
+@router.post("/forgeauth/start")
+async def forgeauth_sso_start(
+    request: Request,
+    response: Response,
+    body: ForgeAuthStartRequest | None = None,
+) -> dict:
+    """Start OIDC Authorization Code + PKCE S256 transaction with ForgeAuth."""
+    enforce_auth_rate_limit(request)
+    _enforce_oidc_same_origin(request)
+    if not settings.FORGEAUTH_SSO_ENABLED:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ForgeAuth SSO is not enabled",
+        )
+    try:
+        authorize_url, tx_token = create_authorize_transaction(
+            remember_me=body.remember_me if body is not None else True,
+        )
+    except ForgeAuthOidcError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    response.set_cookie(
+        key=OIDC_TX_COOKIE,
+        value=tx_token,
+        max_age=OIDC_TX_TTL_SECONDS,
+        httponly=True,
+        secure=_is_secure_request(request),
+        samesite="lax",
+        path="/api/v1/auth/forgeauth",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return {"authorize_url": authorize_url}
+
+
+@router.post("/forgeauth/exchange", response_model=TokenOut)
+async def forgeauth_sso_exchange(
+    request: Request,
+    response: Response,
+    body: ForgeAuthExchangeRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Complete ForgeAuth OIDC callback: validate PKCE + RS256 ID token, resolve linked user,
+    enforce local IP/lockout policies, and issue a normal ForgeHub session (2FA already completed in ForgeAuth)."""
+    enforce_auth_rate_limit(request)
+    _enforce_oidc_same_origin(request)
+    response.headers["Cache-Control"] = "no-store"
+    tx_cookie = request.cookies.get(OIDC_TX_COOKIE)
+    response.delete_cookie(
+        key=OIDC_TX_COOKIE,
+        path="/api/v1/auth/forgeauth",
+        httponly=True,
+        secure=_is_secure_request(request),
+        samesite="lax",
+    )
+
+    if not settings.FORGEAUTH_SSO_ENABLED:
+        return _oidc_error_response(request, status.HTTP_503_SERVICE_UNAVAILABLE, "ForgeAuth SSO is not enabled")
+
+    from app.core.user_audit import record_user_event
+
+    try:
+        verified, remember_me = await exchange_code_and_verify(
+            code=body.code.strip(),
+            state=body.state.strip(),
+            tx_cookie=tx_cookie,
+        )
+    except ForgeAuthOidcError as exc:
+        record_user_event(db, "sso_refused", "forgeauth", None, request, reason=exc.code)
+        await db.commit()
+        return _oidc_error_response(request, exc.status_code, exc.message)
+
+    result = await db.execute(
+        select(User).where(User.forgeauth_identity_id == verified.identity_id)
+    )
+    user: User | None = result.scalar_one_or_none()
+    if user is None or not user.is_active or user.user_type == "agent":
+        record_user_event(
+            db,
+            "sso_unlinked_or_inactive",
+            verified.username or str(verified.identity_id),
+            user.id if user else None,
+            request,
+        )
+        await db.commit()
+        return _oidc_error_response(
+            request,
+            status.HTTP_403_FORBIDDEN,
+            "Esta identidade ForgeAuth não está vinculada a uma conta humana ativa no ForgeHub.",
+        )
+
+    if user.is_locked:
+        record_user_event(db, "login_locked", user.username, user.id, request)
+        await db.commit()
+        return _oidc_error_response(
+            request,
+            status.HTTP_423_LOCKED,
+            "Account temporarily locked due to too many failed attempts",
+        )
+
+    req_ip = client_public_ip(request)
+    if not is_ip_allowed_for_policy(req_ip, user.connection_policy):
+        record_user_event(db, "login_ip_blocked", user.username, user.id, request, blocked_ip=req_ip)
+        await db.commit()
+        return _oidc_error_response(
+            request,
+            status.HTTP_403_FORBIDDEN,
+            "Access denied: public IP address is not authorized for this account",
+        )
+
+    # 2FA já validado obrigatoriamente pelo ForgeAuth (RN-LG-01):
+    # no login via SSO não exige um segundo TOTP local (o TOTP local continua obrigatório
+    # no acesso local de emergência via /api/v1/auth/token).
+    if user.failed_login_attempts or user.locked_until is not None:
+        clear_lockout(user)
+
+    user_out = UserOut.model_validate(user)
+    permissions = await _build_permissions(user, db)
+    actions = await _build_action_permissions(user, db)
+
+    from app.core.user_session import create_session
+    record_user_event(db, "login_accepted_sso", user.username, user.id, request)
+    token = await create_session(db, user, request, remember_me=remember_me)
+    return TokenOut(
+        access_token=token,
+        token_type="bearer",
+        user=user_out,
+        permissions=permissions,
+        actions=actions,
+    )

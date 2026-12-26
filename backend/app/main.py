@@ -192,6 +192,9 @@ app = FastAPI(
 # /audit/run-internal self-guards with the shared bridge token (see audit.py).
 _PUBLIC_API_PATHS = {
     "/api/v1/auth/token",
+    "/api/v1/auth/forgeauth/config",
+    "/api/v1/auth/forgeauth/start",
+    "/api/v1/auth/forgeauth/exchange",
     # Checks its own secret in the route: the plugin behind it has no user session.
     "/api/v1/personal/moodle-approvals/telegram-decision",
     "/api/v1/auth/totp/verify",

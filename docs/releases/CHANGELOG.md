@@ -4,6 +4,13 @@ Este arquivo registra o **próprio ForgeHub**. Cada item deve explicar contexto 
 impacto e apontar evidências. O registro não declara que uma versão foi implantada;
 para isso, consulte a evidência operacional de deploy.
 
+## [0.4.0] - 2026-12-25
+
+### Implementações
+
+- Integração SSO via ForgeAuth (OIDC Authorization Code + PKCE S256 + validação RS256 JWKS) com vínculo explícito company.users.forgeauth_identity_id, botão principal 'Entrar com ForgeAuth' e acesso local de emergência (break-glass) preservado.
+- 2FA cumprido no ForgeAuth dispensa segundo TOTP no fluxo SSO; TOTP local e credenciais locais da lia-agente permanecem ativos e intactos. Regras de negócio atualizadas em docs/business_rules/01-identidade-acesso-governanca.md (IAM-001/IAM-011).
+
 ## [0.3.0] - 2026-12-25
 
 ### Implementações

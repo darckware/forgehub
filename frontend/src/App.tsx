@@ -3,6 +3,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { RequireAdmin, RequireModule } from "@/components/auth/RequireAdmin";
 import { useAuthStore } from "@/store/authStore";
 import LoginPage from "@/pages/auth/LoginPage";
+import ForgeAuthCallbackPage from "@/pages/auth/ForgeAuthCallbackPage";
 import ForceChangePasswordPage from "@/pages/auth/ForceChangePasswordPage";
 import Dashboard from "@/pages/Dashboard";
 import WorkspacePage from "@/pages/workspace";
@@ -91,6 +92,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/auth/forgeauth/callback" element={<ForgeAuthCallbackPage />} />
       <Route
         element={
           <RequireAuth>

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import ReCAPTCHA from "react-google-recaptcha";
@@ -15,6 +15,8 @@ import {
   User,
   KeyRound,
   ArrowLeft,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PwaInstallButton } from "@/components/PwaInstallButton";
@@ -251,6 +253,61 @@ export default function LoginPage() {
   const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const verifyTotp = useVerifyTotp();
 
+  const [ssoEnabled, setSsoEnabled] = useState(false);
+  const [ssoIssuer, setSsoIssuer] = useState<string | null>(null);
+  const [showLocalForm, setShowLocalForm] = useState(true);
+  const [ssoPending, setSsoPending] = useState(false);
+  const [ssoError, setSsoError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const base = (import.meta.env.VITE_API_URL as string | undefined) || window.location.origin;
+    fetch(`${base}/api/v1/auth/forgeauth/config`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { enabled?: boolean; issuer?: string | null } | null) => {
+        if (!active || !data?.enabled || !data.issuer) return;
+        setSsoEnabled(true);
+        setSsoIssuer(data.issuer);
+        setShowLocalForm(false);
+      })
+      .catch(() => {
+        // Falha silenciosa: mantém o login local acessível.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleForgeAuthLogin = async () => {
+    setSsoError(null);
+    setSsoPending(true);
+    try {
+      setRememberMe(rememberMe);
+      const base = (import.meta.env.VITE_API_URL as string | undefined) || window.location.origin;
+      const res = await fetch(`${base}/api/v1/auth/forgeauth/start`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ remember_me: rememberMe }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { authorize_url?: string; detail?: string };
+      if (!res.ok || !body.authorize_url || !ssoIssuer) {
+        throw new Error(body.detail || t("auth.ssoErrorFallback"));
+      }
+      const target = new URL(body.authorize_url);
+      const expected = new URL(ssoIssuer);
+      const isLoopback = target.hostname === "localhost" || target.hostname === "127.0.0.1" || target.hostname === "[::1]";
+      const allowedScheme = target.protocol === "https:" || (target.protocol === "http:" && isLoopback);
+      if (!allowedScheme || target.origin !== expected.origin || target.pathname !== "/oauth/authorize") {
+        throw new Error(t("auth.ssoErrorFallback"));
+      }
+      window.location.assign(target.toString());
+    } catch (err: unknown) {
+      setSsoError(err instanceof Error ? err.message : t("auth.ssoErrorFallback"));
+      setSsoPending(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (RECAPTCHA_SITE_KEY && !recaptchaToken) return;
@@ -456,6 +513,48 @@ export default function LoginPage() {
                   </Button>
                 </form>
               ) : (
+                <div className="flex flex-col gap-4">
+                  {ssoEnabled && (
+                    <div className="flex flex-col gap-3">
+                      <Button
+                        type="button"
+                        disabled={ssoPending}
+                        onClick={handleForgeAuthLogin}
+                        className="w-full gap-2"
+                      >
+                        {ssoPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <ShieldCheck className="h-4 w-4" />
+                        )}
+                        {t("auth.signInWithForgeAuth")}
+                      </Button>
+
+                      {ssoError && (
+                        <p className="text-xs text-destructive text-center">{ssoError}</p>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => setShowLocalForm((v) => !v)}
+                        className="inline-flex items-center justify-center gap-1.5 pt-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                      >
+                        {showLocalForm ? (
+                          <>
+                            <ChevronUp className="h-3.5 w-3.5" />
+                            {t("auth.hideLocalAccess")}
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown className="h-3.5 w-3.5" />
+                            {t("auth.localEmergencyAccess")}
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  {showLocalForm && (
                 <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="username">{t("auth.username")}</Label>
@@ -534,6 +633,8 @@ export default function LoginPage() {
                     {t("auth.signIn")}
                   </Button>
                 </form>
+                  )}
+                </div>
               )}
             </div>
 

@@ -107,12 +107,19 @@ async def create_user(
         raise HTTPException(status_code=400, detail="Username already taken")
     cleaned_email = await _ensure_unique_email(db, body.email)
     resolved_type, resolved_admin = _resolve_user_type_and_admin(body.user_type, body.is_admin)
+    if body.forgeauth_identity_id is not None:
+        if resolved_type == "agent":
+            raise HTTPException(status_code=400, detail="Agent accounts cannot be linked to ForgeAuth human SSO")
+        dup = (await db.execute(select(User).where(User.forgeauth_identity_id == body.forgeauth_identity_id))).scalar_one_or_none()
+        if dup is not None:
+            raise HTTPException(status_code=409, detail="ForgeAuth identity is already linked to another user")
     conn_policy = normalize_connection_policy(body.connection_policy.model_dump() if body.connection_policy else None)
     pw_hash = hash_password(body.password)
     user = User(
         username=body.username,
         hashed_password=pw_hash,
         email=cleaned_email,
+        forgeauth_identity_id=body.forgeauth_identity_id,
         full_name=body.full_name, phone=body.phone, job_title=body.job_title, department=body.department,
         avatar_data_url=body.avatar_data_url,
         is_active=body.is_active,
@@ -276,6 +283,28 @@ async def update_user(
     prev_active = user.is_active
     if "profile_id" in data and data["profile_id"] != user.profile_id:
         record_user_event(db, "profile_changed", _admin.username, user.id, request)
+    if "forgeauth_identity_id" in data:
+        new_fa_id = data["forgeauth_identity_id"]
+        effective_type = data.get("user_type", user.user_type)
+        if new_fa_id is not None:
+            if effective_type == "agent":
+                raise HTTPException(status_code=400, detail="Agent accounts cannot be linked to ForgeAuth human SSO")
+            dup = (
+                await db.execute(
+                    select(User).where(User.forgeauth_identity_id == new_fa_id, User.id != user.id)
+                )
+            ).scalar_one_or_none()
+            if dup is not None:
+                raise HTTPException(status_code=409, detail="ForgeAuth identity is already linked to another user")
+        if new_fa_id != user.forgeauth_identity_id:
+            record_user_event(
+                db,
+                "forgeauth_link_updated",
+                _admin.username,
+                user.id,
+                request,
+                linked=new_fa_id is not None,
+            )
     has_explicit_mcp = "must_change_password" in data and data["must_change_password"] is not None
     if "password" in data:
         raw_password = data.pop("password")

@@ -235,6 +235,13 @@ class Settings(BaseSettings):
     # forgehub.darckware.net.
     RECAPTCHA_SECRET_KEY: str = ""
 
+    # ForgeAuth OIDC SSO (Authorization Code + PKCE S256 + RS256 JWKS).
+    # Off by default in development/test so tests never reach external providers.
+    FORGEAUTH_SSO_ENABLED: bool = False
+    FORGEAUTH_ISSUER: str = "https://forgeauth.darckware.net"
+    FORGEAUTH_CLIENT_ID: str = "FORGEHUB"
+    FORGEAUTH_REDIRECT_URI: str = "https://forgehub.darckware.net/auth/forgeauth/callback"
+
     # Temporary single hardcoded dev user — placeholder until a real
     # Users/Auth domain exists (out of scope for this foundation step).
     DEV_USER_USERNAME: str = "admin"
@@ -486,6 +493,8 @@ class Settings(BaseSettings):
             extra.append("RECAPTCHA_SECRET_KEY is set; the test login never calls Google")
         if self.WEATHER_ENABLED and not self.WEATHER_API_URL:
             extra.append("WEATHER_ENABLED with no WEATHER_API_URL would fall back to Open-Meteo")
+        if self.FORGEAUTH_SSO_ENABLED and self.FORGEAUTH_ISSUER.strip().lower().startswith("https://") and "darckware" in self.FORGEAUTH_ISSUER.lower():
+            extra.append("FORGEAUTH_SSO_ENABLED with production FORGEAUTH_ISSUER is refused under ENVIRONMENT=test")
         assert_safe_test_configuration(
             {name: getattr(self, name) for name in INTEGRATION_URL_SETTINGS},
             {name: getattr(self, name) for name in (*REQUIRED_TEST_SECRETS, *OPTIONAL_TEST_SECRETS)},
