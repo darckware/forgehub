@@ -2433,7 +2433,17 @@ async def run_scheduled_dispatch_pass(db: AsyncSession) -> None:
     from app.core.mission_cycle import effective_priorities
 
     priorities = await effective_priorities(db, due)
-    due.sort(key=lambda d: (priorities.get(d.id, 100), d.scheduled_at))
+    # MSG-078 (2026-12-28, Marcelo): an authorization check goes ahead of
+    # everything else for its evaluator. Behind ordinary work it would miss
+    # its queue window and pass on, ending on Marcelo for nothing critical.
+    from app.core.authorization_review import EVAL_AREA_PREFIX
+
+    def _dispatch_rank(d):
+        if (d.context_area or "").startswith(EVAL_AREA_PREFIX):
+            return 0
+        return priorities.get(d.id, 100)
+
+    due.sort(key=lambda d: (_dispatch_rank(d), d.scheduled_at))
     slots = await _dispatch_slots(db)
     busy = await _agents_already_running(db)
     # An executor out of quota (§3.3) is skipped like a busy one.

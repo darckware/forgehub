@@ -465,3 +465,42 @@ async def test_a_run_that_takes_too_long_passes_on(world):
         await db.commit()
     await _pass()
     assert (await _eval_task(world, demand_id)).target_agent_id == world["second"]
+
+
+async def test_a_review_goes_ahead_of_older_work_for_its_evaluator(world, monkeypatch):
+    """2026-12-28: behind ordinary work a review missed its queue window and
+    passed on toward Marcelo; the evaluator now takes it first."""
+    from app.api.routes import demand as demand_routes
+
+    async with AsyncSessionLocal() as db:
+        older = AgentDemand(
+            from_agent="asker", from_agent_id=world["asker"], target_agent_id=world["first"],
+            subject="trabalho comum antigo", body="faça", origin_type="task", working_path="/srv/forgehub-test/a",
+            scheduled_at=datetime.now(timezone.utc) - timedelta(hours=3))
+        db.add(older)
+        await db.commit()
+        older_id = older.id
+    demand_id = await _waiting(world)
+    await _pass()
+    task = await _eval_task(world, demand_id)
+    assert task.target_agent_id == world["first"]
+
+    started: list[uuid.UUID] = []
+
+    async def fake_dispatch(run_id, target, _prompt, _path):
+        async with AsyncSessionLocal() as db:
+            row = await db.scalar(select(AgentDemand.id).where(AgentDemand.agent_run_id == str(run_id)))
+        started.append(row)
+        return {"run_id": str(run_id)}
+
+    async def no_notice(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(demand_routes, "dispatch_agent_run", fake_dispatch)
+    monkeypatch.setattr(demand_routes, "_send_notice", no_notice)
+    async with AsyncSessionLocal() as db:
+        await demand_routes.run_scheduled_dispatch_pass(db)
+
+    assert task.id in started
+    assert older_id not in started
+    assert (await _get(older_id)).dispatch_status is None
