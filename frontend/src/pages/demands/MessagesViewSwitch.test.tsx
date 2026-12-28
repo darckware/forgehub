@@ -22,13 +22,13 @@ function open(entry: string, onSearch = vi.fn(), search = "") {
 }
 
 describe("MessagesViewSwitch", () => {
-  it("opens Agent tasks carrying the context and the search, with the pending count", () => {
+  it("opens Agent tasks carrying the search, with the pending count", () => {
     open("/demands?context=area:Backup&message=m-1", vi.fn(), " backup ");
     expect(screen.getByRole("tab", { name: /Tarefas dos agentes/ })).toHaveTextContent("3");
     fireEvent.click(screen.getByRole("tab", { name: /Tarefas dos agentes/ }));
     const where = new URLSearchParams(screen.getByTestId("where").textContent!.split("?")[1]);
     expect(where.get("tab")).toBe("agent-work");
-    expect(where.get("workContext")).toBe("area:Backup");
+    expect(where.get("workContext")).toBeNull();
     expect(where.get("workSearch")).toBe("backup");
     expect(where.get("message")).toBeNull();
     expect(where.get("context")).toBeNull();
@@ -38,7 +38,7 @@ describe("MessagesViewSwitch", () => {
     const onSearch = open("/demands?tab=agent-work&workTab=decisions&brief=b-1&workContext=project:p-1&workSearch=nfe");
     expect(screen.getByRole("tab", { name: /Tarefas dos agentes/ })).toHaveAttribute("aria-selected", "true");
     fireEvent.click(screen.getByRole("tab", { name: /Caixa/ }));
-    expect(screen.getByTestId("where")).toHaveTextContent("/demands?context=project%3Ap-1");
+    expect(screen.getByTestId("where").textContent).toBe("/demands");
     expect(onSearch).toHaveBeenCalledWith("nfe");
   });
 

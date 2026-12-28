@@ -12,8 +12,7 @@ import { cn } from "@/lib/utils";
  * The Agent Tasks view is `?tab=agent-work`, the same parameter its view model
  * already writes, so every existing deep link (`workTab`, `brief`,
  * `questionId`, ...) keeps working once the path is `/demands`. Switching
- * carries the project/area filter and the search across, since both views use
- * the same context keys (`project:<id>`, `area:<name>`, `unclassified`).
+ * carries the search across.
  */
 export const AGENT_WORK_PARAMS = ["tab", "workTab", "workView", "workGroup", "workPage", "workSearch", "workContext",
   "workAgent", "workFrom", "workTo", "brief", "questionId", "incubationView", "taskView"];
@@ -32,24 +31,22 @@ export function MessagesViewSwitch({ search, onSearch }: { search: string; onSea
   const pending = approvals.data?.total ?? 0;
 
   const openMailbox = () => {
-    const context = params.get("workContext");
     const carried = params.get("workSearch") ?? "";
     setParams(prev => {
       const next = new URLSearchParams(prev);
       AGENT_WORK_PARAMS.forEach(key => next.delete(key));
-      if (context && context !== "all") next.set("context", context); else next.delete("context");
+      // The mailbox has no project/area filter since 2026-12-28 (Marcelo: "remova o filtro de tipo de projetos").
+      next.delete("context");
       return next;
     });
     onSearch(carried);
   };
   const openAgentWork = () => {
-    const context = params.get("context");
     setParams(prev => {
       const next = new URLSearchParams(prev);
       next.delete("message");
       next.delete("context");
       next.set("tab", "agent-work");
-      if (context) next.set("workContext", context);
       if (search.trim()) next.set("workSearch", search.trim()); else next.delete("workSearch");
       return next;
     });

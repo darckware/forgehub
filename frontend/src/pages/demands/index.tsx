@@ -48,7 +48,6 @@ import { DemandsStatsPanel } from "@/components/DemandsStatsPanel";
 import { DemandsControlPanel } from "@/components/DemandsControlPanel";
 import { useAgents } from "@/hooks/useAgent";
 import { useProjects } from "@/hooks/useProject";
-import { contextKey } from "@/lib/demandContext";
 import { DemandContextPanel } from "./DemandContextPanel";
 import { MessagesViewSwitch, isAgentWorkView } from "./MessagesViewSwitch";
 import { AgentTasksTab } from "@/pages/personal/AgentTasksTab";
@@ -632,7 +631,6 @@ export default function DemandsPage() {
   const [legendOpen, setLegendOpen] = useState(false);
   const { t } = useTranslation("demands");
   const [params, setParams] = useSearchParams();
-  const contextFilter = params.get("context") ?? "all";
   const messageParam = params.get("message");
   const { data: projects } = useProjects();
   const { data: demands, isLoading, isError, error, refetch, isFetching } = useDemands();
@@ -762,9 +760,6 @@ export default function DemandsPage() {
 
   const summaryIds = useMemo(() => new Set((demands ?? []).map(item => item.consolidated_into_id).filter(Boolean)), [demands]);
   const typeMatches = (d: Demand) => typeFilter === "all" || (typeFilter === "summaries" ? summaryIds.has(d.id) && d.status !== "archived" : d.origin_type === typeFilter);
-  const contexts = useMemo(() => [...new Map((demands ?? []).map(item => [contextKey(item), {
-    key: contextKey(item), name: projects?.find(project => project.id === item.project_id)?.name ?? item.context_area,
-  }])).values()], [demands, projects]);
   useEffect(() => {
     if (!messageParam || !demands) return;
     const item = demands.find(row => row.id === messageParam || String(row.number) === messageParam.replace(/^#/, ""));
@@ -787,9 +782,9 @@ export default function DemandsPage() {
    * not just the list in the middle. Counters that ignored it used to
    * advertise messages the user could no longer reach. */
   const visible = useMemo(
-    () => (demands ?? []).filter((d) => typeMatches(d) && searchMatches(d, search) && (contextFilter === "all" || contextKey(d) === contextFilter)),
+    () => (demands ?? []).filter((d) => typeMatches(d) && searchMatches(d, search)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [demands, search, typeFilter, summaryIds, contextFilter],
+    [demands, search, typeFilter, summaryIds],
   );
 
   const filtered = useMemo(() => {
@@ -1189,11 +1184,6 @@ export default function DemandsPage() {
             <option value="task">{t("filter.typeTask")}</option>
             <option value="incubation">{t("filter.typeBacklog")}</option>
             <option value="summaries">{t("workflow.summaries")}</option>
-          </Select>
-          <Select aria-label={t("workflow.context")} value={contextFilter} className="h-8 w-full py-0 sm:w-48"
-            onChange={e => { const value = e.target.value; setSelectedId(null); setParams(prev => { const next = new URLSearchParams(prev); next.delete("message"); if (value === "all") next.delete("context"); else next.set("context", value); return next; }, { replace: true }); }}>
-            <option value="all">{t("workflow.allContexts")}</option>
-            {contexts.map(item => <option key={item.key} value={item.key}>{item.name ?? t("workflow.unclassified")}</option>)}
           </Select>
           <Tabs
             value={activeTab}
