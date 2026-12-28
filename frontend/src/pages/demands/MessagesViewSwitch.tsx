@@ -57,7 +57,7 @@ export function MessagesViewSwitch({ search, onSearch }: { search: string; onSea
     active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
   );
   return (
-    <div role="tablist" aria-label={t("views.label")} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-muted p-1">
+    <div role="tablist" aria-label={t("views.label")} className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-lg bg-muted p-1">
       <button type="button" role="tab" aria-selected={!agentWork} className={item(!agentWork)} onClick={() => agentWork && openMailbox()}>
         <InboxIcon className="h-4 w-4" />{t("views.mailbox")}
       </button>
