@@ -541,14 +541,16 @@
       "decisionsCount": "Decisões ({{count}})",
       "incubation": "Incubações",
       "approvalsCount": "Aprovações ({{count}})",
-      "answersCount": "Respostas ({{count}})"
+      "answersCount": "Respostas ({{count}})",
+      "queue": "Fila de execução"
     },
     "tabDescriptions": {
       "tasks": "O que está executando, na fila ou aguardando com data para seguir sozinho. Tarefas encerradas ficam em Mensagens.",
       "decisions": "Só o que está travado e depende de você, com o motivo. Use Analisar para ver o contexto e o que cada ação faz. Aprovações e perguntas ficam nas abas próprias.",
       "incubation": "Decida quais ideias devem virar tarefas, aguardar uma nova data ou ser descartadas.",
       "approvals": "Só o que espera a sua autorização: tarefas que pedem aprovação, aprovações Moodle, decisões de missão e conclusões de tarefas de projeto. Falhas de execução ficam em Decisões.",
-      "answers": "Perguntas dos agentes que bloqueiam uma tarefa até você responder."
+      "answers": "Perguntas dos agentes que bloqueiam uma tarefa até você responder.",
+      "queue": "A ordem em que as tarefas vão rodar: primeiro o que está executando agora, depois a fila na mesma ordem e com as mesmas regras do despachante (verificações de autorização primeiro, uma tarefa por agente, limite de execuções simultâneas)."
     },
     "approvalSections": {
       "queue": "Tarefas aguardando sua autorização ({{count}})",
@@ -782,7 +784,35 @@
     "relatedNumber": "Número da tarefa que fez o trabalho",
     "continueHint": "Cria uma nova tarefa para o mesmo agente, só com o que falta, ligada a esta. Esta sai da lista como continuada.",
     "doneByHint": "A outra tarefa precisa ter terminado. Esta sai da lista ligada a ela.",
-    "deliveredHint": "Cite a evidência (commit, arquivo, mensagem). A tarefa conta como entregue e nunca é executada de novo."
+    "deliveredHint": "Cite a evidência (commit, arquivo, mensagem). A tarefa conta como entregue e nunca é executada de novo.",
+    "queue": {
+      "intro": "{{running}} em execução de {{cap}} vagas; {{free}} livre(s).",
+      "runningTitle": "Executando agora",
+      "runningEmpty": "Nada em execução.",
+      "queueTitle": "Na fila",
+      "queueEmpty": "A fila está vazia.",
+      "position": "Nº",
+      "task": "Tarefa",
+      "agent": "Agente",
+      "started": "Iniciada",
+      "deadline": "Prazo",
+      "state": "Situação",
+      "scheduled": "Agendada para",
+      "review": "Verificação",
+      "uncertain": "Resultado incerto: ocupa a vaga do agente até ser reconciliado.",
+      "truncated": "Mostrando as primeiras tarefas da fila.",
+      "error": "Não foi possível carregar a fila de execução.",
+      "states": {
+        "next": "Começa na próxima passada",
+        "agent_running": "Aguarda o agente terminar a atual",
+        "agent_queued": "Aguarda outra tarefa do mesmo agente",
+        "waiting_slot": "Aguarda uma vaga livre",
+        "scheduled": "Agendada",
+        "agent_unavailable": "Agente sem cota até {{until}}",
+        "agent_quota": "Agente sem cota (sem previsão)",
+        "blocked": "Bloqueada"
+      }
+    }
   },
   "location": {
     "title": "Localização atual",

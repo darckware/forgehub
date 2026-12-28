@@ -220,6 +220,31 @@ export function useAgentWork(filters: Record<string, string | number | undefined
   });
 }
 
+export type DispatchQueueState = "next" | "agent_running" | "agent_unavailable" | "agent_quota" | "agent_queued" | "blocked" | "waiting_slot" | "scheduled";
+
+export interface DispatchQueueRow {
+  id: string; number: number; subject: string; agent_id: string; agent_name: string | null;
+  project_id: string | null; context_area: string | null; scheduled_at: string | null;
+  dispatch_attempts: number; is_review: boolean;
+  position?: number; state?: DispatchQueueState; reason?: string | null; until?: string | null;
+  dispatched_at?: string | null; deadline_at?: string | null; uncertain?: boolean;
+}
+
+export interface DispatchQueue {
+  generated_at: string; max_concurrent: number; free_slots: number;
+  running: DispatchQueueRow[]; queue: DispatchQueueRow[]; truncated: boolean;
+}
+
+/** Fila de execução (2026-12-28): the dispatcher's own plan, read-only. */
+export function useDispatchQueue(enabled = true) {
+  return useQuery({
+    queryKey: [...demandKeys.all, "dispatch-queue"],
+    queryFn: ({ signal }) => apiClient.get<DispatchQueue>("/api/v1/demands/dispatch-queue", { signal }),
+    refetchInterval: 15_000,
+    enabled,
+  });
+}
+
 /** Analysis scope intentionally excludes list navigation and visible-row selection. */
 export function useAgentWorkAnalysis(scope: { agent_id?: string; context?: string }, enabled = true) {
   const client = useQueryClient();

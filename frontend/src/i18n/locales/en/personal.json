@@ -541,14 +541,16 @@
       "decisionsCount": "Decisions ({{count}})",
       "incubation": "Incubations",
       "approvalsCount": "Approvals ({{count}})",
-      "answersCount": "Answers ({{count}})"
+      "answersCount": "Answers ({{count}})",
+      "queue": "Execution queue"
     },
     "tabDescriptions": {
       "tasks": "What is running, queued or waiting with a date to move on by itself. Closed work stays in Messages.",
       "decisions": "Only what is stuck and depends on you, with the reason. Use Analyze to see the context and what each action does. Approvals and questions have their own tabs.",
       "incubation": "Decide which ideas should become tasks, wait for a new date or be discarded.",
       "approvals": "Only what awaits your authorization: tasks that ask for approval, Moodle approvals, mission decisions and project task completions. Failed runs stay in Decisions.",
-      "answers": "Agent questions that block a task until you answer."
+      "answers": "Agent questions that block a task until you answer.",
+      "queue": "The order tasks will run in: what is running now, then the queue in the dispatcher's own order and rules (authorization reviews first, one task per agent, concurrency cap)."
     },
     "approvalSections": {
       "queue": "Tasks awaiting your authorization ({{count}})",
@@ -782,7 +784,35 @@
     "relatedNumber": "Number of the task that did the work",
     "continueHint": "Creates a new task for the same agent with only what is missing, linked to this one. This one leaves the list as continued.",
     "doneByHint": "The other task must have finished. This one leaves the list linked to it.",
-    "deliveredHint": "Cite the evidence (commit, file, message). The task counts as delivered and never runs again."
+    "deliveredHint": "Cite the evidence (commit, file, message). The task counts as delivered and never runs again.",
+    "queue": {
+      "intro": "{{running}} running of {{cap}} slots; {{free}} free.",
+      "runningTitle": "Running now",
+      "runningEmpty": "Nothing running.",
+      "queueTitle": "Queued",
+      "queueEmpty": "The queue is empty.",
+      "position": "#",
+      "task": "Task",
+      "agent": "Agent",
+      "started": "Started",
+      "deadline": "Deadline",
+      "state": "Status",
+      "scheduled": "Scheduled for",
+      "review": "Review",
+      "uncertain": "Uncertain outcome: holds the agent's slot until reconciled.",
+      "truncated": "Showing the first tasks of the queue.",
+      "error": "Could not load the execution queue.",
+      "states": {
+        "next": "Starts on the next pass",
+        "agent_running": "Waits for the agent's current run",
+        "agent_queued": "Waits behind another task of the same agent",
+        "waiting_slot": "Waits for a free slot",
+        "scheduled": "Scheduled",
+        "agent_unavailable": "Agent out of quota until {{until}}",
+        "agent_quota": "Agent out of quota (no reset known)",
+        "blocked": "Blocked"
+      }
+    }
   },
   "location": {
     "title": "Current location",

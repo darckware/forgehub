@@ -236,7 +236,7 @@ describe("operator deliberation", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Transformar em tarefa" }));
     expect(await screen.findByRole("link", { name: /Ver tarefa #42/ })).toHaveAttribute("href", "/demands?message=work-1");
   });
-  it("separates tasks, decisions, incubations, approvals and answers into peer tabs", async () => {
+  it("separates tasks, the execution queue, decisions, incubations, approvals and answers into peer tabs", async () => {
     vi.spyOn(apiClient, "get").mockImplementation(async (url: string) => url === "/api/v1/personal/moodle-approvals" ? { items: [{}, {}], activity: [] } : []);
     mocks.demands.mockReturnValue({ data: { items: [item()], total: 1, page: 1, page_size: 25, counts: { stuck: 4, approvals_queue: 3 }, contexts: [] }, isLoading: false, isError: false });
     mocks.approvals.mockReturnValue({ data: [{ id: "req-1", target_type: "project_task", target_id: "task-1", requested_by_name: "Athos", created_at: "2026-11-13T00:00:00Z" },
@@ -247,7 +247,7 @@ describe("operator deliberation", () => {
     const strip = screen.getByRole("tablist", { name: "Abas de Tarefas dos agentes" });
     expect(strip.parentElement).toContainElement(screen.getByRole("button", { name: "Analisar todas" }));
     // Aprovações = queue 3 + Moodle 2 + project_task approvals 1 (missions: not admin).
-    await waitFor(() => expect(within(strip).getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Em andamento", "Decisões (4)", "Incubações", "Aprovações (6)", "Respostas (1)"]));
+    await waitFor(() => expect(within(strip).getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Em andamento", "Fila de execução", "Decisões (4)", "Incubações", "Aprovações (6)", "Respostas (1)"]));
     expect(within(strip).getByRole("tab", { name: "Em andamento" })).toHaveAttribute("aria-selected", "true");
     const taskView = screen.getByRole("combobox", { name: "Situação" }) as HTMLSelectElement;
     expect(taskView.value).toBe("processing");

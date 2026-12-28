@@ -11,7 +11,7 @@ das tarefas dos agentes.
 
 ---
 
-> **Desde 28/12/2026 (Marcelo: "colocar o módulo tarefas dos agentes dentro da tela de mensagens dando duas visões"):** Tarefas dos agentes é a segunda visão de **Mensagens** (seletor "Caixa | Tarefas dos agentes" no topo, `/demands?tab=agent-work`), não mais uma aba de Rotina & Atendimento; o link antigo `/personal?tab=agent-work&...` redireciona com todos os parâmetros. Onde este guia diz "Pessoal → Tarefas dos agentes", leia "Mensagens → Tarefas dos agentes".
+> **Desde 28/12/2026 (Marcelo: "colocar o módulo tarefas dos agentes dentro da tela de mensagens dando duas visões"):** Tarefas dos agentes é a segunda visão de **Mensagens** (seletor "Caixa | Tarefas dos agentes" no topo, `/demands?tab=agent-work`), não mais uma aba de Rotina & Atendimento; o link antigo `/personal?tab=agent-work&...` redireciona com todos os parâmetros. Onde este guia diz "Pessoal → Tarefas dos agentes", leia "Mensagens → Tarefas dos agentes". A aba **Fila de execução** mostra o que roda agora e a fila na ordem real do despachante (`GET /demands/dispatch-queue`, calculada pelo mesmo `_plan_dispatch` da passada agendada), com o motivo de cada espera: agente ocupado, outra tarefa do mesmo agente na frente, sem vaga, sem cota, bloqueada ou agendada para depois.
 
 ## 1. O que é o Messages
 

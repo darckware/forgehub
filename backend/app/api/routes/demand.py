@@ -10,6 +10,7 @@ needed for those, they already have a body (the file content).
 """
 import json
 import logging
+from dataclasses import dataclass
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -983,6 +984,47 @@ async def list_demands(
     result = await db.execute(query)
     from app.core.message_classification import annotated_demands
     return await annotated_demands(db, list(result.scalars().all()))
+
+
+@router.get("/dispatch-queue")
+async def dispatch_queue(limit: int = Query(100, ge=1, le=300), db: AsyncSession = Depends(get_db)):
+    """Fila de execução (2026-12-28, Marcelo: "colocar uma fila de execução,
+    para ver a ordem de execução das tarefas"). Read-only: what runs now, then
+    every queued task in the order the scheduled pass would take it, with why
+    each one waits -- computed by the same `_plan_dispatch` the pass uses."""
+    from app.core.authorization_review import EVAL_AREA_PREFIX
+    now = datetime.now(timezone.utc)
+    running = list((await db.scalars(select(AgentDemand).where(
+        _in_flight_dispatch_filter(), AgentDemand.target_agent_id.isnot(None))
+        .order_by(AgentDemand.dispatched_at.asc().nulls_last(), AgentDemand.number))).all())
+    queued = list((await db.scalars(select(AgentDemand).where(
+        AgentDemand.scheduled_at.isnot(None), AgentDemand.dispatch_status.is_(None),
+        AgentDemand.agent_run_id.is_(None), AgentDemand.target_agent_id.isnot(None),
+        AgentDemand.origin_type == "task", AgentDemand.status != "archived",
+    ).order_by(AgentDemand.scheduled_at, AgentDemand.number).limit(limit + 1))).all())
+    truncated = len(queued) > limit
+    queued = queued[:limit]
+    due = [d for d in queued if d.scheduled_at <= now]
+    later = [d for d in queued if d.scheduled_at > now]
+    plan, slots = await _plan_dispatch(db, due)
+    agent_ids = {d.target_agent_id for d in running + queued}
+    names = dict((await db.execute(select(Agent.id, Agent.name).where(Agent.id.in_(agent_ids)))).all()) if agent_ids else {}
+
+    def row(d: AgentDemand, **extra):
+        return {"id": str(d.id), "number": d.number, "subject": d.subject, "agent_id": str(d.target_agent_id),
+                "agent_name": names.get(d.target_agent_id), "project_id": str(d.project_id) if d.project_id else None,
+                "context_area": d.context_area, "scheduled_at": d.scheduled_at, "dispatch_attempts": d.dispatch_attempts or 0,
+                "is_review": (d.context_area or "").startswith(EVAL_AREA_PREFIX), **extra}
+    return {
+        "generated_at": now,
+        "max_concurrent": max(1, min(settings.MAX_CONCURRENT_DISPATCHES, settings.MAX_CONCURRENT_DISPATCHES_CEILING)),
+        "free_slots": slots,
+        "running": [row(d, dispatched_at=d.dispatched_at, deadline_at=d.dispatch_deadline_at,
+                        uncertain=d.dispatch_status not in ("dispatched", "running")) for d in running],
+        "queue": [row(r.demand, position=i + 1, state=r.state, reason=r.reason, until=r.until) for i, r in enumerate(plan)]
+                 + [row(d, position=len(plan) + i + 1, state="scheduled", reason=None, until=d.scheduled_at) for i, d in enumerate(later)],
+        "truncated": truncated,
+    }
 
 
 @router.get("/agent-work")
@@ -2347,6 +2389,92 @@ async def _send_incubation_decision_task(db: AsyncSession, demand: AgentDemand, 
     return 1
 
 
+@dataclass
+class DispatchPlanRow:
+    demand: AgentDemand
+    # next | agent_running | agent_unavailable | agent_quota | agent_queued | blocked | waiting_slot
+    state: str
+    reason: str | None = None
+    until: datetime | None = None
+
+
+def _dispatch_sort_key(priorities: dict):
+    """The one dispatch order, shared by the scheduled pass and the queue view.
+
+    M0.8 (cycle spec §6.1): a mission task goes by its mission's priority
+    (1 = most urgent), everything else by the default 100; scheduled_at
+    breaks ties, and the caller's (scheduled_at, number) order is kept for
+    equal keys (stable sort), so creation order decides between equals.
+    MSG-078 (2026-12-28, Marcelo): an authorization check goes ahead of
+    everything else for its evaluator. Behind ordinary work it would miss its
+    queue window and pass on, ending on Marcelo for nothing critical.
+    """
+    from app.core.authorization_review import EVAL_AREA_PREFIX
+
+    def key(d: AgentDemand):
+        rank = 0 if (d.context_area or "").startswith(EVAL_AREA_PREFIX) else priorities.get(d.id, 100)
+        return (rank, d.scheduled_at)
+    return key
+
+
+async def _plan_dispatch(db: AsyncSession, due: list[AgentDemand]) -> tuple[list[DispatchPlanRow], int]:
+    """Decide, without writing anything, what this pass would start and why
+    the rest waits. `due` must already be in (scheduled_at, number) order.
+
+    Two independent limits, both applied while picking: the global cap (what
+    the machine can take) and one run per agent (so an agent's sessions never
+    overlap). An agent that is busy is *skipped*, not stopped -- the queue
+    keeps moving for everyone else, and the skipped message is picked up by a
+    later pass once its agent is free. The Fila de execução view (2026-12-28)
+    reads this same plan, so what it shows is what the dispatcher does.
+    """
+    from app.core.agent_availability import unavailable_agents
+    from app.core.mission_cycle import effective_priorities
+
+    priorities = await effective_priorities(db, due)
+    ordered = sorted(due, key=_dispatch_sort_key(priorities))
+    slots = await _dispatch_slots(db)
+    running = await _agents_already_running(db)
+    # An executor out of quota (§3.3) is skipped like a busy one.
+    unavailable = await unavailable_agents(db)
+    unknown_quota = set((await db.scalars(select(AgentDemand.target_agent_id).where(
+        AgentDemand.dispatch_status == "waiting_quota", AgentDemand.quota_reset_at.is_(None),
+        AgentDemand.status != "archived", AgentDemand.target_agent_id.isnot(None)))).all())
+    picked: set = set()
+    plan: list[DispatchPlanRow] = []
+    full = False
+    for demand in ordered:
+        agent = demand.target_agent_id
+        if full or len(picked) >= slots:
+            full = True
+            plan.append(DispatchPlanRow(demand, "waiting_slot"))
+            continue
+        if agent in running:
+            plan.append(DispatchPlanRow(demand, "agent_running"))
+            continue
+        if agent in unavailable:
+            plan.append(DispatchPlanRow(demand, "agent_unavailable", until=unavailable[agent]))
+            continue
+        if agent in unknown_quota:
+            plan.append(DispatchPlanRow(demand, "agent_quota"))
+            continue
+        if agent in picked:
+            plan.append(DispatchPlanRow(demand, "agent_queued"))
+            continue
+        try:
+            await ensure_workflow_allowed(db, demand)
+            await ensure_task_dispatch_admissible(db, demand)
+            await _ensure_demand_dependencies_satisfied(db, demand)
+        except (TaskDependenciesBlocked, WorkflowBlocked) as exc:
+            # Waiting is not a failed attempt and must not reserve the
+            # agent's slot ahead of unrelated work that is ready to run.
+            plan.append(DispatchPlanRow(demand, "blocked", reason=str(exc)[:300]))
+            continue
+        plan.append(DispatchPlanRow(demand, "next"))
+        picked.add(agent)
+    return plan, slots
+
+
 async def mark_dispatch_queue_examined(db: AsyncSession, demand_ids: list[uuid.UUID], now: datetime) -> None:
     """Observation only: a dependency/capacity wait is not an abandoned queue.
 
@@ -2425,60 +2553,9 @@ async def run_scheduled_dispatch_pass(db: AsyncSession) -> None:
     )
     due = list(result.scalars().all())
     await mark_dispatch_queue_examined(db, [item.id for item in due], now)
-    # M0.8 (cycle spec §6.1): a mission task goes by its mission's priority
-    # (1 = most urgent), everything else by the default 100; scheduled_at
-    # breaks ties, then the message number preserves creation order for equal
-    # scheduled times, so the contested agent goes to the higher priority.
-    from app.core.agent_availability import unavailable_agents
-    from app.core.mission_cycle import effective_priorities
-
-    priorities = await effective_priorities(db, due)
-    # MSG-078 (2026-12-28, Marcelo): an authorization check goes ahead of
-    # everything else for its evaluator. Behind ordinary work it would miss
-    # its queue window and pass on, ending on Marcelo for nothing critical.
-    from app.core.authorization_review import EVAL_AREA_PREFIX
-
-    def _dispatch_rank(d):
-        if (d.context_area or "").startswith(EVAL_AREA_PREFIX):
-            return 0
-        return priorities.get(d.id, 100)
-
-    due.sort(key=lambda d: (_dispatch_rank(d), d.scheduled_at))
-    slots = await _dispatch_slots(db)
-    busy = await _agents_already_running(db)
-    # An executor out of quota (§3.3) is skipped like a busy one.
-    unavailable = await unavailable_agents(db)
-    busy |= set(unavailable)
-    unknown_quota = set((await db.scalars(select(AgentDemand.target_agent_id).where(
-        AgentDemand.dispatch_status == "waiting_quota", AgentDemand.quota_reset_at.is_(None),
-        AgentDemand.status != "archived", AgentDemand.target_agent_id.isnot(None)))).all())
-    busy |= unknown_quota
-
-    # Two independent limits, both applied while picking: the global cap
-    # (what the machine can take) and one run per agent (so an agent's
-    # sessions never overlap). An agent that is busy is *skipped*, not
-    # stopped -- the queue keeps moving for everyone else, and the skipped
-    # message is picked up by a later pass once its agent is free.
-    selected: list[tuple[uuid.UUID, uuid.UUID]] = []
-    deferred = 0
-    for demand in due:
-        if len(selected) >= slots:
-            deferred += len(due) - len(selected) - deferred
-            break
-        if demand.target_agent_id in busy:
-            deferred += 1
-            continue
-        try:
-            await ensure_workflow_allowed(db, demand)
-            await ensure_task_dispatch_admissible(db, demand)
-            await _ensure_demand_dependencies_satisfied(db, demand)
-        except (TaskDependenciesBlocked, WorkflowBlocked):
-            # Waiting is not a failed attempt and must not reserve the
-            # agent's slot ahead of unrelated work that is ready to run.
-            deferred += 1
-            continue
-        selected.append((demand.id, demand.target_agent_id))
-        busy.add(demand.target_agent_id)
+    plan, slots = await _plan_dispatch(db, due)
+    selected = [(row.demand.id, row.demand.target_agent_id) for row in plan if row.state == "next"]
+    deferred = len(plan) - len(selected)
     if deferred:
         logger.info(
             "Dispatch queue: %d due, %d starting, %d deferred (cap %d, one run per agent)",

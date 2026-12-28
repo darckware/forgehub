@@ -3,6 +3,7 @@ import { MoodleApprovalPanel } from "./MoodleApprovalPanel";
 import { MessageLabels } from "../demands/MessageLabels";
 import { MissionDecisionsCard } from "./MissionDecisionsCard";
 import { TaskBriefPanel } from "./TaskBriefPanel";
+import { DispatchQueuePanel } from "./DispatchQueuePanel";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
@@ -179,6 +180,7 @@ export function AgentTasksTab() {
     {vm.promotedTask && <Link className="text-sm underline" to={`/demands?message=${vm.promotedTask.id}`}>{t("agentTasks.viewPromotedTask", { number: vm.promotedTask.number })}</Link>}
     <p className="text-sm text-muted-foreground">{t(`agentTasks.tabDescriptions.${vm.tab}`)}</p>
     {vm.tab === "answers" && questionSection}
+    {vm.tab === "queue" && <DispatchQueuePanel />}
     {vm.tab === "approvals" && !approvalsEmpty && vm.queueCount > 0 && <h3 className="font-semibold">{t("agentTasks.approvalSections.queue", { count: vm.queueCount })}</h3>}
     {approvalsEmpty && <p className="text-sm text-muted-foreground">{t("agentTasks.approvalSections.empty")}</p>}
     {listTab && <div className="flex flex-wrap gap-2">

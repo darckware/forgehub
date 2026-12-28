@@ -18,7 +18,7 @@ export type WorkView = typeof WORK_VIEWS[number];
 /** Server-side group of the agent-work list a tab reads. */
 export type WorkGroup = "tasks" | "incubation" | "decisions";
 /** One tab strip beside "Analisar e encaminhar" (Marcelo, 2026-11-13). */
-export const WORK_TABS = ["tasks", "decisions", "incubation", "approvals", "answers"] as const;
+export const WORK_TABS = ["tasks", "queue", "decisions", "incubation", "approvals", "answers"] as const;
 export type WorkTab = typeof WORK_TABS[number];
 type MoodleApprovalsSummary = { items: unknown[] };
 type BriefRef = { id: string; number: number; subject: string; status: string; dispatch_status: string | null };
@@ -120,7 +120,8 @@ export function useAgentTasksViewModel() {
   const stuckQueue = useAgentWork({ group: "decisions", view: "stuck", page: 1, page_size: 1 }, true);
   // The URL is the source of truth, so a later ?brief= link opens it too (independent review).
   const briefId = params.get("brief");
-  const listed = tab !== "answers";
+  // The queue tab reads its own endpoint (DispatchQueuePanel); no list query for it.
+  const listed = tab !== "answers" && tab !== "queue";
   const query = useAgentWork(tab === "approvals" ? { group, view, page: requestedPage, page_size: 25 } : { group, view, search: debouncedSearch, context, agent_id: agent === "all" ? undefined : agent,
     created_from: day(from, false), created_to: day(to, true), page: requestedPage, page_size: 25 }, listed);
   // One action for the whole screen (2026-11-14, Marcelo: "esse botão serve para todas as tarefas dos
