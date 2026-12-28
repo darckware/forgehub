@@ -197,6 +197,8 @@ _PUBLIC_API_PATHS = {
     "/api/v1/auth/forgeauth/exchange",
     # Checks its own secret in the route: the plugin behind it has no user session.
     "/api/v1/personal/moodle-approvals/telegram-decision",
+    # Authorization buttons (MSG-078): same secret and owner check, in the route.
+    "/api/v1/demands/telegram-decision",
     "/api/v1/auth/totp/verify",
     # Checks the agent's own agt_ credential in the route.
     "/api/v1/auth/agent-session",
@@ -748,6 +750,22 @@ async def _moodle_approval_followup_poll_loop() -> None:
         await asyncio.sleep(MOODLE_APPROVAL_FOLLOWUP_POLL_INTERVAL_SECONDS)
 
 
+async def _authorization_review_poll_loop() -> None:
+    """An authorization an agent asks for is verified by another agent; Marcelo gets only what
+    is his, on Telegram (2026-12-28, core/authorization_review.py, MSG-077/078). Off unless
+    MESSAGE_AUTH_REVIEW_ENABLED."""
+    from app.core.authorization_review import run_authorization_review
+    from app.db.base import AsyncSessionLocal
+
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                await run_authorization_review(db)
+        except Exception:
+            logger.exception("Authorization review poll failed")
+        await asyncio.sleep(MOODLE_APPROVAL_FOLLOWUP_POLL_INTERVAL_SECONDS)
+
+
 async def _incubation_maturation_poll_loop() -> None:
     """Hands matured incubations to their owners (2026-08-13).
 
@@ -1250,6 +1268,7 @@ async def _start_background_tasks() -> None:
         ("feedback-poll", _feedback_poll_loop),
         ("incubation-maturation-poll", _incubation_maturation_poll_loop),
         ("moodle-approval-followup-poll", _moodle_approval_followup_poll_loop),
+        ("authorization-review-poll", _authorization_review_poll_loop),
         ("routine-poll", _routine_poll_loop),
         ("mission-cycle-poll", _mission_cycle_poll_loop),
         ("dispatch-completion-poll", _dispatch_completion_poll_loop),

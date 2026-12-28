@@ -271,6 +271,15 @@ class Settings(BaseSettings):
     MOODLE_APPROVAL_FOLLOWUP_ENABLED: bool = False
     MOODLE_AUTO_APPROVAL_ENABLED: bool = False
     MOODLE_APPROVAL_EVALUATORS: str = "aramis,porthus,dartan"
+    # 2026-12-28 (Marcelo, MSG-077/078): an authorization an agent asks for is verified by
+    # another agent; Marcelo's own request needs none; only what is destructive by code, an
+    # external WhatsApp demand or the reviewer's doubt reaches him, on Telegram with buttons
+    # (through the Maia's bot: the reviewer has a shell and must not hold the decision secret).
+    # Off = the behavior before (every authorization waits on the screen).
+    MESSAGE_AUTH_REVIEW_ENABLED: bool = False
+    MESSAGE_AUTH_EVALUATORS: str = "athos,porthus,aramis"
+    # Telegram messages with buttons per day (Brasília); past it, one summary without buttons.
+    MESSAGE_AUTH_TELEGRAM_DAILY_CAP: int = 8
     # WhatsApp id of the instructors' group the Maia captures from. Empty closes it.
     MAIA_INSTRUCTOR_GROUP_ID: str = ""
     # WhatsApp id of SEMED STI ADM (CoreTI, SAEDAS and Moodle, 2026-11-10). Empty closes it.

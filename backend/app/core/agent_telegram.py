@@ -361,8 +361,9 @@ async def send_owner_buttons(profile_slug: str, chat_id: str, text: str,
     token = _read_env_values(home_dir / ".env").get(_TOKEN_KEY) if home_dir else None
     if not token:
         return False
-    payload = {"chat_id": chat_id, "text": text[:4000],
-               "reply_markup": {"inline_keyboard": [[{"text": label, "callback_data": data} for label, data in buttons]]}}
+    payload = {"chat_id": chat_id, "text": text[:4000]}
+    if buttons:  # none = a plain message (the authorization review's daily summary)
+        payload["reply_markup"] = {"inline_keyboard": [[{"text": label, "callback_data": data} for label, data in buttons]]}
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             response = await client.post(f"{TELEGRAM_API_URL}/bot{token}/sendMessage", json=payload)

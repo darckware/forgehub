@@ -249,18 +249,19 @@ async def test_delete_removes_file_and_row(client: AsyncClient, roots, demand_id
     assert remaining == []
 
 
-async def test_deleting_the_message_removes_its_files(client: AsyncClient, roots, demand_id):
-    """Attachment rows cascade with the message, but the bytes don't -- every
-    deleted message used to leak its files into the storage root."""
+async def test_cleaning_up_the_message_keeps_its_files(client: AsyncClient, roots, demand_id):
+    """The cleanup archives (MSG-072): files stay with the preserved message."""
     messages, _ = roots
     did, _ = demand_id
     await _upload(client, did, "um.txt", b"1")
-    await _upload(client, did, "dois.txt", b"2")
-    assert len(list(messages.iterdir())) == 2
+    async with AsyncSessionLocal() as session:
+        demand = await session.get(AgentDemand, did)
+        demand.origin_type, demand.dispatch_status = "task", "completed"
+        await session.commit()
 
     response = await client.delete(f"/api/v1/demands/{did}")
     assert response.status_code == 204
-    assert list(messages.iterdir()) == []
+    assert len(list(messages.iterdir())) == 1
 
 
 async def test_path_traversal_filename_cannot_escape_the_root(client: AsyncClient, roots, demand_id):

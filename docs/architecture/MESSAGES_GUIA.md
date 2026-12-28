@@ -147,7 +147,7 @@ O runner não confirmou o fim: prazo estourado, run sem resposta, ou erro com "u
 - Moodle, missões e pedidos do grupo STI têm fluxo próprio de aprovação, todos em
   Pessoal → Tarefas dos agentes.
 
-## 9. Arquivar e excluir: uma regra para as duas telas
+## 9. Arquivar e limpar: uma regra para as duas telas
 
 Uma recusa é sempre um 409 com `{code, message, number}`, e a tela mostra o motivo
 (`frontend/src/lib/demandRuleError.ts`). Em ações em lote, cada item é tentado e os recusados são
@@ -156,20 +156,22 @@ listados com o motivo.
 | Código | Quando |
 |---|---|
 | `EXECUTION_ACTIVE` | A mensagem está executando. |
-| `RECONCILIATION_REQUIRED` | Resultado incerto: reconcilie ou confirme inativa antes. Vale para excluir **e** arquivar. |
+| `RECONCILIATION_REQUIRED` | Resultado incerto: reconcilie ou confirme inativa antes. Vale para limpar **e** arquivar. |
 | `EXECUTION_CHECK_EVIDENCE` | É evidência de uma checagem de execução. |
 | `SUMMARY_HAS_HISTORY` | É um resumo com registros consolidados. |
-| `MOODLE_APPROVAL_HISTORY` | Ligada a uma aprovação Moodle: nunca é excluída. |
+| `MOODLE_APPROVAL_HISTORY` | Ligada a uma aprovação Moodle: fica fora da limpeza. |
 | `MOODLE_FLOW_REQUIRED` | Mensagem Moodle só é arquivada depois que o fluxo terminou (finalizado ou recusado). |
 | `OPEN_SUMMARY` | Edite pelo resumo atual. |
+| `PENDING_WORK` | A limpeza recusou trabalho não terminado (fila, cota, falha, incubação ou espera de resposta). Decida ou arquive a mensagem. |
 
-Arquivar preserva tudo (resultado, histórico, vínculos). Excluir só vale para o que não tem
-história a preservar.
+Arquivar preserva tudo (resultado, histórico, vínculos, anexos). Nenhuma mensagem é apagada
+(`MSG-072`, 21/12/2026): `DELETE /demands/{id}`, usado pelos botões de limpeza, arquiva só o que
+terminou, com autor e motivo. Os botões "Excluir" saíram de Mensagens e de Tarefas dos agentes.
 
 ## 10. Retenção
 
 `run_demand_retention_sweep`, a cada 6 h, **arquiva** (nunca apaga) mensagens `completed`
-sem alteração há 60 dias (`DEMAND_RETENTION_DAYS`). Falhas, Entrada, Saída, Execução e Incubação
+sem alteração há 15 dias (`DEMAND_RETENTION_DAYS`). Falhas, Entrada, Saída, Execução e Incubação
 nunca são tocadas pela retenção (`MSG-010`).
 
 ## 11. Pessoal → Tarefas dos agentes (Fases 1 a 3, 2026-11-19)
@@ -404,3 +406,28 @@ As fases 1 e 2 mudam o fluxo dos agentes e passam por revisão independente ante
 | Arquivar com motivo | `backend/app/core/demand_workflow.py:archive_with_reason` |
 | Mensagens de recusa | `frontend/src/lib/demandRuleError.ts`, `i18n/locales/*/demands.json` (`ruleErrors`) |
 | MCP dos agentes | `host-bridge/forgehub_messages_mcp.py`, `backend/app/mcp/factory_server.py` |
+
+## 15. Autorizações: quem verifica (MSG-077/078, 2026-12-28)
+
+Marcelo: "quando eu solicitar uma tarefa não precisa pedir autorização. somente quando um agente
+cria que precisa ser verificado por um outro agente", "caso tenha alguma tarefa destrutiva ou
+precise de mais atenção ... um telegram com os botões de aprovar ou cancelar", "isso vai dar
+problema de chuva de autorização".
+
+| Situação | O que acontece |
+|---|---|
+| Tarefa pedida pelo Marcelo na tela (`requested_by=owner:`, só o dono configurado; continuação não herda) termina pedindo autorização não destrutiva | O sistema aprova uma vez e diz ao agente para seguir sem pedir de novo |
+| Agente pede autorização | Outro agente verifica (Athos → Porthus → Aramis; nunca quem pediu) |
+| Destrutivo por código, WhatsApp que grava, reinício de contêiner | Direto ao Marcelo, sem verificador |
+| Verificador diz MARCELO, não responde, ou o pedido mudou | Ao Marcelo |
+| Rotina pede de novo o que já espera | A nova é arquivada como repetição; a antiga guarda o novo pedido no histórico |
+
+Para o Marcelo: Telegram pelo bot da Maia (✅ Aprovar / ❌ Cancelar), um lembrete por dia, no
+máximo `MESSAGE_AUTH_TELEGRAM_DAILY_CAP` mensagens por dia e depois um resumo. Na tela, o que um
+agente ainda verifica aparece como "Em verificação por agente" e fica fora de Aprovações.
+
+Liga com `MESSAGE_AUTH_REVIEW_ENABLED=true` (desligado = comportamento anterior). Antes de ligar:
+o plugin `maia_telegram_aprovacoes` precisa tratar `msg:a|r:<id>` (chama
+`POST /api/v1/demands/telegram-decision` com o mesmo segredo do Moodle) e o gateway precisa ser
+reiniciado; sem isso o Telegram mostra botões que não fazem nada (a decisão continua na tela).
+Código: `backend/app/core/authorization_review.py`; testes `test_authorization_review.py`.

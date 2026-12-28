@@ -98,10 +98,7 @@
     "remove": "Remover anexo"
   },
   "reading": {
-    "deleteTitle": "Excluir \"{{subject}}\"",
-    "deleteDescription": "Remove a mensagem permanentemente da caixa de entrada.",
     "archive": "Arquivar",
-    "delete": "Excluir",
     "attachments": "Anexos",
     "convertedTo": "Concluído — convertido em",
     "refreshInbox": "Atualizar caixa de entrada",
@@ -128,10 +125,12 @@
     "keep15": "Manter últimos 15 dias",
     "clearAll": "Limpar tudo",
     "confirmTitle": "Limpar mensagens",
-    "confirmKeepDescription": "Apaga permanentemente toda mensagem concluída, com falha ou já arquivada com mais de {{days}} dias. Mensagens ativas (Entrada, Saída, Em execução, Incubação) nunca são afetadas. Isso não pode ser desfeito.",
-    "confirmClearAllDescription": "Apaga permanentemente todas as mensagens concluídas, com falha ou já arquivadas. Mensagens ativas (Entrada, Saída, Em execução, Incubação) nunca são afetadas. Isso não pode ser desfeito.",
-    "confirmGroupDescription": "Apaga permanentemente todas as mensagens em {{group}}. Isso não pode ser desfeito.",
-    "cleanupGroupLabel": "Limpar {{group}}"
+    "confirmKeepDescription": "Arquiva as mensagens concluídas há mais de {{days}} dias. Trabalho na fila, em execução, com falha ou em incubação não é incluído. Nada é apagado.",
+    "confirmClearAllDescription": "Arquiva todas as mensagens concluídas. Trabalho na fila, em execução, com falha ou em incubação não é incluído. Nada é apagado.",
+    "confirmGroupDescription": "Arquiva as mensagens concluídas em {{group}}. Trabalho pendente não é incluído. Nada é apagado.",
+    "cleanupGroupLabel": "Limpar {{group}}",
+    "confirmFoldersDescription": "Remove as pastas de Arquivadas. As mensagens continuam arquivadas, fora de pastas.",
+    "confirmFoldersButton": "Remover pastas"
   },
   "overview": {
     "title": "Mapa de comunicação entre agentes",
@@ -268,6 +267,10 @@
         "label": "Aguardando sua autorização",
         "description": "Existe uma autorização humana pendente. Abra o destino indicado para revisar o conteúdo e decidir."
       },
+      "agent_review": {
+        "label": "Em verificação por agente",
+        "description": "Outro agente está verificando esta autorização. Só chega a você se for destrutiva ou se ele tiver dúvida."
+      },
       "decision_pending": {
         "label": "Aguardando sua decisão",
         "description": "Uma pergunta ou escolha real precisa da sua resposta no destino indicado."
@@ -398,6 +401,7 @@
     "OPEN_SUMMARY": "Esta mensagem foi consolidada; abra o resumo atual para tratá-la.",
     "bulkSummary": "{{done}} processada(s), {{refused}} recusada(s) pela regra de negócio:",
     "nothingEligible": "Nenhuma mensagem se enquadra nesta ação. Mensagens ativas, em execução ou com evidência de verificação nunca são incluídas.",
-    "dismiss": "Fechar aviso"
+    "dismiss": "Fechar aviso",
+    "PENDING_WORK": "O trabalho ainda não terminou e não entra na limpeza. Decida em Pessoal → Tarefas dos agentes ou use Arquivar na própria mensagem."
   }
 }

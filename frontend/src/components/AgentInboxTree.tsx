@@ -257,7 +257,7 @@ export function AgentDirectionTree<T>({
   /** Opens the cleanup confirm dialog scoped to every message in this
    * whole direction (all agents + System), shown as a hover icon on the
    * root row (2026-07-25). */
-  onCleanup: () => void;
+  onCleanup?: () => void;
   /** Archives every message in this whole direction in one action
    * (2026-07-27) -- only meaningful for "completed" (Finalizado): a
    * finished run doesn't need to keep cluttering the tree once its result
@@ -341,7 +341,7 @@ export function AgentDirectionTree<T>({
         </button>
         <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100">
           {onArchive && <ActionIcon icon={Archive} label={`Archive all in ${label}`} onClick={onArchive} />}
-          <ActionIcon icon={Trash2} label={`Clean up ${label}`} destructive onClick={onCleanup} />
+          {onCleanup && <ActionIcon icon={Trash2} label={`Clean up ${label}`} destructive onClick={onCleanup} />}
         </div>
       </div>
       {expanded && (

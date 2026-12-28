@@ -71,7 +71,8 @@ export function executionStage(demand: Demand): string | null {
 }
 
 export function isRetentionEligible(demand: Demand): boolean {
-  return !demand.failure_check_source_id && (demand.status === "archived" || demand.dispatch_status === "completed");
+  return !demand.failure_check_source_id && demand.status !== "archived" &&
+    demand.dispatch_status === "completed" && demand.dispatch_outcome !== "waiting_reply";
 }
 
 export const demandSchema = z.object({
@@ -577,19 +578,10 @@ export function useMoveDemand() {
   });
 }
 
-export function useDeleteDemand() {
-  const invalidate = useInvalidateDemands();
-  return useMutation({
-    mutationFn: (id: string) => apiClient.delete<void>(`${RESOURCE}/${id}`),
-    onSuccess: invalidate,
-  });
-}
-
 /** Bulk-cleanup for the Messages toolbar's "Keep last N days"/"Clear all"
- * buttons and each sidebar group's cleanup icon -- there's no bulk-delete
- * endpoint, so this fires one DELETE per id (the caller computes which ids
- * qualify, from the already-loaded list -- no extra fetch) and invalidates
- * once at the end. */
+ * buttons and the sidebar groups' cleanup icon. DELETE archives finished mail
+ * and refuses unfinished work (PENDING_WORK); nothing is erased since
+ * 2026-12-21. One request per id, invalidated once at the end. */
 export function useCleanupDemands() {
   const invalidate = useInvalidateDemands();
   return useMutation({
@@ -604,9 +596,8 @@ export function useCleanupDemands() {
  * Failed) -- same one-PATCH-per-id, invalidate-once shape as
  * useCleanupDemands, just `status: "archived"` instead of DELETE. A
  * finished message (ran, one way or another) doesn't need to keep
- * cluttering Finalizado/Falhas once its result has been seen, but
- * shouldn't be gone outright the way the trash icon next to it makes it
- * gone -- archiving keeps the history, filed under Arquivadas. */
+ * cluttering Finalizado/Falhas once its result has been seen -- archiving
+ * keeps the history, filed under Arquivadas. */
 export function useArchiveDemands() {
   const invalidate = useInvalidateDemands();
   return useMutation({
@@ -824,14 +815,11 @@ export function useCleanupArchived() {
   const invalidate = useInvalidateDemands();
   const invalidateGroups = useInvalidateDemandGroups();
   return useMutation({
-    mutationFn: async ({ demandIds, rootGroupIds }: { demandIds: string[]; rootGroupIds: string[] }) => {
-      // A refused message stops here (BulkActionError): its folder stays, so a
-      // kept message never loses the folder it is filed in.
-      await settleEach(demandIds, (id) => apiClient.delete<void>(`${RESOURCE}/${id}`));
+    mutationFn: async (rootGroupIds: string[]) => {
       for (const id of rootGroupIds) {
         await apiClient.delete<void>(`${GROUPS_RESOURCE}/${id}`);
       }
-      return demandIds.length + rootGroupIds.length;
+      return rootGroupIds.length;
     },
     onSettled: () => {
       invalidate();

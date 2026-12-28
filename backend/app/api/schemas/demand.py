@@ -297,7 +297,7 @@ class DemandOut(BaseModel):
 
     id: uuid.UUID
     message_labels: list[Literal[
-        "analysis_pending", "authorization_pending", "decision_pending", "awaiting_executor",
+        "analysis_pending", "authorization_pending", "agent_review", "decision_pending", "awaiting_executor",
         "quota_unavailable", "executor_busy", "executor_unavailable", "executor_unassigned",
         "awaiting_information", "awaiting_dependency", "awaiting_service", "scheduled", "ready",
         "running", "awaiting_verification", "uncertain_execution", "needs_correction",
@@ -311,6 +311,8 @@ class DemandOut(BaseModel):
     operator_decision: Literal["authorization", "question", "correction", "reconciliation"] | None = None
     operator_question_id: uuid.UUID | None = None
     fixed_agent: bool = False
+    # MSG-077: owner:<user> (Marcelo on the screen), user:<user>, agent:<slug>.
+    requested_by: str | None = None
     failure_check_source_id: uuid.UUID | None = None
     number: int
     from_agent: str

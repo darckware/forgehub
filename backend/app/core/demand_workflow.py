@@ -111,6 +111,20 @@ def archive_with_reason(db, demand, *, actor, reason, source, extra=None):
         extra={"reason": demand.decision_reason, "source": source, **(extra or {})})
 
 
+def cleanup_allowed(demand) -> bool:
+    """Whether a cleanup may put this message away (MSG-072, 2026-12-21).
+
+    Only work with an outcome: a completed run that isn't waiting for an answer,
+    or a note already converted. Queued, waiting, parked or failed work leaves
+    only through an explicit decision -- continuations nobody had run were
+    erased from the queue, with the originals already closed in their favour."""
+    if demand.agent_run_id and demand.dispatch_status is None:
+        return False
+    if demand.dispatch_status is None:
+        return demand.status == "converted"
+    return demand.dispatch_status == "completed" and demand.dispatch_outcome != "waiting_reply"
+
+
 async def ensure_workflow_allowed(db, demand):
     assert_execution_allowed(demand)
     await _ensure_context_authorizations(db, demand)

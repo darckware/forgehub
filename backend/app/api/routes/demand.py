@@ -22,6 +22,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.schemas.moodle_approval import TelegramDecisionIn
 from app.api.schemas.demand import (
     AgentDemandUpdateIn,
     ConvertIn,
@@ -44,7 +45,7 @@ from app.core import conversions
 from app.core.instructor_group import GROUP_CHANNEL, is_sti_approval, run_toolsets
 from app.core.agent_runs import AgentRunDispatchError, dispatch_agent_run, poll_agent_run
 from app.core.config import settings
-from app.core.deps import get_current_admin, get_current_username
+from app.core.deps import get_current_admin, get_current_user, get_current_username
 from app.core.demand_workflow import WorkflowBlocked, assert_execution_allowed, effective_dispatch_attempts, ensure_workflow_allowed, invalidate_changed_approval, requires_reconciliation, record_transition
 from app.core.demand_dispatch_guard import ensure_task_dispatch_admissible, reserve_dispatch
 from app.core.completion_report import (
@@ -82,6 +83,7 @@ from app.db.models.project import Project
 from app.db.models.product import ProductVersion
 from app.db.models.system_scope import DevelopmentRequest
 from app.db.models.task import ProjectTask, TaskExecution
+from app.db.models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -367,8 +369,13 @@ async def create_demand_and_notify(
     commit: bool = True,
     notify: bool = True,
     continuation_closer_id: uuid.UUID | None = None,
+    requested_by: str | None = None,
 ) -> AgentDemand:
-    """Every new inbox item also surfaces in the system Notifications bell
+    """``requested_by`` (MSG-077): who asked -- ``owner:``/``user:`` from the screen, else the
+    sending agent. Never inherited through a continuation: any agent may link one, so inheriting
+    would let it borrow Marcelo's authorization (review H2, 2026-12-28).
+
+    Every new inbox item also surfaces in the system Notifications bell
     (source="system", not "cron") -- so arriving mail doesn't go unnoticed
     unless the user happens to have the Inbox page open. event_key is
     demand-id-scoped so re-notifying the same demand is impossible."""
@@ -463,6 +470,7 @@ async def create_demand_and_notify(
         requires_response=payload.requires_response,
         fixed_agent=payload.fixed_agent,
         scheduled_at=scheduled_at,
+        requested_by=(requested_by or f"agent:{payload.from_agent}")[:120],
     )
     db.add(demand)
     await db.flush()  # assigns demand.id (Python-side default) before the notification references it
@@ -896,14 +904,64 @@ async def drop_incubation(
 
 @router.post("", response_model=DemandOut, status_code=status.HTTP_201_CREATED)
 async def create_demand(
-    payload: DemandSubmitIn, db: AsyncSession = Depends(get_db)
+    payload: DemandSubmitIn, db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> AgentDemand:
     """Authenticated (JWT, normal RequireAuthMiddleware) counterpart to
     /submit's bridge-token path -- backs the chat's "/demanda" command:
     ForgeHub itself (on the logged-in user's behalf) files the agent's
     reply into the inbox, as opposed to an autonomous host-side agent
-    submitting on its own."""
-    return await create_demand_and_notify(db, payload)
+    submitting on its own.
+
+    MSG-077 (2026-12-28): Marcelo's request (the configured owner, ``MOODLE_APPROVAL_OWNER_ID``)
+    is ``owner:``, which is already the authorization for that task; anyone else is ``user:``."""
+    prefix = "owner" if user.is_admin and str(user.id) == settings.MOODLE_APPROVAL_OWNER_ID else "user"
+    return await create_demand_and_notify(db, payload, requested_by=f"{prefix}:{user.username}")
+
+
+@router.post("/telegram-decision")
+async def authorization_telegram_decision(payload: TelegramDecisionIn, x_decision_secret: str | None = Header(default=None),
+                                          db: AsyncSession = Depends(get_db)):
+    """A tap on the authorization buttons the review sent Marcelo through the Maia's bot (MSG-078).
+
+    Same trust as the Moodle buttons: the plugin vouches for the tap with a secret the reviewing
+    agents cannot read, and only the configured owner's Telegram id and user may decide. The
+    decision itself is ``decide_demand``, exactly as on the screen."""
+    import hmac
+
+    from app.core.authorization_review import pending_clause
+    from app.core.demand_workflow import decide_demand
+
+    secret = settings.MOODLE_TELEGRAM_DECISION_SECRET
+    if not secret or not x_decision_secret or not hmac.compare_digest(secret.encode(), x_decision_secret.encode()):
+        raise HTTPException(401, "Not authenticated")
+    chat = settings.MOODLE_APPROVAL_TELEGRAM_CHAT_ID
+    if not chat or str(payload.telegram_user_id) != chat:
+        raise HTTPException(403, "Only the configured owner may decide")
+    try:
+        owner = await db.get(User, uuid.UUID(settings.MOODLE_APPROVAL_OWNER_ID))
+    except ValueError:
+        owner = None
+    if owner is None or not owner.is_active or not owner.is_admin:
+        raise HTTPException(403, "Only the configured owner may decide")
+    demand = (await db.execute(select(AgentDemand).where(AgentDemand.id == payload.message_id)
+        .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
+    if demand is None:
+        raise HTTPException(404, "Request not found")
+    waiting = await db.scalar(select(AgentDemand.id).where(AgentDemand.id == demand.id, pending_clause()))
+    if waiting is None:
+        state = "archived" if demand.status == "archived" else (demand.approval_status or "decided")
+        return {"result": "already_decided", "state": state, "number": demand.number}
+    number = demand.number
+    record_transition(db, demand, "auth_review_telegram_decision", actor=owner.username,
+                      extra={"action": payload.action})
+    reason = "Aprovada pelo Marcelo no Telegram." if payload.action == "approve" else "Cancelada pelo Marcelo no Telegram."
+    try:
+        await decide_demand(db, demand, DemandDecisionIn(action=payload.action, reason=reason), actor=owner.username)
+    except WorkflowBlocked as exc:
+        await db.rollback()
+        return {"result": "blocked", "detail": str(exc), "number": number}
+    return {"result": "approved" if payload.action == "approve" else "rejected", "number": number}
 
 
 @router.post("/consolidate", response_model=DemandOut)
@@ -1251,6 +1309,10 @@ async def update_demand_as_agent(
             demand.origin_type, demand.origin_id, demand.target_agent_id, demand.from_agent_id
         )
 
+    if {"subject", "body", "target_agent"} & data.keys() and not (demand.requested_by or "").startswith("agent:"):
+        # The content is now the agent's, not Marcelo's: his request no longer authorizes it (MSG-077,
+        # independent review R1, 2026-12-28).
+        demand.requested_by = f"agent:{caller.profile_slug or caller.name}"[:120]
     if payload.request_approval:
         demand.requires_approval = True
         demand.approval_status = "pending"
@@ -1299,14 +1361,17 @@ async def archive_demand_as_agent(
 
 
 @router.delete("/{demand_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_demand(demand_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> None:
-    """Delete a message and the files attached to it.
+async def delete_demand(
+    demand_id: uuid.UUID, db: AsyncSession = Depends(get_db),
+    username: str = Depends(get_current_username),
+) -> None:
+    """Put a finished message away. Archives; never erases (MSG-022, MSG-072).
 
-    The attachment *rows* go with the message on their own (ON DELETE CASCADE),
-    but the bytes on disk do not -- until 2026-07-27 they were simply left
-    behind, so every deleted message leaked its attachments into the storage
-    root forever. Files are removed before the row so a failure here surfaces
-    instead of orphaning them silently; a file already gone is not an error."""
+    Until 2026-12-21 this removed the row and its files with no trace of who did
+    it, so queued continuations disappeared while the originals they replaced
+    stayed closed. The verb stays because the Messages cleanup and tabs opened
+    before the deploy still call it. Unfinished work is refused here: it leaves
+    only by an explicit archive or decision."""
     demand = await _get_demand_or_404(db, demand_id, lock=True)
     # Every refusal is a {code, message} 409 so the screen can say *why* in the
     # operator's language (2026-11-19, Marcelo: "Preciso que envie mensagem de
@@ -1314,30 +1379,25 @@ async def delete_demand(demand_id: uuid.UUID, db: AsyncSession = Depends(get_db)
     def refuse(code: str, message: str) -> HTTPException:
         return HTTPException(409, {"code": code, "message": message, "number": demand.number})
     if demand.dispatch_status in ("dispatched", "running") or (demand.agent_run_id and demand.dispatch_status is None):
-        raise refuse("EXECUTION_ACTIVE", "The execution is still running; wait for it to finish before deleting")
+        raise refuse("EXECUTION_ACTIVE", "The execution is still running; wait for it to finish")
     if requires_reconciliation(demand):
-        raise refuse("RECONCILIATION_REQUIRED", "The outcome of the last run is unknown; reconcile it before deleting")
+        raise refuse("RECONCILIATION_REQUIRED", "The outcome of the last run is unknown; reconcile it first")
     if demand.failure_check_source_id is not None or await db.scalar(
         select(AgentDemand.id).where(AgentDemand.failure_check_source_id == demand.id).limit(1)
     ):
-        raise refuse("EXECUTION_CHECK_EVIDENCE", "Execution checks and their source evidence cannot be deleted; archive them instead")
+        raise refuse("EXECUTION_CHECK_EVIDENCE", "Execution checks and their source evidence are not cleaned up; archive them instead")
     if await db.scalar(select(AgentDemand.id).where(AgentDemand.consolidated_into_id == demand.id).limit(1)):
-        raise refuse("SUMMARY_HAS_HISTORY", "A summary with linked history cannot be deleted")
-    # The Moodle approval keeps its message (FK ON DELETE RESTRICT): deleting
-    # it used to surface as a 500 with nothing on screen.
+        raise refuse("SUMMARY_HAS_HISTORY", "A summary with linked history is not cleaned up")
     from app.db.models.moodle_approval import MoodleApproval
     if await db.scalar(select(MoodleApproval.id).where(MoodleApproval.message_id == demand.id).limit(1)):
         raise refuse("MOODLE_APPROVAL_HISTORY", "A message with a Moodle approval is part of its audit trail; archive it instead")
-    attachments = (
-        await db.execute(
-            select(DemandAttachment).where(DemandAttachment.demand_id == demand_id)
-        )
-    ).scalars().all()
-    for attachment in attachments:
-        target = _resolve_attachment_file(attachment)
-        if target is not None and target.is_file():
-            target.unlink()
-    await db.delete(demand)
+    if demand.status == "archived":
+        return
+    from app.core.demand_workflow import archive_with_reason, cleanup_allowed
+    if not cleanup_allowed(demand):
+        raise refuse("PENDING_WORK", "This work is not finished; decide it or archive it explicitly")
+    archive_with_reason(db, demand, actor=username, source="messages_cleanup",
+        reason="Arquivada pela limpeza da tela Mensagens.")
     await db.commit()
 
 

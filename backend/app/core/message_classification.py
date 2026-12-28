@@ -4,6 +4,7 @@ from pathlib import PurePosixPath
 
 from sqlalchemy import and_, or_, select
 
+from app.core.config import settings
 from app.core.demand_workflow import approval_fingerprint, requires_reconciliation
 from app.core.message_triage_context import source_stamp
 from app.core.message_triage_revision import context_revision_sql
@@ -17,7 +18,7 @@ from app.db.models.operations import AgentQuestion
 from app.db.models.task import ProjectTask, TaskDependency, TaskExecution
 
 MESSAGE_LABELS = (
-    'analysis_pending', 'authorization_pending', 'decision_pending', 'awaiting_executor',
+    'analysis_pending', 'authorization_pending', 'agent_review', 'decision_pending', 'awaiting_executor',
     'quota_unavailable', 'executor_busy', 'executor_unavailable', 'executor_unassigned',
     'awaiting_information', 'awaiting_dependency', 'awaiting_service', 'scheduled', 'ready',
     'running', 'awaiting_verification', 'uncertain_execution', 'needs_correction',
@@ -47,6 +48,10 @@ async def classify_messages(db, demands):
         return {}
     now = datetime.now(timezone.utc)
     ids = [row.id for row in demands]
+    # MSG-078: an authorization another agent is still verifying is not yet Marcelo's.
+    from app.core.authorization_review import in_review_sql
+    in_review = set((await db.scalars(select(AgentDemand.id).where(AgentDemand.id.in_(ids), in_review_sql())))
+                    .all()) if ids and settings.MESSAGE_AUTH_REVIEW_ENABLED else set()
     target_ids = {row.target_agent_id for row in demands if row.target_agent_id}
     questions = {}
     for question in (await db.scalars(select(AgentQuestion).where(
@@ -157,6 +162,8 @@ async def classify_messages(db, demands):
         # A terminated run (completed or failed) asks for no authorization: e.g.
         # a Moodle approval that expired after the approved run ended must never
         # be labeled 'authorization_pending' (MSG-056 / MSG-064).
+        elif pending_authorization and row.id in in_review:
+            info = _metadata(['agent_review'], 'Outro agente está verificando esta autorização; só chega a você se precisar.')
         elif pending_authorization and row.dispatch_status not in ('completed', 'failed'):
             info = _metadata(['authorization_pending'], 'O conteúdo atual precisa de autorização.',
                              decision='authorization', destination=destination)

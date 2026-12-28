@@ -1,0 +1,134 @@
+--- a/__init__.py
++++ b/__init__.py
+@@ -37,6 +37,10 @@
+ DECISION_URL = "http://127.0.0.1:8000/api/v1/personal/moodle-approvals/telegram-decision"
+ REGISTER_TOOL = "moodle_register_proposal"
+ TAP = re.compile(r"^mdl:(a|r):([0-9a-f-]{36})$")
++# Autorizações dos agentes (ForgeHub MSG-078, 2026-12-28): o ForgeHub manda os botões por este bot
++# e o clique decide em /demands/telegram-decision, com o mesmo segredo e o mesmo dono.
++MSG_TAP = re.compile(r"^msg:(a|r):([0-9a-f-]{36})$")
++MESSAGE_DECISION_URL = "http://127.0.0.1:8000/api/v1/demands/telegram-decision"
+ GROUP_TAP = re.compile(r"^wag:(?:s:([0-9a-f]{6}):(\d{6})|c:([0-9a-f]{6}))$")
+ BRASILIA = timezone(timedelta(hours=-3))
+ HIDDEN = {"date_of_birth", "password", "email"}
+@@ -196,13 +200,13 @@
+         logger.error("maia aprovações: envio falhou; o pedido segue no ForgeHub")
+ 
+ 
+-def _decide(message_id: str, action: str, user_id: int) -> dict:
++def _decide(message_id: str, action: str, user_id: int, url: str = DECISION_URL) -> dict:
+     try:
+         secret = SECRET_FILE.read_text(encoding="utf-8").strip()
+     except OSError:
+         return {"result": "error"}
+     request = urllib.request.Request(
+-        DECISION_URL, method="POST",
++        url, method="POST",
+         data=json.dumps({"message_id": message_id, "action": action, "telegram_user_id": user_id}).encode(),
+         headers={"content-type": "application/json", "x-decision-secret": secret})
+     try:
+@@ -227,6 +231,46 @@
+     return None
+ 
+ 
++def _message_outcome(answer: dict) -> str | None:
++    """Texto final de uma autorização de agente; None quando não registrou."""
++    result = answer.get("result")
++    if result == "approved":
++        return "✅ Aprovada. O agente segue com a tarefa."
++    if result == "rejected":
++        return "❌ Cancelada. A tarefa volta ao agente sem essa ação."
++    if result == "already_decided":
++        return f"Já decidida ({answer.get('state')}). Nada mudou."
++    if result == "blocked":
++        return "⚠️ Não registrada. Decida em Pessoal › Tarefas dos agentes no ForgeHub."
++    return None
++
++
++def _owner_tap(query: Any) -> bool:
++    owner = _env("TELEGRAM_HOME_CHANNEL")
++    chat = getattr(query.message, "chat", None)
++    return bool(owner and str(query.from_user.id) == owner and chat is not None
++                and str(chat.id) == owner and chat.type == "private")
++
++
++async def _on_message_tap(update: Any, _context: Any) -> None:
++    query = update.callback_query
++    if not _owner_tap(query):
++        await query.answer("Não autorizado.")
++        return
++    match = MSG_TAP.match(query.data or "")
++    if not match:
++        await query.answer()
++        return
++    await query.answer("Registrando…")
++    action = "approve" if match[1] == "a" else "reject"
++    answer = await asyncio.to_thread(_decide, match[2], action, query.from_user.id, MESSAGE_DECISION_URL)
++    outcome = _message_outcome(answer)
++    if outcome is None:
++        await query.message.reply_text("Não consegui registrar a decisão. Tente de novo ou use Pessoal > Tarefas dos agentes no ForgeHub.")
++        return
++    await query.edit_message_text(f"{query.message.text}\n\n{outcome}", reply_markup=None)
++
++
+ async def _on_tap(update: Any, _context: Any) -> None:
+     query = update.callback_query
+     owner = _env("TELEGRAM_HOME_CHANNEL")
+@@ -305,6 +349,7 @@
+         return
+     from telegram.ext import CallbackQueryHandler
+     native.add_handler(CallbackQueryHandler(_on_tap, pattern=TAP.pattern))
++    native.add_handler(CallbackQueryHandler(_on_message_tap, pattern=MSG_TAP.pattern))
+     native.add_handler(CallbackQueryHandler(_on_group_tap, pattern=GROUP_TAP.pattern))
+     _bot.update(bot=native.bot, loop=asyncio.get_running_loop())
+ 
+--- a/tests/test_aprovacoes.py
++++ b/tests/test_aprovacoes.py
+@@ -190,7 +190,7 @@
+     asyncio.run(wire("bot-de-outro-agente"))
+     assert added == [] and plugin._bot == {}
+     asyncio.run(wire("bot-da-maia"))
+-    assert [h.pattern for h in added] == [plugin.TAP.pattern, plugin.GROUP_TAP.pattern]
++    assert [h.pattern for h in added] == [plugin.TAP.pattern, plugin.MSG_TAP.pattern, plugin.GROUP_TAP.pattern]
+ 
+ 
+ def test_a_failed_send_can_be_retried(plugin):
+@@ -335,3 +335,38 @@
+     (tmp_path / "mcp").mkdir()
+     (tmp_path / "mcp" / "forgehub.py").write_text(f'ROOT = Path("{MCP_FILE.parent}")\n')
+     assert hasattr(plugin._groups(), "cancel")
++
++
++def _message_tap(plugin, query, monkeypatch, answer=None):
++    calls = []
++    monkeypatch.setattr(plugin, "_decide", lambda *a: calls.append(a) or (answer or {"result": "approved"}))
++    asyncio.run(plugin._on_message_tap(NS(callback_query=query), None))
++    return calls
++
++
++def test_an_agent_authorization_tap_decides_on_the_messages_route(plugin, monkeypatch):
++    query = Query(data=f"msg:a:{MESSAGE}")
++    assert _message_tap(plugin, query, monkeypatch) == [(MESSAGE, "approve", int(OWNER), plugin.MESSAGE_DECISION_URL)]
++    assert "O agente segue" in query.edits[0][0] and query.edits[0][1] is None
++
++
++def test_an_agent_authorization_cancel_tap(plugin, monkeypatch):
++    query = Query(data=f"msg:r:{MESSAGE}")
++    calls = _message_tap(plugin, query, monkeypatch, {"result": "rejected"})
++    assert calls == [(MESSAGE, "reject", int(OWNER), plugin.MESSAGE_DECISION_URL)]
++    assert "Cancelada" in query.edits[0][0]
++
++
++@pytest.mark.parametrize("query", [
++    lambda: Query(data=f"msg:a:{MESSAGE}", user="555"), lambda: Query(data=f"msg:a:{MESSAGE}", kind="group"),
++])
++def test_nobody_else_can_decide_an_agent_authorization(plugin, monkeypatch, query):
++    tap = query()
++    assert _message_tap(plugin, tap, monkeypatch) == []
++    assert tap.answers == ["Não autorizado."] and tap.edits == []
++
++
++def test_an_unregistered_agent_authorization_keeps_the_buttons(plugin, monkeypatch):
++    query = Query(data=f"msg:a:{MESSAGE}")
++    _message_tap(plugin, query, monkeypatch, {"result": "error"})
++    assert query.edits == [] and "ForgeHub" in query.replies[0]

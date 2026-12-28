@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import "@/i18n";
+import { apiClient } from "@/lib/api";
 import { demandSchema } from "@/hooks/useDemands";
 import DemandsPage from "./index";
 
@@ -118,4 +119,20 @@ it("links a correction decision from Execução to the same demand in Decisões"
   const links = screen.getAllByRole("link", { name: "Pessoal · Tarefas dos agentes · Decisões" });
   expect(links).toHaveLength(2);
   for (const link of links) expect(link).toHaveAttribute("href", expect.stringContaining("workTab=decisions"));
+});
+
+it("cleans up only finished mail from Entrada, never queued work, and offers no delete", async () => {
+  const remove = vi.spyOn(apiClient, "delete").mockResolvedValue(undefined as never);
+  state.rows = [labelItem({ id: "queued" }), labelItem({ id: "failed", dispatch_status: "failed", dispatch_error: "x" }),
+    labelItem({ id: "done", dispatch_status: "completed" })];
+  openLabels();
+  expect(screen.queryByRole("button", { name: "Excluir" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Clean up Incubação" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Clean up Entrada" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText(/Nada é apagado/)).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole("button", { name: "Arquivar todas" }));
+  await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+  expect(remove).toHaveBeenCalledWith("/api/v1/demands/done");
+  remove.mockRestore();
 });

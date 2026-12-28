@@ -533,7 +533,7 @@ async def test_completed_failure_check_protects_both_messages(client, consolidat
         await db.refresh(evidence)
         item = await work_item(db, evidence, evidence.dispatch_status)
         assert "delete" not in item["allowed_actions"]
-        assert item["blocked_actions"]["delete"] == "execution_check_evidence"
+        assert "delete" not in item["blocked_actions"]
         assert "archive" in item["allowed_actions"]
         response = await client.delete(f"/api/v1/demands/{evidence.id}")
         assert response.status_code == 409
@@ -565,6 +565,49 @@ async def test_delete_refusals_carry_a_code_the_screen_can_explain(client, conso
         await db.commit()
 
 
+@pytest.mark.parametrize("fields", [
+    {"dispatch_status": None},
+    {"dispatch_status": None, "requires_approval": True, "approval_status": "approved"},
+    {"dispatch_status": "waiting_quota"},
+    {"dispatch_status": "failed", "dispatch_error": "Known failure"},
+    {"dispatch_status": "completed", "dispatch_outcome": "waiting_reply"},
+    {"origin_type": "incubation"},
+])
+async def test_cleanup_refuses_unfinished_work_and_keeps_it(client, consolidation_db, test_suite_agent, fields):
+    """MSG-072: 11 continuations were erased while the originals they replaced
+    stayed closed. Unfinished work stays exactly as it was."""
+    from app.db.models.demand import AgentDemand
+    db, _, _ = consolidation_db
+    pending = AgentDemand(**{"subject": "Continuação", "body": "falta X", "from_agent": "test-suite", "from_agent_id": test_suite_agent,
+        "target_agent_id": test_suite_agent, "origin_type": "task", **fields})
+    db.add(pending)
+    await db.commit()
+    before = pending.status
+    response = await client.delete(f"/api/v1/demands/{pending.id}")
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "PENDING_WORK"
+    kept = await db.get(AgentDemand, pending.id, populate_existing=True)
+    assert kept is not None and kept.status == before
+
+
+async def test_cleanup_archives_finished_work_with_who_and_why(client, consolidation_db, test_suite_agent):
+    from app.db.models.demand import AgentDemand
+    from app.db.models.governance import AuditEvent
+    db, _, _ = consolidation_db
+    done = AgentDemand(subject="Concluída", body="x", from_agent="test-suite", from_agent_id=test_suite_agent,
+        target_agent_id=test_suite_agent, origin_type="task", dispatch_status="completed", dispatch_result="ok")
+    db.add(done)
+    await db.commit()
+    for _ in range(2):  # repeating it is harmless
+        assert (await client.delete(f"/api/v1/demands/{done.id}")).status_code == 204
+    kept = await db.get(AgentDemand, done.id, populate_existing=True)
+    assert kept is not None and kept.status == "archived" and kept.dispatch_result == "ok"
+    events = (await db.scalars(select(AuditEvent).where(AuditEvent.entity_id == done.id,
+        AuditEvent.event_type == "demand_archive"))).all()
+    assert len(events) == 1 and events[0].actor
+    assert events[0].payload["source"] == "messages_cleanup" and events[0].payload["reason"]
+
+
 async def test_archive_follows_the_same_rule_on_messages_and_agent_work(client, consolidation_db, test_suite_agent):
     """Messages' PATCH and Pessoal's decision archive agree: an uncertain run is
     reconciled first, and a Moodle message whose flow ended can be archived."""
@@ -584,7 +627,6 @@ async def test_archive_follows_the_same_rule_on_messages_and_agent_work(client, 
         work = (await client.get("/api/v1/demands/agent-work", params={"search": label, "view": "incubation", "group": "all"})).json()
         item = next(i for i in work["items"] if i["id"] == str(incubated.id))
         assert "archive" in item["allowed_actions"]
-        assert item["blocked_actions"]["delete"] == "moodle_flow_required"
         edit = await client.patch(f"/api/v1/demands/{incubated.id}", json={"subject": "changed"})
         assert edit.json()["detail"]["code"] == "MOODLE_FLOW_REQUIRED"
         archived = await client.patch(f"/api/v1/demands/{incubated.id}", json={"status": "archived"})

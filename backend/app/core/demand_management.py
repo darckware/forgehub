@@ -150,7 +150,7 @@ def operator_state_sql():
         (AgentDemand.origin_type=="incubation","waiting"),else_="processing")
 
 
-def view_filter(view, state, *, operator=None, demand=AgentDemand, question=None, stuck=None):
+def view_filter(view, state, *, operator=None, demand=AgentDemand, question=None, stuck=None, in_review=None):
     if view == "stuck":
         # Pessoal -> Tarefas dos agentes -> Decisoes (2026-11-19): only stuck work.
         # Tasks as in "decision" (approvals and blocking questions have their own
@@ -169,9 +169,13 @@ def view_filter(view, state, *, operator=None, demand=AgentDemand, question=None
         # tasks are excluded from the separate operator Decisions queue.
         operator = operator_state_sql() if operator is None else operator
         question = blocking_question_sql(demand) if question is None else question
+        from app.core.authorization_review import in_review_sql
+        # MSG-078: what another agent is still verifying is not yet Marcelo's to decide.
+        in_review = in_review_sql(demand) if in_review is None else in_review
         return and_(demand.status != "archived", demand.origin_type == "task", operator == "decision", ~question,
                     demand.requires_approval.is_(True),
-                    or_(demand.approval_status.is_(None), demand.approval_status == "pending"))
+                    or_(demand.approval_status.is_(None), demand.approval_status == "pending"),
+                    ~in_review)
     if view == "decision":
         operator = operator_state_sql() if operator is None else operator
         question = blocking_question_sql(demand) if question is None else question
@@ -246,11 +250,6 @@ async def stuck_reason(db, demand, *, blocked_question=False, direct_moodle=Fals
 
 async def work_item(db, demand, state, wait_summary=None):
     active = state == "running"
-    # Completed checks still protect both sides of the link from deletion.
-    linked_history, has_failure_check = (await db.execute(select(
-        exists().where(AgentDemand.consolidated_into_id == demand.id),
-        exists().where(AgentDemand.failure_check_source_id == demand.id),
-    ))).one()
     blocked_question = bool(await db.scalar(select(AgentQuestion.id).where(AgentQuestion.origin_demand_id == demand.id,
         AgentQuestion.status == "pending", AgentQuestion.blocking.is_(True)).limit(1)))
     moodle = await db.scalar(select(MoodleApproval).where(MoodleApproval.message_id == demand.id))
@@ -260,7 +259,7 @@ async def work_item(db, demand, state, wait_summary=None):
     from app.core.quota_wait import is_factory_quota_continuation
     factory_continuation = await is_factory_quota_continuation(db, demand)
     actions, blocked = [], {}
-    for action in ("approve", "reject", "postpone", "drop", "archive", "restore", "delete", "reconcile", "retry", "authorize_retry", "request_approval",
+    for action in ("approve", "reject", "postpone", "drop", "archive", "restore", "reconcile", "retry", "authorize_retry", "request_approval",
                    "record_investigation", "confirm_inactive"):
         reason = None
         if direct_moodle and not (action == "archive" and moodle_archive_allowed(moodle, demand)
@@ -278,13 +277,6 @@ async def work_item(db, demand, state, wait_summary=None):
         elif action == "reconcile":
             if not uncertain(demand):
                 reason = "no_uncertain_outcome"
-        elif action == "delete":
-            if active or uncertain(demand):
-                reason = "reconciliation_required" if uncertain(demand) else "execution_active"
-            elif demand.failure_check_source_id is not None or has_failure_check:
-                reason = "execution_check_evidence"
-            elif linked_history:
-                reason = "linked_history"
         elif active:
             reason = "execution_active"
         elif demand.consolidated_into_id:
@@ -392,16 +384,18 @@ async def list_agent_work(db, *, view="attention", search="", agent_id=None, con
     # PostgreSQL materializes classification before any view predicate. The
     # linked freshness expression is evaluated once per filtered demand in
     # each of the count/page queries, regardless of the number of views.
+    from app.core.authorization_review import in_review_sql
     classified = (select(AgentDemand.id, AgentDemand.status, AgentDemand.origin_type,
         AgentDemand.requires_approval, AgentDemand.approval_status,
         state.label("work_state"), operator_state_sql().label("operator_state"),
-        blocking_question_sql().label("blocked_question"), stuck_wait_sql().label("stuck_wait"))
+        blocking_question_sql().label("blocked_question"), stuck_wait_sql().label("stuck_wait"),
+        in_review_sql().label("in_review"))
         .where(*filters).cte("classified_agent_work").prefix_with("MATERIALIZED", dialect="postgresql"))
     columns = classified.c
 
     def classified_filter(name):
         return view_filter(name, columns.work_state, operator=columns.operator_state, demand=columns,
-                           question=columns.blocked_question, stuck=columns.stuck_wait)
+                           question=columns.blocked_question, stuck=columns.stuck_wait, in_review=columns.in_review)
 
     count_row = (await db.execute(select(*(func.count().filter(classified_filter(name)).label(name)
         for name in WORK_VIEWS)).select_from(classified))).mappings().one()

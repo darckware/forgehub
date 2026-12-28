@@ -421,6 +421,11 @@ class AgentDemand(Base, TimestampMixin):
     # Keeps the agent when it runs out of quota (a review's reviewer, for one);
     # see core/agent_failover.py.
     fixed_agent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    # Who asked for this item (2026-12-28, MSG-077): ``owner:<username>`` (an admin on the screen),
+    # ``user:<username>``, ``agent:<slug>``; a continuation inherits its source's value. Marcelo's own
+    # request is already his authorization; an agent's is verified by another agent
+    # (core/authorization_review.py). NULL = before this column, read as an agent's request.
+    requested_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
     # Set when the recipient agent itself pulls this item via
     # GET /demands/pending (bridge-token, see that route's docstring) --
     # distinct from both `status` (Marcelo's own read/unread) and

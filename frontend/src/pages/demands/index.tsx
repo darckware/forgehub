@@ -63,7 +63,6 @@ import {
   useArchiveDemands,
   useCleanupArchived,
   useCleanupDemands,
-  useDeleteDemand,
   useDeleteDemandAttachment,
   useDemandGroups,
   useDemands,
@@ -162,13 +161,13 @@ type SelectedFolder =
   | { kind: "running" }
   | { kind: "completed"; agentId: string | null };
 
-/** What the cleanup confirm dialog is about to delete -- either an
- * age-based sweep (the toolbar's "Keep last N days"/"Clear all", days:
- * null = clear all) or every message currently in one of the top-level
- * groups (the sidebar's per-group cleanup icon). */
+/** What the cleanup confirm dialog is about to archive -- an age-based sweep
+ * (the toolbar's "Keep last N days"/"Clear all", days: null = clear all) or the
+ * finished messages of a group. "notes" removes Arquivadas' folders; the
+ * messages stay archived, at its root. */
 type CleanupTarget =
   | { kind: "age"; days: number | null }
-  | { kind: "group"; scope: "inbox" | "outbox" | "incubation" | "completed" | "notes" };
+  | { kind: "group"; scope: "inbox" | "completed" | "notes" };
 
 /** What the group archive icon (2026-07-27) is about to file under
  * Arquivadas -- only offered on groups where "I'm done looking at this" is
@@ -180,28 +179,15 @@ function archiveTargetIds(target: ArchiveTarget, demands: Demand[]): string[] {
   return target.scope === "completed" ? demands.filter(isCompletedItem).map((d) => d.id) : [];
 }
 
+/** Only finished mail, whatever the button (MSG-072). The Incoming icon used to
+ * take every message not archived, queued work included, and erase it. */
 function cleanupTargetIds(target: CleanupTarget, demands: Demand[]): string[] {
+  if (target.kind === "group" && target.scope === "notes") return [];
   const protectedSources = new Set(demands.map(d => d.failure_check_source_id).filter(Boolean));
-  demands = demands.filter(d => !d.failure_check_source_id && !protectedSources.has(d.id));
-  if (target.kind === "age") {
-    // Scoped to completed/archived mail only (2026-08-15, Marcelo: "as
-    // messages precisam ter um plano de limpeza" -- same boundary as the
-    // automatic 60-day retention sweep, DEMAND_RETENTION_DAYS). An open
-    // thread (Incoming/Outgoing/Incubation) or an in-flight dispatch
-    // (Running) is never swept here no matter how old it is -- only how
-    // it ended is. Before this, "Clear all" deleted literally every
-    // demand in the table regardless of state, which is what wiped an
-    // in-progress Incubation decision the one time it was used unscoped.
-    const eligible = demands.filter(isRetentionEligible);
-    if (target.days === null) return eligible.map((d) => d.id);
-    const cutoffMs = Date.now() - target.days * 24 * 60 * 60 * 1000;
-    return eligible.filter((d) => new Date(d.updated_at).getTime() < cutoffMs).map((d) => d.id);
-  }
-  if (target.scope === "inbox") return demands.filter((d) => d.status !== "archived").map((d) => d.id);
-  if (target.scope === "outbox") return demands.filter((d) => d.status !== "archived" && isOutboxItem(d)).map((d) => d.id);
-  if (target.scope === "incubation") return demands.filter(isIncubationItem).map((d) => d.id);
-  if (target.scope === "completed") return demands.filter(isCompletedItem).map((d) => d.id);
-  return demands.filter((d) => d.status === "archived").map((d) => d.id);
+  const eligible = demands.filter(d => isRetentionEligible(d) && !protectedSources.has(d.id));
+  if (target.kind === "group" || target.days === null) return eligible.map((d) => d.id);
+  const cutoffMs = Date.now() - target.days * 24 * 60 * 60 * 1000;
+  return eligible.filter((d) => new Date(d.updated_at).getTime() < cutoffMs).map((d) => d.id);
 }
 
 function formatTimestamp(value: string, locale: string): string {
@@ -360,14 +346,12 @@ function ReadingPane({
   const updateStatus = useUpdateDemandStatus();
   const promoteToTask = useUpdateDemand();
   const reprocessOne = useReprocessDemands();
-  const deleteDemand = useDeleteDemand();
   // agent_run_id, not just dispatch_status, is what the backend requires --
   // a scheduled dispatch that fails before ever starting (e.g. the target
   // agent has no runtime_type, see run_scheduled_dispatch_pass) sets
   // dispatch_status="failed" with no agent_run_id, since it never got that
   // far. Polling anyway 400s ("This item has not been dispatched").
   const dispatchStatus = useDispatchStatus(demand.id, ["dispatched", "running", "failed"].includes(demand.dispatch_status ?? "") && Boolean(demand.agent_run_id));
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [sendToOutgoingOpen, setSendToOutgoingOpen] = useState(false);
 
   useEffect(() => {
@@ -383,15 +367,6 @@ function ReadingPane({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <ConfirmDialog
-        open={confirmDelete}
-        title={t("reading.deleteTitle", { subject: demand.subject })}
-        description={t("reading.deleteDescription")}
-        loading={deleteDemand.isPending}
-        error={deleteDemand.error ? demandRuleText(deleteDemand.error, t) : null}
-        onConfirm={() => deleteDemand.mutate(demand.id, { onSuccess: () => setConfirmDelete(false) })}
-        onCancel={() => setConfirmDelete(false)}
-      />
       <div className="shrink-0 border-b border-border/60 px-5 py-4">
         <div className="flex items-start justify-between gap-3">
           <h2 className="text-lg font-semibold leading-tight">
@@ -502,9 +477,6 @@ function ReadingPane({
               <Send className="h-3.5 w-3.5" /> {t("sendToOutgoing.button")}
             </Button>
           )}
-          <Button size="sm" variant="outline" className="gap-1.5 text-destructive" onClick={() => { deleteDemand.reset(); setConfirmDelete(true); }}>
-            <Trash2 className="h-3.5 w-3.5" /> {t("reading.delete")}
-          </Button>
         </div>
         {/* A refused action names its rule here instead of doing nothing
             (2026-11-19). The automatic "mark as read" on opening is left out:
@@ -1063,22 +1035,17 @@ export default function DemandsPage() {
       <ConfirmDialog
         open={cleanupConfirm !== null}
         title={t("cleanup.confirmTitle")}
+        variant="default"
+        confirmLabel={t(cleanupConfirm?.kind === "group" && cleanupConfirm.scope === "notes" ? "cleanup.confirmFoldersButton" : "archive.confirmButton")}
         description={
           cleanupConfirm === null
             ? ""
             : cleanupConfirm.kind === "group"
-              ? t("cleanup.confirmGroupDescription", {
-                  group:
-                    cleanupConfirm.scope === "inbox"
-                      ? t("incomingFolder")
-                      : cleanupConfirm.scope === "outbox"
-                        ? t("outgoingFolder")
-                        : cleanupConfirm.scope === "incubation"
-                          ? t("backlogFolder")
-                          : cleanupConfirm.scope === "completed"
-                            ? t("completedFolder")
-                            : t("archivedFolder"),
-                })
+              ? cleanupConfirm.scope === "notes"
+                ? t("cleanup.confirmFoldersDescription")
+                : t("cleanup.confirmGroupDescription", {
+                    group: cleanupConfirm.scope === "inbox" ? t("incomingFolder") : t("completedFolder"),
+                  })
               : cleanupConfirm.days === null
                 ? t("cleanup.confirmClearAllDescription")
                 : t("cleanup.confirmKeepDescription", { days: cleanupConfirm.days })
@@ -1094,22 +1061,14 @@ export default function DemandsPage() {
             setCleanupNothing(true);
             return;
           }
-          // Arquivadas é o único grupo que também mostra pastas, então
-          // limpá-lo tem de levar as pastas junto -- só apagar mensagens
-          // deixava a árvore igual e o clique parecia não funcionar.
           if (cleanupConfirm.kind === "group" && cleanupConfirm.scope === "notes") {
-            cleanupArchived.mutate(
-              {
-                demandIds: cleanupTargetIds(cleanupConfirm, demands ?? []),
-                // Só as raízes: as subpastas caem por cascade, e pedir a
-                // exclusão de uma já removida daria 404.
-                rootGroupIds: (groups ?? []).filter((g) => !g.parent_id).map((g) => g.id),
-              },
-              { onSuccess: () => setCleanupConfirm(null) }
-            );
+            // Só as raízes: as subpastas caem por cascade, e pedir a
+            // exclusão de uma já removida daria 404.
+            cleanupArchived.mutate((groups ?? []).filter((g) => !g.parent_id).map((g) => g.id),
+              { onSuccess: () => setCleanupConfirm(null) });
             return;
           }
-          cleanupDemands.mutate(cleanupTargetIds(cleanupConfirm, demands ?? []), {
+          cleanupDemands.mutate(ids, {
             onSuccess: () => setCleanupConfirm(null),
           });
         }}
@@ -1379,7 +1338,6 @@ export default function DemandsPage() {
               onToggleExpanded={() => toggleGroup("outbox")}
               onSelectRoot={() => selectFolder({ kind: "outbox", agentId: null })}
               onSelectAgent={(agentId) => selectFolder({ kind: "outbox", agentId })}
-              onCleanup={() => openCleanup({ kind: "group", scope: "outbox" })}
               messages={filtered}
               renderMessage={renderMessage}
               emptyMessage={emptyMessage}
@@ -1392,7 +1350,6 @@ export default function DemandsPage() {
               expanded={Boolean(expandedGroups.incubation)}
               onToggleExpanded={() => toggleGroup("incubation")}
               onSelect={() => selectFolder({ kind: "incubation" })}
-              onCleanup={() => openCleanup({ kind: "group", scope: "incubation" })}
               messages={filtered}
               renderMessage={renderMessage}
               emptyMessage={emptyMessage}

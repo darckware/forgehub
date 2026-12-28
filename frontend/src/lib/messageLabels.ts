@@ -1,6 +1,6 @@
 /** Backend classifications are facts to display, never client-side permission decisions. */
 export const MESSAGE_LABELS = [
-  "analysis_pending", "authorization_pending", "decision_pending", "awaiting_executor",
+  "analysis_pending", "authorization_pending", "agent_review", "decision_pending", "awaiting_executor",
   "quota_unavailable", "executor_busy", "executor_unavailable", "executor_unassigned",
   "awaiting_information", "awaiting_dependency", "awaiting_service", "scheduled", "ready",
   "running", "awaiting_verification", "uncertain_execution", "needs_correction", "delivery_verified",
@@ -12,8 +12,8 @@ export function visibleMessageLabels(labels: readonly string[] = []): MessageLab
   return [...new Set(labels)].filter((label): label is MessageLabel => known.has(label)).slice(0, 3);
 }
 export const MESSAGE_LABEL_GROUPS = {
-  incoming: ["analysis_pending", "missing_context", "authorization_pending", "decision_pending"],
-  outgoing: ["analysis_pending", "ready", "scheduled", "authorization_pending", "decision_pending"],
+  incoming: ["analysis_pending", "missing_context", "authorization_pending", "agent_review", "decision_pending"],
+  outgoing: ["analysis_pending", "ready", "scheduled", "authorization_pending", "agent_review", "decision_pending"],
   incubations: ["analysis_pending", "decision_pending", "awaiting_information", "awaiting_dependency", "possible_obsolete"],
   execution: ["awaiting_executor", "quota_unavailable", "executor_busy", "executor_unavailable", "executor_unassigned", "awaiting_information", "awaiting_dependency", "awaiting_service", "scheduled", "ready", "running", "awaiting_verification", "uncertain_execution", "needs_correction"],
   completed: ["delivery_verified", "completed", "informational_feedback"],

@@ -59,7 +59,10 @@ describe("execution tracking", () => {
     expect(isRetentionEligible(row({ dispatch_status: "failed" }))).toBe(false);
     expect(isRetentionEligible(row({ dispatch_status: "running" }))).toBe(false);
     expect(isRetentionEligible(row({ dispatch_status: "completed" }))).toBe(true);
-    expect(isRetentionEligible(row({ dispatch_status: "failed", status: "archived" }))).toBe(true);
+    expect(isRetentionEligible(row({ dispatch_status: null }))).toBe(false);
+    expect(isRetentionEligible(row({ dispatch_status: "waiting_quota" }))).toBe(false);
+    expect(isRetentionEligible(row({ dispatch_status: "completed", dispatch_outcome: "waiting_reply" }))).toBe(false);
+    expect(isRetentionEligible(row({ dispatch_status: "completed", status: "archived" }))).toBe(false);
   });
   it("classifies diagnostic failures by reason and protects their evidence", () => {
     const check = row({ failure_check_source_id: "original", dispatch_status: "failed", dispatch_error: "CLI error" });

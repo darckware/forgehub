@@ -26,6 +26,13 @@ from app.db.models.agent import Agent
 from app.db.models.demand import AgentDemand
 
 
+async def _remove(demand_id):
+    """The API never erases a message (MSG-072), so cleanup goes to the row."""
+    async with AsyncSessionLocal() as session:
+        await session.execute(delete(AgentDemand).where(AgentDemand.id == uuid.UUID(str(demand_id))))
+        await session.commit()
+
+
 @pytest_asyncio.fixture
 async def client():
     from app.main import app
@@ -116,7 +123,7 @@ async def test_create_task_without_target_defaults_target_to_sender(
     assert demand["incubation_owner_id"] is None
     assert demand["incubation_state"] is None
     assert demand["matures_at"] is None
-    await client.delete(f"/api/v1/demands/{demand['id']}")
+    await _remove(demand['id'])
 
 
 async def test_create_task_with_target_stays_task_and_auto_schedules_now(
@@ -134,7 +141,7 @@ async def test_create_task_with_target_stays_task_and_auto_schedules_now(
     demand = response.json()
     assert demand["origin_type"] == "task"
     assert demand["scheduled_at"] is not None
-    await client.delete(f"/api/v1/demands/{demand['id']}")
+    await _remove(demand['id'])
 
 
 async def test_create_task_with_target_but_no_sender_is_downgraded_to_backlog(
@@ -160,7 +167,7 @@ async def test_create_task_with_target_but_no_sender_is_downgraded_to_backlog(
     # for the "never had one" case).
     assert demand["target_agent_id"] == str(agent_id)
     assert demand["scheduled_at"] is None
-    await client.delete(f"/api/v1/demands/{demand['id']}")
+    await _remove(demand['id'])
 
 
 async def test_incubation_without_any_agent_is_refused(client: AsyncClient):
@@ -197,7 +204,7 @@ async def test_promoting_incubation_to_task_without_target_stays_incubation(
         assert body["origin_type"] == "incubation"
         assert body["incubation_owner_id"] == str(sender_agent_id)
     finally:
-        await client.delete(f"/api/v1/demands/{demand_id}")
+        await _remove(demand_id)
 
 
 async def test_promoting_backlog_to_task_with_target_schedules_it(
@@ -222,7 +229,7 @@ async def test_promoting_backlog_to_task_with_target_schedules_it(
         assert demand["target_agent_id"] == str(agent_id)
         assert demand["scheduled_at"] is not None
     finally:
-        await client.delete(f"/api/v1/demands/{demand_id}")
+        await _remove(demand_id)
 
 
 async def test_clearing_target_on_a_task_downgrades_it_to_backlog(
@@ -244,7 +251,7 @@ async def test_clearing_target_on_a_task_downgrades_it_to_backlog(
         assert response.status_code == 200, response.text
         assert response.json()["origin_type"] == "incubation"
     finally:
-        await client.delete(f"/api/v1/demands/{demand_id}")
+        await _remove(demand_id)
 
 
 async def test_clearing_from_agent_on_a_task_downgrades_it_to_backlog(
@@ -267,7 +274,7 @@ async def test_clearing_from_agent_on_a_task_downgrades_it_to_backlog(
         assert response.status_code == 200, response.text
         assert response.json()["origin_type"] == "incubation"
     finally:
-        await client.delete(f"/api/v1/demands/{demand_id}")
+        await _remove(demand_id)
 
 
 async def test_editing_an_already_scheduled_task_does_not_reschedule(
@@ -291,7 +298,7 @@ async def test_editing_an_already_scheduled_task_does_not_reschedule(
         assert response.status_code == 200, response.text
         assert response.json()["scheduled_at"] == original_scheduled_at
     finally:
-        await client.delete(f"/api/v1/demands/{demand_id}")
+        await _remove(demand_id)
 
 
 async def test_omitted_type_defaults_to_incubation(client: AsyncClient, sender_agent_id):
@@ -310,7 +317,7 @@ async def test_omitted_type_defaults_to_incubation(client: AsyncClient, sender_a
     assert demand["origin_type"] == "incubation"
     assert demand["target_agent_id"] is None
     assert demand["incubation_owner_id"] == str(sender_agent_id)
-    await client.delete(f"/api/v1/demands/{demand['id']}")
+    await _remove(demand['id'])
 
 
 async def test_demand_type_is_rejected_at_submission(client: AsyncClient):

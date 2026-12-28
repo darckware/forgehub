@@ -98,10 +98,7 @@
     "remove": "Quitar adjunto"
   },
   "reading": {
-    "deleteTitle": "Eliminar \"{{subject}}\"",
-    "deleteDescription": "Elimina el mensaje definitivamente de la bandeja de entrada.",
     "archive": "Archivar",
-    "delete": "Eliminar",
     "attachments": "Adjuntos",
     "convertedTo": "Completado — convertido en",
     "refreshInbox": "Actualizar bandeja de entrada",
@@ -128,10 +125,12 @@
     "keep15": "Mantener durante 15 días",
     "clearAll": "Limpiar todo",
     "confirmTitle": "Limpiar mensajes",
-    "confirmKeepDescription": "Elimina permanentemente todos los mensajes completados, fallados o ya archivados anteriores a los días de {{days}}. El correo activo (ingreso, salida, ejecución, incubación) nunca se ve afectado. Esto no se puede deshacer.",
-    "confirmClearAllDescription": "Elimina permanentemente cada mensaje completado, fallido o ya archivado. El correo activo (Incoming, Outgoing, Running, Incubation) nunca se ve afectado. Esto no se puede deshacer.",
-    "confirmGroupDescription": "Elimina permanentemente cada mensaje en {{group}}. Esto no se puede deshacer.",
-    "cleanupGroupLabel": "Limpiar {{group}}"
+    "confirmKeepDescription": "Archiva los mensajes completados hace más de {{days}} días. No incluye trabajo en cola, en ejecución, con falla o en incubación. Nada se elimina.",
+    "confirmClearAllDescription": "Archiva todos los mensajes completados. No incluye trabajo en cola, en ejecución, con falla o en incubación. Nada se elimina.",
+    "confirmGroupDescription": "Archiva los mensajes completados en {{group}}. No incluye trabajo pendiente. Nada se elimina.",
+    "cleanupGroupLabel": "Limpiar {{group}}",
+    "confirmFoldersDescription": "Quita las carpetas de Archivados. Los mensajes siguen archivados, fuera de carpetas.",
+    "confirmFoldersButton": "Quitar carpetas"
   },
   "overview": {
     "title": "Mapa de comunicaciones de los agentes",
@@ -268,6 +267,10 @@
         "label": "Pendiente de tu autorización",
         "description": "Hay una autorización humana pendiente. Abre el destino indicado para revisar el contenido y decidir."
       },
+      "agent_review": {
+        "label": "En verificación por agente",
+        "description": "Otro agente está verificando esta autorización. Solo llega a usted si es destructiva o si el agente tiene dudas."
+      },
       "decision_pending": {
         "label": "Pendiente de tu decisión",
         "description": "Una pregunta o decisión real requiere tu respuesta en el destino indicado."
@@ -398,6 +401,7 @@
     "OPEN_SUMMARY": "Este mensaje fue consolidado; abra el resumen actual para tratarlo.",
     "bulkSummary": "{{done}} procesado(s), {{refused}} rechazado(s) por una regla de negocio:",
     "nothingEligible": "Ningún mensaje se ajusta a esta acción. Los mensajes activos, en ejecución o de evidencia nunca se incluyen.",
-    "dismiss": "Cerrar aviso"
+    "dismiss": "Cerrar aviso",
+    "PENDING_WORK": "El trabajo aún no terminó y no entra en la limpieza. Decídalo en Personal → Tareas de los agentes o use Archivar en el propio mensaje."
   }
 }

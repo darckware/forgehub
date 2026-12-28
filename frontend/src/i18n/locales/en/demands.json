@@ -98,10 +98,7 @@
     "remove": "Remove attachment"
   },
   "reading": {
-    "deleteTitle": "Delete \"{{subject}}\"",
-    "deleteDescription": "Permanently removes the message from the inbox.",
     "archive": "Archive",
-    "delete": "Delete",
     "attachments": "Attachments",
     "convertedTo": "Done — converted to",
     "refreshInbox": "Refresh inbox",
@@ -128,10 +125,12 @@
     "keep15": "Keep last 15 days",
     "clearAll": "Clear all",
     "confirmTitle": "Clean up messages",
-    "confirmKeepDescription": "Permanently deletes every completed, failed, or already-archived message older than {{days}} days. Active mail (Incoming, Outgoing, Running, Incubation) is never affected. This cannot be undone.",
-    "confirmClearAllDescription": "Permanently deletes every completed, failed, or already-archived message. Active mail (Incoming, Outgoing, Running, Incubation) is never affected. This cannot be undone.",
-    "confirmGroupDescription": "Permanently deletes every message in {{group}}. This cannot be undone.",
-    "cleanupGroupLabel": "Clean up {{group}}"
+    "confirmKeepDescription": "Archives messages completed more than {{days}} days ago. Queued, running, failed or incubating work is not included. Nothing is deleted.",
+    "confirmClearAllDescription": "Archives every completed message. Queued, running, failed or incubating work is not included. Nothing is deleted.",
+    "confirmGroupDescription": "Archives the completed messages in {{group}}. Pending work is not included. Nothing is deleted.",
+    "cleanupGroupLabel": "Clean up {{group}}",
+    "confirmFoldersDescription": "Removes the folders under Archived. The messages stay archived, outside any folder.",
+    "confirmFoldersButton": "Remove folders"
   },
   "overview": {
     "title": "Agent communications map",
@@ -268,6 +267,10 @@
         "label": "Awaiting your authorization",
         "description": "A human authorization is pending. Open the linked workflow to review the content and decide."
       },
+      "agent_review": {
+        "label": "Under agent review",
+        "description": "Another agent is reviewing this authorization. It reaches you only if it is destructive or the reviewer is unsure."
+      },
       "decision_pending": {
         "label": "Awaiting your decision",
         "description": "A real question or choice requires your response in the linked workflow."
@@ -398,6 +401,7 @@
     "OPEN_SUMMARY": "This message was consolidated; open the current summary to handle it.",
     "bulkSummary": "{{done}} processed, {{refused}} refused by a business rule:",
     "nothingEligible": "No message fits this action. Active, running or evidence messages are never included.",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "PENDING_WORK": "The work isn't finished, so cleanup leaves it out. Decide it in Personal → Agent tasks or use Archive on the message itself."
   }
 }
