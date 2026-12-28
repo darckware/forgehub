@@ -85,3 +85,12 @@ async def test_reading_the_queue_changes_nothing(client, world):
         after = {row.id: (row.updated_at, row.executor_wait_checked_at, row.dispatch_status)
                  for row in (await db.scalars(select(AgentDemand).where(AgentDemand.id.in_(list(before))))).all()}
     assert after == before
+
+
+async def test_a_short_view_still_shows_what_runs_first(client, world):
+    """The pass reorders by priority, so the view plans everything and only
+    then cuts: with room for one row, it is the task that starts first."""
+    body = (await client.get("/api/v1/demands/dispatch-queue", params={"limit": 1})).json()
+    assert body["truncated"] is True and len(body["queue"]) == 1
+    first = body["queue"][0]
+    assert first["position"] == 1 and first["state"] == "next"

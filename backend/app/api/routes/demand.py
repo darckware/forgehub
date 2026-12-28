@@ -997,17 +997,18 @@ async def dispatch_queue(limit: int = Query(100, ge=1, le=300), db: AsyncSession
     running = list((await db.scalars(select(AgentDemand).where(
         _in_flight_dispatch_filter(), AgentDemand.target_agent_id.isnot(None))
         .order_by(AgentDemand.dispatched_at.asc().nulls_last(), AgentDemand.number))).all())
-    queued = list((await db.scalars(select(AgentDemand).where(
+    queued_filter = (
         AgentDemand.scheduled_at.isnot(None), AgentDemand.dispatch_status.is_(None),
         AgentDemand.agent_run_id.is_(None), AgentDemand.target_agent_id.isnot(None),
-        AgentDemand.origin_type == "task", AgentDemand.status != "archived",
-    ).order_by(AgentDemand.scheduled_at, AgentDemand.number).limit(limit + 1))).all())
-    truncated = len(queued) > limit
-    queued = queued[:limit]
-    due = [d for d in queued if d.scheduled_at <= now]
-    later = [d for d in queued if d.scheduled_at > now]
+        AgentDemand.origin_type == "task", AgentDemand.status != "archived")
+    # Plan every due item (the pass reorders by priority, so cutting before
+    # planning could hide a review that runs first); cut only what is shown.
+    due = list((await db.scalars(select(AgentDemand).where(*queued_filter, AgentDemand.scheduled_at <= now)
+        .order_by(AgentDemand.scheduled_at, AgentDemand.number))).all())
+    later = list((await db.scalars(select(AgentDemand).where(*queued_filter, AgentDemand.scheduled_at > now)
+        .order_by(AgentDemand.scheduled_at, AgentDemand.number).limit(limit + 1))).all())
     plan, slots = await _plan_dispatch(db, due)
-    agent_ids = {d.target_agent_id for d in running + queued}
+    agent_ids = {d.target_agent_id for d in running + due + later}
     names = dict((await db.execute(select(Agent.id, Agent.name).where(Agent.id.in_(agent_ids)))).all()) if agent_ids else {}
 
     def row(d: AgentDemand, **extra):
@@ -1015,15 +1016,20 @@ async def dispatch_queue(limit: int = Query(100, ge=1, le=300), db: AsyncSession
                 "agent_name": names.get(d.target_agent_id), "project_id": str(d.project_id) if d.project_id else None,
                 "context_area": d.context_area, "scheduled_at": d.scheduled_at, "dispatch_attempts": d.dispatch_attempts or 0,
                 "is_review": (d.context_area or "").startswith(EVAL_AREA_PREFIX), **extra}
+    shown = [row(r.demand, position=i + 1, state=r.state, reason=r.reason, until=r.until) for i, r in enumerate(plan)]
+    shown += [row(d, position=len(plan) + i + 1, state="scheduled", reason=None, until=d.scheduled_at) for i, d in enumerate(later)]
+    running_rows = [row(d, dispatched_at=d.dispatched_at, deadline_at=d.dispatch_deadline_at,
+                        uncertain=d.dispatch_status not in ("dispatched", "running")) for d in running]
+    # Everything is serialized above; release the share locks the admission
+    # checks took instead of holding them until the request ends (review).
+    await db.rollback()
     return {
         "generated_at": now,
         "max_concurrent": max(1, min(settings.MAX_CONCURRENT_DISPATCHES, settings.MAX_CONCURRENT_DISPATCHES_CEILING)),
         "free_slots": slots,
-        "running": [row(d, dispatched_at=d.dispatched_at, deadline_at=d.dispatch_deadline_at,
-                        uncertain=d.dispatch_status not in ("dispatched", "running")) for d in running],
-        "queue": [row(r.demand, position=i + 1, state=r.state, reason=r.reason, until=r.until) for i, r in enumerate(plan)]
-                 + [row(d, position=len(plan) + i + 1, state="scheduled", reason=None, until=d.scheduled_at) for i, d in enumerate(later)],
-        "truncated": truncated,
+        "running": running_rows,
+        "queue": shown[:limit],
+        "truncated": len(shown) > limit,
     }
 
 
@@ -2393,6 +2399,7 @@ async def _send_incubation_decision_task(db: AsyncSession, demand: AgentDemand, 
 class DispatchPlanRow:
     demand: AgentDemand
     # next | agent_running | agent_unavailable | agent_quota | agent_queued | blocked | waiting_slot
+    # (the queue view adds "scheduled" for items not yet due)
     state: str
     reason: str | None = None
     until: datetime | None = None
