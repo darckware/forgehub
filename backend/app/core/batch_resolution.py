@@ -53,7 +53,9 @@ BATCH_LOCK = 0x4D5347303830  # "MSG080"
 EXTERNAL_RUNTIMES = ("claude", "codex", "agy")
 ITEM_BODY = 1500
 ITEM_RESULT = 800
-MAX_PROMPT_CHARS = 200_000
+# The host-bridge refuses a prompt over 100,000 characters; the dispatch adds the agent's preamble
+# (≤ 8,000), the rules and the completion contract. The rest of the items go in the next batch.
+MAX_PROMPT_CHARS = 70_000
 VERBS = ("ARQUIVAR", "APROVAR", "RECUSAR", "MARCELO")
 # Upper-case verb and a "--" (or em dash) before the reason: a hedge like "#12: aprovar só depois
 # de X" is not a verdict (review 28/12). Lines count only inside the batch's own nonce block.

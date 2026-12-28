@@ -301,3 +301,7 @@ async def test_an_answer_without_the_block_is_a_failure_and_two_failures_stop_th
     async with AsyncSessionLocal() as db:
         assert not await batch._already_analyzed(db, await db.get(AgentDemand, demand.id))
         assert (await batch.run_batch_resolution(db))["started"] == 0  # stopped: a person looks first
+
+
+def test_a_batch_fits_the_bridge_prompt_limit():
+    assert batch.MAX_PROMPT_CHARS + len(batch.resolution_body([], "n")) + 8_000 + 2_000 < 100_000
