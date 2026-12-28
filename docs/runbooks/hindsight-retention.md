@@ -15,12 +15,13 @@ The Hindsight 0.8.4 instance has no document TTL. ForgeHub applies this policy t
 - Documents tagged `retention:keep` or `retention:permanent` are exempt. Add that tag
   in the Hindsight control plane before the document reaches 180 days.
 
-The Knowledge Base notes are drafts under `share/hindsight/compactados/`. They preserve
+The Knowledge Base notes are drafts under
+`shared/inbox/hindsight/compactados/`. They preserve
 Hindsight's extracted facts and provenance, but may contain outdated claims. Review
 and promote useful facts to the appropriate maintained note; do not treat an
 automatically generated draft as an approved procedure.
 
-Reviewed subjects live under `share/hindsight/assuntos/`, separate from compacted
+Reviewed subjects live under `shared/discoveries/hindsight/assuntos/`, separate from compacted
 drafts. A subject is removed from active Knowledge Base only when its Markdown
 frontmatter explicitly says `status: descontinuado` (or `status: discontinued`).
 Its compressed source remains recoverable for 60 days and is then purged. The
@@ -29,7 +30,10 @@ worker never infers discontinuation from age or an LLM response.
 ## Storage and recovery
 
 - Compressed originals and manifests: `/root/backup/hindsight-retention/` (root-only).
-- Knowledge Base drafts: `/root/.hermes/knowledge_base/share/hindsight/compactados/`.
+- Knowledge Base drafts: `/root/memory/knowledge_base/shared/inbox/hindsight/compactados/`.
+- Until 2026-12-28 the worker wrote to `share/` (typo for `shared/`), which fails Auditor
+  ECO-003. Moving those notes also requires updating `note_path` in each
+  `manifest.json`: with a stale path, purge keeps the compressed source forever.
 - Runtime summary: `/root/backup/hindsight-retention/status.json`, surfaced on the
   Hindsight card in ForgeHub.
 

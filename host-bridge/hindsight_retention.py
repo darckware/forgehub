@@ -25,6 +25,11 @@ from typing import Any
 
 ARCHIVE_ROOT = Path("/root/backup/hindsight-retention")
 KNOWLEDGE_ROOT = Path("/root/.hermes/knowledge_base")
+# The canonical shared root is "shared" (Foundation KNOWLEDGE_ARCHITECTURE.md); any other
+# top-level directory is Knowledge Base drift (Auditor ECO-003). Compacted notes are
+# unreviewed, so they wait in the inbox; reviewed subjects live under discoveries.
+COMPACTED_NOTES = Path("shared/inbox/hindsight/compactados")
+REVIEWED_TOPICS = Path("shared/discoveries/hindsight/assuntos")
 STATUS_PATH = ARCHIVE_ROOT / "status.json"
 PROTECTED_TAGS = {"retention:keep", "retention:permanent"}
 
@@ -118,7 +123,7 @@ class RetentionRunner:
         ).hexdigest()[:24]
         month = _instant(item["updated_at"]).strftime("%Y-%m")
         archive_dir = self.archive_root / bank_slug / month / document_hash
-        note = self.knowledge_root / "share" / "hindsight" / "compactados" / bank_slug / month / f"{document_hash}.md"
+        note = self.knowledge_root / COMPACTED_NOTES / bank_slug / month / f"{document_hash}.md"
         return archive_dir / "source.json.gz", archive_dir / "manifest.json", note
 
     def _compact(self, bank: str, item: dict) -> None:
@@ -195,7 +200,7 @@ class RetentionRunner:
         _write_atomic(manifest_path, json.dumps(manifest).encode())
 
     def _discontinued_topics(self) -> list[Path]:
-        root = self.knowledge_root / "share" / "hindsight" / "assuntos"
+        root = self.knowledge_root / REVIEWED_TOPICS
         topics = []
         for path in root.rglob("*.md"):
             if path.is_symlink() or not path.is_file():
