@@ -1141,19 +1141,21 @@ export default function DemandsPage() {
         onCancel={() => setReprocessConfirm(false)}
       />
       <MessageLabelsLegend open={legendOpen} onClose={() => setLegendOpen(false)} />
-      {/* Header on the same two columns as the content below it: the title
-          column is exactly the folder tree's width (w-80), so the filters
-          start where the reading pane starts instead of floating over the
-          split. Filters live here, not in the message action bar, because
-          they are global -- every tab renders the same filtered set. */}
-      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border/60 py-3 pr-4 max-md:pl-4 md:flex-nowrap">
-        <h1 className="flex items-center gap-2 text-xl font-semibold md:w-80 md:shrink-0 md:pl-4">
+      {/* Filters live here, not in the message action bar, because they are
+          global -- every tab renders the same filtered set. */}
+      {/* Two views since 2026-12-28: title and the Caixa | Tarefas dos agentes
+          switch on their own row (the same row the Agent tasks view shows),
+          the mailbox filters on the row below. */}
+      <div className="flex shrink-0 flex-wrap items-center gap-3 px-4 pt-3">
+        <h1 className="flex items-center gap-2 text-xl font-semibold">
           {t("inboxTitle")}
           <InboxIcon className="h-5 w-5" />
           {unreadCount > 0 && <Badge variant="destructive">{unreadCount} {t("new")}</Badge>}
         </h1>
+        <MessagesViewSwitch search={search} onSearch={setSearch} />
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border/60 px-4 py-3 md:flex-nowrap">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 max-md:basis-full">
-          <MessagesViewSwitch search={search} onSearch={setSearch} />
           <div className="relative min-w-0 flex-1 max-w-md max-md:max-w-none max-md:basis-full">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
