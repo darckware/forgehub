@@ -22,20 +22,20 @@ describe("automatic message labels", () => {
   });
   it("links genuine authorization and question decisions to their owning tab", () => {
     const row = { operator_destination: "agent_tasks", operator_decision: "authorization", operator_question_id: null } as Demand;
-    expect(operatorDestination(row)).toBe("/personal?tab=agent-work&workTab=approvals");
-    expect(operatorDestination({ ...row, operator_destination: "incubations" })).toBe("/personal?tab=agent-work&workTab=incubation&incubationView=decision");
-    expect(operatorDestination({ ...row, operator_destination: "moodle_approvals" })).toBe("/personal?tab=agent-work&workTab=approvals");
+    expect(operatorDestination(row)).toBe("/demands?tab=agent-work&workTab=approvals");
+    expect(operatorDestination({ ...row, operator_destination: "incubations" })).toBe("/demands?tab=agent-work&workTab=incubation&incubationView=decision");
+    expect(operatorDestination({ ...row, operator_destination: "moodle_approvals" })).toBe("/demands?tab=agent-work&workTab=approvals");
     const question = { ...row, operator_decision: "question" as const, operator_question_id: "question-42" };
-    expect(operatorDestination(question)).toBe("/personal?tab=agent-work&workTab=answers&questionId=question-42");
+    expect(operatorDestination(question)).toBe("/demands?tab=agent-work&workTab=answers&questionId=question-42");
     expect(operatorDestination({ ...question, operator_destination: "incubations" })).toContain("workTab=answers&questionId=question-42");
     expect(operatorDestination({ ...row, operator_decision: null })).toBeNull();
   });
   it("routes correction and reconciliation decisions to Decisões", () => {
     const row = { operator_destination: "agent_tasks", operator_decision: "correction", operator_question_id: null } as Demand;
-    expect(operatorDestination(row)).toBe("/personal?tab=agent-work&workTab=decisions");
+    expect(operatorDestination(row)).toBe("/demands?tab=agent-work&workTab=decisions");
     expect(operatorDestinationLabel(row)).toBe("decisions");
     const reconciliation = { ...row, operator_decision: "reconciliation" };
-    expect(operatorDestination(reconciliation)).toBe("/personal?tab=agent-work&workTab=decisions");
+    expect(operatorDestination(reconciliation)).toBe("/demands?tab=agent-work&workTab=decisions");
     expect(operatorDestinationLabel(reconciliation)).toBe("decisions");
     expect(operatorDestinationLabel({ ...row, operator_decision: "authorization" })).toBe("agent_tasks");
   });

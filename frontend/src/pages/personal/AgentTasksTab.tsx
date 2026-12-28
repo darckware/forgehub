@@ -261,7 +261,7 @@ export function AgentTasksTab() {
       {selected.dispatch_error && selected.dispatch_status !== "waiting_quota" && <p className="break-words text-sm text-destructive"><AlertCircle className="mr-1 inline h-4 w-4" />{selected.dispatch_error}</p>}
       {workState(selected) === "uncertain" && <p className="text-sm">{t("agentTasks.uncertainHint")}</p>}
       {selected.moodle_approval && <p className="text-sm rounded border p-3">{t("agentTasks.moodleRelated")} · {t(`agentTasks.moodleStates.${selected.moodle_approval.outcome === "completed" ? "completed" : selected.moodle_approval.state}`)}
-        <Link className="ml-2 underline" to="/personal?tab=agent-work&workTab=approvals">{t("agentTasks.groups.moodle")}</Link></p>}
+        <Link className="ml-2 underline" to="/demands?tab=agent-work&workTab=approvals">{t("agentTasks.groups.moodle")}</Link></p>}
       {selected.requires_approval && <p className="text-sm">{t("agentTasks.approvalHint")}</p>}
       {selected.decision_reason && <p className="whitespace-pre-wrap text-sm">{t("agentTasks.reason")}: {selected.decision_reason}</p>}
       {selected.dispatch_outcome && <p className="whitespace-pre-wrap break-words rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm">

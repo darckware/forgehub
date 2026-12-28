@@ -403,5 +403,11 @@
     "nothingEligible": "Ningún mensaje se ajusta a esta acción. Los mensajes activos, en ejecución o de evidencia nunca se incluyen.",
     "dismiss": "Cerrar aviso",
     "PENDING_WORK": "El trabajo aún no terminó y no entra en la limpieza. Decídalo en Personal → Tareas de los agentes o use Archivar en el propio mensaje."
+  },
+  "views": {
+    "label": "Vistas de Mensajes",
+    "mailbox": "Bandeja",
+    "agentWork": "Tareas de los agentes",
+    "pendingTitle": "{{count}} esperando a una persona"
   }
 }

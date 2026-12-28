@@ -22,11 +22,11 @@ export const MESSAGE_LABEL_GROUPS = {
 
 type OperatorDestinationLabel = "answers" | "decisions" | "agent_tasks" | "incubations" | "moodle_approvals";
 const OPERATOR_DESTINATION_PATHS: Record<OperatorDestinationLabel, string> = {
-  answers: "/personal?tab=agent-work&workTab=answers",
-  decisions: "/personal?tab=agent-work&workTab=decisions",
-  agent_tasks: "/personal?tab=agent-work&workTab=approvals",
-  incubations: "/personal?tab=agent-work&workTab=incubation&incubationView=decision",
-  moodle_approvals: "/personal?tab=agent-work&workTab=approvals",
+  answers: "/demands?tab=agent-work&workTab=answers",
+  decisions: "/demands?tab=agent-work&workTab=decisions",
+  agent_tasks: "/demands?tab=agent-work&workTab=approvals",
+  incubations: "/demands?tab=agent-work&workTab=incubation&incubationView=decision",
+  moodle_approvals: "/demands?tab=agent-work&workTab=approvals",
 };
 
 export function operatorDestinationLabel(item: {

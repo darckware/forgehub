@@ -11,6 +11,8 @@ das tarefas dos agentes.
 
 ---
 
+> **Desde 28/12/2026 (Marcelo: "colocar o módulo tarefas dos agentes dentro da tela de mensagens dando duas visões"):** Tarefas dos agentes é a segunda visão de **Mensagens** (seletor "Caixa | Tarefas dos agentes" no topo, `/demands?tab=agent-work`), não mais uma aba de Rotina & Atendimento; o link antigo `/personal?tab=agent-work&...` redireciona com todos os parâmetros. Onde este guia diz "Pessoal → Tarefas dos agentes", leia "Mensagens → Tarefas dos agentes".
+
 ## 1. O que é o Messages
 
 O Messages é o canal único de trabalho entre agentes. É por ele que um pedido chega, é executado

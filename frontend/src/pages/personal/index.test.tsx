@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PersonalPage from "./index";
 
@@ -121,5 +121,21 @@ describe("PersonalPage TasksTab generate agent task", () => {
     await waitFor(() => {
       expect(screen.queryByPlaceholderText("tasks.instructionPlaceholder")).not.toBeInTheDocument();
     });
+  });
+
+  it("sends the old Agent tasks tab to the Messages view, keeping its parameters", () => {
+    function Where() {
+      const location = useLocation();
+      return <output data-testid="where">{location.pathname}{location.search}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={["/personal?tab=agent-work&workTab=approvals&brief=b-1"]}>
+        <Routes>
+          <Route path="/personal" element={<PersonalPage />} />
+          <Route path="/demands" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("where")).toHaveTextContent("/demands?tab=agent-work&workTab=approvals&brief=b-1");
   });
 });

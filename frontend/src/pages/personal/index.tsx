@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import {
   Archive,
   ArchiveRestore,
@@ -52,7 +52,6 @@ import { WhatsAppGroupsTab } from "./WhatsAppGroupsTab";
 import { ContactsTab } from "./ContactsTab";
 import { SuggestionsTab } from "./SuggestionsTab";
 import { MaiaTab } from "./MaiaTab";
-import { AgentTasksTab } from "./AgentTasksTab";
 import { LocationTab } from "./LocationTab";
 import { OccurrencesTab } from "./OccurrencesTab";
 import { ServiceRulesTab } from "./ServiceRulesTab";
@@ -98,13 +97,15 @@ export default function PersonalPage() {
     }, { replace: true });
   };
   const del = usePersonalDeleteViewModel();
+  // Agent Tasks moved into Messages as its second view (2026-12-28); old
+  // links (?tab=agent-work&...) land there with every parameter kept.
+  if (params.get("tab") === "agent-work") return <Navigate to={`/demands?${params.toString()}`} replace />;
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("title")} description={t("description")} icon={<ListTodo className="h-6 w-6" />} />
       <Tabs value={tab} onValueChange={openTab}>
         <TabsList className="flex h-auto w-full flex-wrap items-center justify-start gap-1 max-md:flex-nowrap max-md:overflow-x-auto">
-          <TabsTrigger value="agent-work" className="gap-1.5"><Bot className="h-4 w-4 shrink-0" />{t("tabs.agentWork")}</TabsTrigger>
           <TabsTrigger value="tasks" className="gap-1.5"><ListTodo className="h-4 w-4 shrink-0" />{t("tabs.tasksAndDemands")}</TabsTrigger>
           <TabsTrigger value="occurrences" className="gap-1.5"><ClipboardPlus className="h-4 w-4 shrink-0" />{t("tabs.occurrences")}</TabsTrigger>
           <TabsTrigger value="agenda" className="gap-1.5"><CalendarDays className="h-4 w-4 shrink-0" />{t("tabs.agenda")}</TabsTrigger>
@@ -117,7 +118,6 @@ export default function PersonalPage() {
           <TabsTrigger value="location" className="gap-1.5"><MapPin className="h-4 w-4 shrink-0" />{t("tabs.location")}</TabsTrigger>
         </TabsList>
         <TabsContent value="occurrences"><OccurrencesTab /></TabsContent>
-        <TabsContent value="agent-work"><AgentTasksTab /></TabsContent>
         <TabsContent value="tasks">
           <div className="flex flex-wrap items-center gap-2 pt-4" role="tablist" aria-label={t("tabs.tasksAndDemands")}>
             <Button

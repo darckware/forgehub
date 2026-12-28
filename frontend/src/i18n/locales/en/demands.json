@@ -403,5 +403,11 @@
     "nothingEligible": "No message fits this action. Active, running or evidence messages are never included.",
     "dismiss": "Dismiss",
     "PENDING_WORK": "The work isn't finished, so cleanup leaves it out. Decide it in Personal → Agent tasks or use Archive on the message itself."
+  },
+  "views": {
+    "label": "Messages views",
+    "mailbox": "Mailbox",
+    "agentWork": "Agent tasks",
+    "pendingTitle": "{{count}} waiting on a person"
   }
 }

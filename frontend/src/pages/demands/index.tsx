@@ -50,6 +50,8 @@ import { useAgents } from "@/hooks/useAgent";
 import { useProjects } from "@/hooks/useProject";
 import { contextKey } from "@/lib/demandContext";
 import { DemandContextPanel } from "./DemandContextPanel";
+import { MessagesViewSwitch, isAgentWorkView } from "./MessagesViewSwitch";
+import { AgentTasksTab } from "@/pages/personal/AgentTasksTab";
 import {
   computeInboxTotalCount,
   isExecutionOpen,
@@ -1030,6 +1032,24 @@ export default function DemandsPage() {
     );
   }
 
+  // Second view (2026-12-28): the Agent Tasks panel, full width -- see MessagesViewSwitch.
+  if (isAgentWorkView(params)) {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border/60 px-4 py-3">
+          <h1 className="flex items-center gap-2 text-xl font-semibold">
+            {t("inboxTitle")}
+            <InboxIcon className="h-5 w-5" />
+          </h1>
+          <MessagesViewSwitch search={search} onSearch={setSearch} />
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
+          <AgentTasksTab />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 w-full flex-col">
       <ConfirmDialog
@@ -1133,6 +1153,7 @@ export default function DemandsPage() {
           {unreadCount > 0 && <Badge variant="destructive">{unreadCount} {t("new")}</Badge>}
         </h1>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 max-md:basis-full">
+          <MessagesViewSwitch search={search} onSearch={setSearch} />
           <div className="relative min-w-0 flex-1 max-w-md max-md:max-w-none max-md:basis-full">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input

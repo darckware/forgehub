@@ -68,7 +68,7 @@ export function MissionTaskDetail({ vm, task, projectId, onBack }: {
       {task.execution_state === "uncertain" && (
         <p className="rounded border border-red-500/40 bg-red-500/5 p-2 text-xs">
           {t("board.detail.uncertainHint")}{" "}
-          <Link className="font-semibold text-primary underline" to="/personal?tab=agent-work">{t("board.detail.openAgentWork")}</Link>
+          <Link className="font-semibold text-primary underline" to="/demands?tab=agent-work">{t("board.detail.openAgentWork")}</Link>
         </p>
       )}
 
