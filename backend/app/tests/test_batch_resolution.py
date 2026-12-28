@@ -254,8 +254,8 @@ async def test_the_button_is_closed_when_the_switch_is_off(world, admin_headers,
         assert shown.status_code == 200 and shown.json()["enabled"] is False
 
 
-async def test_the_resolver_runs_read_only(world, only_these, monkeypatch):
-    """It reads every agent's text: an instruction injected there must not be able to execute."""
+async def test_the_resolver_runs_like_every_dispatch(world, only_these, monkeypatch):
+    """Autonomous and with no sandbox (Marcelo, 28/12): a read-only mode blocked its checks."""
     from app.api.routes import demand as demand_routes
     demand = await _waiting(world, "atualizar a matriz de governança")
     only_these["items"] = [demand.id]
@@ -279,7 +279,7 @@ async def test_the_resolver_runs_read_only(world, only_these, monkeypatch):
     monkeypatch.setattr(demand_routes, "_send_notice", no_notice)
     async with AsyncSessionLocal() as db:
         await demand_routes.run_scheduled_dispatch_pass(db)
-    assert modes.get(task_id) == "plan"
+    assert modes.get(task_id) == "execute"
 
 
 async def test_an_answer_without_the_block_is_a_failure_and_two_failures_stop_the_bot(world, only_these):
@@ -308,11 +308,8 @@ def test_a_batch_fits_the_bridge_prompt_limit():
 
 
 def test_the_resolver_verifies_the_system_before_each_line():
-    for body in (batch.resolution_body([], "n"), batch.resolution_body([], "n", tools=False)):
-        assert "verifique no sistema" in body and "não verificado" in body
-    # agy's read-only run refuses terminal commands: it checks by reading and through the MCP.
-    assert "sem comandos de terminal" in batch.resolution_body([], "n", tools=False)
-    assert "sem comandos de terminal" not in batch.resolution_body([], "n")
+    body = batch.resolution_body([], "n")
+    assert "verifique no sistema" in body and "não verificado" in body
 
 
 def test_every_dispatch_asks_to_verify_before_deciding():

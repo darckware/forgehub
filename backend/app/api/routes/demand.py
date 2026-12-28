@@ -1891,10 +1891,6 @@ async def _execute_dispatch(
                     restriction['runtime_intent'] = await resolve_runtime_intent(db, attempt.task_id, target_agent_id)
                 except ValueError as exc:
                     raise AgentRunDispatchError(str(exc)) from exc
-        if (demand.context_area or "").startswith("batch_resolution:"):
-            # MSG-080 review: the resolver reads every agent's text; a read-only run (claude plan,
-            # codex read-only sandbox, agy plan) means an injected instruction can't execute.
-            restriction["mode"] = "plan"
         run = await dispatch_agent_run(run_id, agent, with_completion_contract(prompt), project_path, **restriction)
     except AgentRunDispatchError as exc:
         demand.dispatch_attempts = (demand.dispatch_attempts or 0) + 1
