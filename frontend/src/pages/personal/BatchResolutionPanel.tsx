@@ -113,6 +113,12 @@ export function BatchResolutionView({ vm }: { vm: BatchResolutionViewModel }) {
       confirmLabel={pending?.kind === "answer" ? t("agentTasks.batch.answer") : t("agentTasks.batch.apply")}
       loading={vm.status === "applying"}
       onCancel={() => setPending(null)}
+      children={pending?.kind === "apply" && outcome ? <ul aria-label={t("agentTasks.batch.confirmList")} className="max-h-60 space-y-1 overflow-y-auto text-sm">
+        {outcome.owner.filter(r => pending.numbers.includes(r.number)).map(r => <li key={r.number} className="break-words">
+          <span className="font-medium">#{r.number}</span> · {verb(r.verb)} — {r.why}
+          {r.detail && <span className={r.detail.startsWith("crítica") ? "block font-medium text-destructive" : "block text-muted-foreground"}>{r.detail}</span>}
+        </li>)}
+      </ul> : undefined}
       onConfirm={() => {
         if (pending?.kind === "apply") vm.apply(pending.numbers);
         if (pending?.kind === "answer") vm.answer(pending.id, pending.text);

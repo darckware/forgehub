@@ -49,13 +49,18 @@ EV_SETTLED = "batch_resolution_settled"
 EV_OWNER_APPLIED = "batch_resolution_owner_applied"
 ITEM_EVENT = "batch_resolution"  # demand_batch_resolution on each item (record_transition prefix)
 ACTOR = "system:batch-resolution"
+BATCH_LOCK = 0x4D5347303830  # "MSG080"
 EXTERNAL_RUNTIMES = ("claude", "codex", "agy")
 ITEM_BODY = 1500
 ITEM_RESULT = 800
+MAX_PROMPT_CHARS = 200_000
 VERBS = ("ARQUIVAR", "APROVAR", "RECUSAR", "MARCELO")
-ITEM_LINE = re.compile(r"^\s*#\s*(\d+)\s*[:\-–—]\s*(ARQUIVAR|APROVAR|RECUSAR|MARCELO)\b\s*(?:--|—|–|-|:)?\s*(.*)$",
-                       re.IGNORECASE)
-QUESTION_LINE = re.compile(r"^\s*P\s*(\d+)\s*[:\-–—]\s*(RESPONDER|MARCELO)\b\s*(?:--|—|–|-|:)?\s*(.*)$", re.IGNORECASE)
+# Upper-case verb and a "--" (or em dash) before the reason: a hedge like "#12: aprovar só depois
+# de X" is not a verdict (review 28/12). Lines count only inside the batch's own nonce block.
+ITEM_LINE = re.compile(r"^#(\d+):\s*(ARQUIVAR|APROVAR|RECUSAR|MARCELO)\s+(?:--|—)\s*(\S.*)$")
+QUESTION_LINE = re.compile(r"^P(\d+):\s*(RESPONDER|MARCELO)\s+(?:--|—)\s*(\S.*)$")
+# Agent text quoted in the data can't pass for a verdict line.
+_VERDICT_LIKE = re.compile(r"(?m)^(\s*)(#\s*\d+\s*[:\-–—]|P\s*\d+\s*[:\-–—])")
 # Areas with a flow of their own: never part of a batch.
 EXCLUDED_AREAS = ("mission:", "auth_review:", AREA_PREFIX, "sti_approval:")
 
@@ -65,14 +70,22 @@ def now_utc() -> datetime:
 
 
 def critical_reason(demand: AgentDemand) -> str | None:
-    """Why approving this needs Marcelo (MSG-073), by code. Only what is being ASKED counts: the
-    subject and the authorization asked (``outcome_note``); the body only when nothing was asked
-    in words (an approval requested at creation). Scanning every body sent all 25 items of
-    28/12 to Marcelo for a word in a quoted log."""
+    """Why approving this needs Marcelo (MSG-073), by code. What is ASKED counts: the subject and
+    the authorization asked (``outcome_note``), plus the hard subset of the body (deploy, push,
+    secrets, restart...); the whole body only when nothing was asked in words. Scanning every
+    body sent all 25 items of 28/12 to Marcelo for a word in a quoted log."""
     from app.core.authorization_review import owner_reason
-    if (demand.context_area or "").startswith("mission:"):
+    from app.core.instructor_group import GROUP_CHANNEL
+    area = demand.context_area or ""
+    if area.startswith("mission:"):
         return "autorização de missão é do Marcelo"
-    return owner_reason(demand, routine=bool((demand.outcome_note or "").strip()))
+    if area.startswith("agent_action:"):
+        # Approving one makes the backend execute it (a query on any database, a restart).
+        return "ação que o próprio ForgeHub executa ao aprovar"
+    if demand.channel == GROUP_CHANNEL:
+        return "demanda de grupo do WhatsApp"
+    asked = bool((demand.outcome_note or "").strip())
+    return owner_reason(demand, routine=asked, hard_body=asked)
 
 
 def fingerprint(demand: AgentDemand) -> str:
@@ -80,7 +93,9 @@ def fingerprint(demand: AgentDemand) -> str:
     parts = [demand.status, demand.origin_type, demand.dispatch_status, demand.approval_status,
              str(demand.requires_approval), str(demand.dispatch_attempts or 0), str(demand.agent_run_id or ""),
              demand.incubation_state or "", demand.subject or "", demand.body or "", demand.outcome_note or "",
-             str(demand.target_agent_id or "")]
+             str(demand.target_agent_id or ""), str(demand.from_agent_id or ""), demand.working_path or "",
+             str(demand.project_id or ""), demand.command_text or "", demand.context_area or "",
+             str(demand.requires_response), demand.channel or "", str(demand.consolidated_into_id or "")]
     return hashlib.sha256("\x1f".join(p or "" for p in parts).encode()).hexdigest()[:32]
 
 
@@ -97,11 +112,19 @@ def _not_excluded(demand=AgentDemand):
 
 
 async def _already_analyzed(db: AsyncSession, demand: AgentDemand) -> bool:
-    """The bot doesn't send the same item again while nothing changed since the last batch."""
-    last = await db.scalar(select(AuditEvent.payload).where(
+    """The bot doesn't send the same item again while nothing changed since the last batch, nor
+    one Marcelo restored after a batch acted on it (no archive-restore loop; the button still can)."""
+    last = (await db.execute(select(AuditEvent.payload, AuditEvent.created_at).where(
         AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == demand.id,
-        AuditEvent.event_type == f"demand_{ITEM_EVENT}").order_by(AuditEvent.created_at.desc()).limit(1))
-    return bool(last) and last.get("fingerprint") == fingerprint(demand)
+        AuditEvent.event_type == f"demand_{ITEM_EVENT}").order_by(AuditEvent.created_at.desc()).limit(1))).first()
+    if last is None:
+        return False
+    restored = await db.scalar(select(AuditEvent.id).where(
+        AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == demand.id,
+        AuditEvent.event_type == "demand_restore", AuditEvent.created_at > last.created_at).limit(1))
+    if restored is not None:
+        return True
+    return (last.payload or {}).get("fingerprint") == fingerprint(demand)
 
 
 async def collect(db: AsyncSession, *, only_new: bool = False, limit: int | None = None):
@@ -127,9 +150,11 @@ async def collect(db: AsyncSession, *, only_new: bool = False, limit: int | None
 
 
 async def _proposed_questions(db: AsyncSession) -> set[uuid.UUID]:
+    """Questions a finished batch already proposed an answer for (a failed batch proposed none)."""
     rows = (await db.scalars(select(AuditEvent.payload).where(AuditEvent.entity_type == ENTITY,
-        AuditEvent.event_type == EV_REQUESTED).order_by(AuditEvent.created_at.desc()).limit(20))).all()
-    return {uuid.UUID(q["id"]) for payload in rows for q in (payload or {}).get("questions", [])}
+        AuditEvent.event_type == EV_SETTLED).order_by(AuditEvent.created_at.desc()).limit(20))).all()
+    return {uuid.UUID(q["id"]) for payload in rows if (payload or {}).get("status") == "completed"
+            for q in payload.get("questions", []) if q.get("verb")}
 
 
 async def resolvers(db: AsyncSession) -> list[Agent]:
@@ -170,7 +195,7 @@ async def running_batch(db: AsyncSession) -> AgentDemand | None:
 
 def _short(text: str | None, limit: int) -> str:
     from app.core.authorization_review import _data
-    return _data(text, limit).strip()
+    return _VERDICT_LIKE.sub(lambda m: f"{m[1]}(citado) {m[2]}", _data(text, limit)).strip()
 
 
 async def _item_block(db: AsyncSession, kind: str, demand: AgentDemand, names: dict) -> str:
@@ -226,7 +251,7 @@ RULES = """Regras do Marcelo que já valem (não pergunte de novo):
 - O agente decide a própria incubação."""
 
 
-def resolution_body(blocks: list[str]) -> str:
+def resolution_body(blocks: list[str], nonce: str) -> str:
     return (
         "Resolução em lote das pendências (regra MSG-080). Você recebe TUDO o que espera uma pessoa: "
         "aprovações, tarefas travadas e perguntas dos agentes. Analise em conjunto: junte por assunto, ache "
@@ -237,7 +262,8 @@ def resolution_body(blocks: list[str]) -> str:
         "<<<dados>>>\n" + "\n\n".join(blocks) + "\n<<<fim>>>\n\n"
         "Responda assim:\n"
         "1. Um resumo curto por assunto (o que está acontecendo e o que você recomenda).\n"
-        "2. Uma linha por item, sozinha, exatamente neste formato:\n"
+        f"2. Depois do resumo, a linha <<<resolucao {nonce}>>>, as linhas abaixo e a linha <<<fim {nonce}>>>.\n"
+        "Uma linha por item, sozinha, exatamente neste formato (verbo em maiúsculas, -- antes do motivo):\n"
         "#<número>: ARQUIVAR -- <motivo>\n"
         "#<número>: APROVAR -- <motivo>\n"
         "#<número>: RECUSAR -- <o que o agente deve fazer em vez disso>\n"
@@ -247,13 +273,16 @@ def resolution_body(blocks: list[str]) -> str:
         "P<número>: RESPONDER -- <a resposta que você propõe ao Marcelo>\n"
         "P<número>: MARCELO -- <por que só ele pode responder>\n"
         "A resposta é só proposta: o Marcelo confirma.\n"
-        "Termine com STATUS: DONE."
+        f"Só valem as linhas entre <<<resolucao {nonce}>>> e <<<fim {nonce}>>>. Termine com STATUS: DONE."
     )
 
 
 async def start_batch(db: AsyncSession, *, actor: str, chosen: str | None = None,
                       only_new: bool = False) -> AgentDemand | None:
     """Create the batch Task. None when there is nothing to send; ValueError on a refusal."""
+    from sqlalchemy import text
+    # The bot and a click can't both pass the check below (review 28/12).
+    await db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": BATCH_LOCK})
     if await running_batch(db) is not None:
         raise ValueError("BATCH_RUNNING")
     items, questions = await collect(db, only_new=only_new)
@@ -262,20 +291,29 @@ async def start_batch(db: AsyncSession, *, actor: str, chosen: str | None = None
     resolver = await _pick_resolver(db, chosen)
     ids = {d.target_agent_id for _, d in items} | {d.from_agent_id for _, d in items} | {q.agent_id for q in questions}
     names = dict((await db.execute(select(Agent.id, Agent.name).where(Agent.id.in_([i for i in ids if i])))).all())
-    blocks = [await _item_block(db, kind, demand, names) for kind, demand in items]
+    blocks, kept, size = [], [], 0
+    for kind, demand in items:
+        block = await _item_block(db, kind, demand, names)
+        if size + len(block) > MAX_PROMPT_CHARS:
+            break  # the rest goes in the next batch
+        blocks.append(block)
+        kept.append((kind, demand))
+        size += len(block)
+    items = kept
     blocks += [_question_block(q, names) for q in questions]
     batch_id = uuid.uuid4()
+    nonce = uuid.uuid4().hex[:10]
     task = AgentDemand(
         from_agent=resolver.profile_slug or resolver.name, from_agent_id=resolver.id, target_agent_id=resolver.id,
         fixed_agent=True, origin_type="task", channel="agent", requires_response=False,
         subject=f"Resolver pendências em lote: {len(items)} tarefas e {len(questions)} perguntas"[:255],
-        body=resolution_body(blocks), context_area=f"{AREA_PREFIX}{batch_id}",
+        body=resolution_body(blocks, nonce), context_area=f"{AREA_PREFIX}{batch_id}",
         requested_by="agent:batch-resolution", scheduled_at=now_utc(),
         working_path=settings.AGENT_RUNTIME_PATHS.get(resolver.runtime_type or "", "/root") or "/root")
     db.add(task)
     await db.flush()
     db.add(AuditEvent(entity_type=ENTITY, entity_id=task.id, event_type=EV_REQUESTED, actor=actor, payload={
-        "batch_id": str(batch_id), "task_number": task.number, "resolver": resolver.profile_slug,
+        "batch_id": str(batch_id), "task_number": task.number, "resolver": resolver.profile_slug, "nonce": nonce,
         "items": [{"id": str(d.id), "number": d.number, "kind": kind, "fingerprint": fingerprint(d)} for kind, d in items],
         "questions": [{"id": str(q.id), "number": q.number} for q in questions]}))
     for kind, demand in items:
@@ -288,11 +326,19 @@ async def start_batch(db: AsyncSession, *, actor: str, chosen: str | None = None
     return task
 
 
-def parse(result: str) -> tuple[dict[int, tuple[str, str]], dict[int, tuple[str, str]]]:
-    """Item and question lines; the first line for a number wins, markdown stripped."""
+def parse(result: str, nonce: str) -> tuple[dict[int, tuple[str, str]], dict[int, tuple[str, str]]]:
+    """Item and question lines inside the batch's own nonce block (the last one), markdown
+    stripped; the first line for a number wins. No block, no verdicts."""
     items: dict[int, tuple[str, str]] = {}
     questions: dict[int, tuple[str, str]] = {}
-    for raw in (result or "").splitlines():
+    text = result or ""
+    start, end = f"<<<resolucao {nonce}>>>", f"<<<fim {nonce}>>>"
+    begin = text.rfind(start)
+    if not nonce or begin < 0:
+        return items, questions
+    stop = text.find(end, begin)
+    block = text[begin + len(start): stop if stop >= 0 else len(text)]
+    for raw in block.splitlines():
         line = re.sub(r"[*_`>]", "", raw).strip().lstrip("-• ").strip()
         match = ITEM_LINE.match(line)
         if match:
@@ -333,6 +379,9 @@ async def _apply(db: AsyncSession, demand: AgentDemand, verb: str, why: str, *, 
     if critical and not allow_critical:
         return "owner", f"crítica ({critical}): aprovar é com você"
     if demand.dispatch_status == "failed":
+        # Approve's own preconditions first: a retry authorized but never queued is a limbo.
+        if demand.target_agent_id is None or not (demand.working_path or "").strip():
+            return "owner", "sem agente ou pasta de trabalho: não dá para pôr na fila"
         await _decide(db, demand, "authorize_retry", reason, actor,
                       evidence_ref=f"messages:#{task_number}")
         await db.refresh(demand)
@@ -358,38 +407,57 @@ async def settle(db: AsyncSession, task: AgentDemand, request: AuditEvent) -> di
     # Every decide_demand commits, which expires these: read them once, now.
     task_id, task_number = task.id, task.number
     outcome = {"status": "completed", "applied": [], "owner": [], "skipped": [], "unanswered": [], "questions": []}
+
+    async def mark(entry_id: str, step: str, extra: dict | None = None) -> str | None:
+        """Item history. A batch that failed analysed nothing: no fingerprint, so the bot sends it
+        again. An item the resolver saw and left without a line keeps it (no batch every 30 min)."""
+        demand = await _locked(db, uuid.UUID(entry_id))
+        if demand is None:
+            return None
+        current = fingerprint(demand)
+        record_transition(db, demand, ITEM_EVENT, actor=ACTOR, extra={
+            "batch_task": task_number, "step": step, "fingerprint": None if step == "not_analysed" else current,
+            **(extra or {})})
+        await db.commit()
+        return current
+
     if task.dispatch_status != "completed":
         outcome["status"] = "failed"
         outcome["error"] = (task.dispatch_error or "a resolução não terminou")[:500]
+        for entry in snapshot:
+            await mark(entry["id"], "not_analysed")
     else:
-        lines, answers = parse(task.dispatch_result or "")
+        lines, answers = parse(task.dispatch_result or "", payload.get("nonce") or "")
         actor = f"agent:{resolver}"
         for entry in snapshot:
             number = entry["number"]
             if number not in lines:
                 outcome["unanswered"].append({"number": number, "id": entry["id"]})
+                await mark(entry["id"], "unanswered")
                 continue
             verb, why = lines[number]
             row = {"number": number, "id": entry["id"], "verb": verb, "why": why}
-            demand = await _locked(db, uuid.UUID(entry["id"]))
-            if demand is None or demand.status == "archived" or fingerprint(demand) != entry["fingerprint"]:
-                outcome["skipped"].append({**row, "detail": "mudou depois do lote"})
-                await db.rollback()
-                continue
             try:
-                result, detail = await _apply(db, demand, verb, why, actor=actor,
-                                              task_number=task_number, allow_critical=False)
-            except Exception as exc:  # WorkflowBlocked, HTTPException, validation
-                await db.rollback()
-                detail = str(getattr(exc, "detail", None) or exc)[:300]
-                result = "owner"
                 demand = await _locked(db, uuid.UUID(entry["id"]))
-            outcome["applied" if result == "applied" else "owner"].append({**row, "detail": detail})
-            if demand is not None and result == "owner":
-                record_transition(db, demand, ITEM_EVENT, actor=ACTOR, extra={
-                    "batch_task": task_number, "fingerprint": fingerprint(demand), "step": "owner",
-                    "recommendation": verb, "why": why, "detail": detail})
-                await db.commit()
+                if demand is None or demand.status == "archived" or fingerprint(demand) != entry["fingerprint"]:
+                    outcome["skipped"].append({**row, "detail": "mudou depois do lote"})
+                    await db.rollback()
+                    continue
+                try:
+                    result, detail = await _apply(db, demand, verb, why, actor=actor,
+                                                  task_number=task_number, allow_critical=False)
+                except Exception as exc:  # WorkflowBlocked, HTTPException, validation
+                    await db.rollback()
+                    detail = str(getattr(exc, "detail", None) or exc)[:300]
+                    result = "owner"
+                step = "applied" if result == "applied" else "owner"
+                # The fingerprint after this step: an item left half-done (retry authorized, approve
+                # refused) can still be applied by Marcelo, and an applied one isn't resent.
+                current = await mark(entry["id"], step, {"recommendation": verb, "why": why, "detail": detail})
+                outcome[step].append({**row, "detail": detail, "fingerprint": current})
+            except Exception as exc:  # one item never stops the batch from settling
+                await db.rollback()
+                outcome["skipped"].append({**row, "detail": f"erro ao aplicar: {str(exc)[:200]}"})
         known = {q["number"]: q["id"] for q in payload.get("questions", [])}
         for number, qid in known.items():
             verb, text = answers.get(number, ("", ""))
@@ -417,7 +485,8 @@ async def apply_owner_recommendations(db: AsyncSession, task: AgentDemand, numbe
             result["skipped"].append({"number": number, "detail": "sem recomendação aplicável"})
             continue
         demand = await _locked(db, uuid.UUID(snapshot[number]["id"]))
-        if demand is None or demand.status == "archived" or fingerprint(demand) != snapshot[number]["fingerprint"]:
+        expected = row.get("fingerprint") or snapshot[number]["fingerprint"]
+        if demand is None or demand.status == "archived" or fingerprint(demand) != expected:
             await db.rollback()
             result["skipped"].append({"number": number, "detail": "mudou depois do lote"})
             continue

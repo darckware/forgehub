@@ -48,6 +48,9 @@ describe("BatchResolutionView", () => {
     expect(within(forYou).getAllByRole("button", { name: "Aplicar recomendação" })).toHaveLength(1);
     fireEvent.click(within(forYou).getByRole("button", { name: "Aplicar recomendação" }));
     expect(model.apply).not.toHaveBeenCalled();
+    const list = within(screen.getByRole("dialog")).getByRole("list", { name: "Itens que serão aplicados" });
+    expect(within(list).getByText("crítica")).toBeInTheDocument();
+    expect(within(list).queryByText(/42855/)).not.toBeInTheDocument();
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Aplicar recomendação" }));
     expect(model.apply).toHaveBeenCalledWith([42869]);
 

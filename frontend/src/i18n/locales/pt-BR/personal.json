@@ -850,7 +850,8 @@
         "RECUSAR": "Recusar",
         "MARCELO": "Sua decisão",
         "RESPONDER": "Responder"
-      }
+      },
+      "confirmList": "Itens que serão aplicados"
     }
   },
   "location": {

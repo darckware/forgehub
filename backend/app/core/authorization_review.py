@@ -88,7 +88,16 @@ _DESTRUCTIVE = re.compile(
 )
 
 
-def owner_reason(demand: AgentDemand, *, routine: bool = False) -> str | None:
+# Scanned in the body even when only the ask is otherwise read (MSG-073 narrowing, review 28/12):
+# the actions that can't be undone or leave the machine, not the broad words quoted logs carry.
+_HARD = re.compile(
+    r"(?i)\b(rm\s+-r\w*|drop\s+(table|database|schema)|truncate|delete\s+from|deploy\w*|git\s+push|push\s+origin|"
+    r"merge\s+(na|to|into)\s+\w+|secrets?|senhas?|passwords?|credencia\w*|restaur\w*\s+(o\s+)?banco|"
+    r"restart\w*|reinici\w*|whatsapp|cliente\w*)\b|\.env\b"
+)
+
+
+def owner_reason(demand: AgentDemand, *, routine: bool = False, hard_body: bool = False) -> str | None:
     """Why only Marcelo may decide this item, decided by code; None otherwise.
 
     The body is scanned too, except for a routine run: its body is the routine's standing
@@ -104,6 +113,10 @@ def owner_reason(demand: AgentDemand, *, routine: bool = False) -> str | None:
     match = _DESTRUCTIVE.search(text)
     if match:
         return f"ação possivelmente destrutiva ou reservada a você (\"{match[0]}\")"
+    if hard_body and not area.startswith("agent_action:"):
+        match = _HARD.search(demand.body or "")
+        if match:
+            return f"a tarefa original tem ação reservada a você (\"{match[0]}\")"
     return None
 
 
@@ -308,7 +321,8 @@ async def _review_one(db: AsyncSession, demand: AgentDemand, now: datetime, coun
     # Only what is asked counts (MSG-073, 28/12/2026): with an authorization asked in words, the
     # body (the original task, often quoting logs) is not scanned -- it sent every item to Marcelo.
     asked = bool((demand.outcome_note or "").strip())
-    by_owner = owner_reason(demand, routine=asked or await _routine_id(db, demand.id) is not None)
+    is_routine = await _routine_id(db, demand.id) is not None
+    by_owner = owner_reason(demand, routine=asked or is_routine, hard_body=asked and not is_routine)
     if by_owner:
         _record(db, demand, EV_ESCALATED, {"why": by_owner})
         counts["escalated"] += 1

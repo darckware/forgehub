@@ -850,7 +850,8 @@
         "RECUSAR": "Refuse",
         "MARCELO": "Your decision",
         "RESPONDER": "Answer"
-      }
+      },
+      "confirmList": "Items to be applied"
     }
   },
   "location": {
