@@ -519,3 +519,75 @@ async def test_failed_self_mission_keeps_failure_on_original(agent, monkeypatch)
         assert note is None
         assert demand.dispatch_status == "failed"
         await session.rollback()
+
+
+# --- MSG-079: channel=telegram on a message to yourself is not a send ----------
+
+
+async def _submit(slug: str, *, to: str | None = None, **fields):
+    from httpx import ASGITransport, AsyncClient
+
+    from app.main import app
+
+    payload = {
+        "from_agent": slug, "target_agent_slug": to or slug, "origin_type": "task",
+        "subject": f"Briefing noturno {uuid.uuid4().hex[:6]}", "body": "Marcelo, saúde do ecossistema: ok.",
+        # Far ahead, so no dispatch can pick it up.
+        "scheduled_at": "2099-01-01T00:00:00Z", **fields,
+    }
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        return await client.post(
+            "/api/v1/demands/submit", json=payload,
+            headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN},
+        )
+
+
+async def _slug_and_count(agent_id) -> tuple[str, int]:
+    async with AsyncSessionLocal() as session:
+        slug = (await session.get(Agent, agent_id)).profile_slug
+        rows = (await session.execute(
+            select(AgentDemand.id).where(AgentDemand.target_agent_id == agent_id)
+        )).scalars().all()
+        return slug, len(rows)
+
+
+async def test_self_task_with_a_name_as_telegram_chat_is_refused_and_creates_nothing(agent):
+    """#42867: Athos 'sent' the briefing to telegram/Marcelo and it ran as his own Task."""
+    slug, _ = await _slug_and_count(agent)
+    for ref in ("Marcelo", slug, "telegram", " ", None):
+        response = await _submit(slug, channel="telegram", channel_ref=ref)
+        assert response.status_code == 422, (ref, response.text)
+        assert response.json()["detail"]["code"] == "TELEGRAM_SELF_TASK"
+    assert (await _slug_and_count(agent))[1] == 0
+
+
+async def test_real_chat_explicit_request_and_plain_self_task_are_still_accepted(agent):
+    slug, _ = await _slug_and_count(agent)
+    for fields in (
+        {"channel": "telegram", "channel_ref": "1085550644"},
+        {"channel": "telegram", "channel_ref": "-1001234567890"},
+        {"channel": "telegram", "channel_ref": "@canal"},
+        {"channel": "telegram", "channel_ref": "Marcelo", "body": "Confira o backup e me responda no telegram."},
+        {},
+    ):
+        response = await _submit(slug, **fields)
+        assert response.status_code == 201, (fields, response.text)
+
+
+async def test_telegram_metadata_on_a_task_for_another_agent_is_still_accepted(agent):
+    async with AsyncSessionLocal() as session:
+        other = Agent(name=f"Other {uuid.uuid4().hex[:8]}", agent_type="executor",
+                      runtime_type="claude", profile_slug=f"fb-other-{uuid.uuid4().hex[:8]}")
+        session.add(other)
+        await session.commit()
+        other_id, other_slug = other.id, other.profile_slug
+    try:
+        # The fixture agent is the recipient, so its cleanup removes the message.
+        slug, _ = await _slug_and_count(agent)
+        response = await _submit(other_slug, to=slug, channel="telegram", channel_ref="Marcelo")
+        assert response.status_code == 201, response.text
+    finally:
+        async with AsyncSessionLocal() as session:
+            await session.execute(delete(AgentDemand).where(AgentDemand.from_agent_id == other_id))
+            await session.execute(delete(Agent).where(Agent.id == other_id))
+            await session.commit()

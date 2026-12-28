@@ -364,6 +364,30 @@ def _resolve_telegram_channel_ref(agent: Agent | None, channel_ref: str | None) 
     return raw
 
 
+def _refuse_telegram_self_task(channel: str | None, channel_ref: str | None) -> None:
+    """MSG-079: a Task an agent addresses to itself with ``channel="telegram"``
+    and no real chat is a mistaken "send to Telegram" (#42867, five of Athos'
+    nightly briefings in December 2026). Nothing goes out: the text runs as a
+    prompt, ends PARTIAL and opens a check and a continuation. The channel only
+    records where a request came from; a chat id or ``@channel`` is kept."""
+    ref = (channel_ref or "").strip()
+    if channel != "telegram" or ref.startswith("@") or ref.removeprefix("-").isdigit():
+        return
+    raise HTTPException(
+        status_code=422,
+        detail={
+            "code": "TELEGRAM_SELF_TASK",
+            "message": (
+                "Nothing was created or sent. A message to yourself with channel=telegram does not "
+                "send to Telegram: it would run this text as a new task. If the task you are running "
+                "asks for Telegram, write the text at the start of your final answer; ForgeHub "
+                "delivers that answer to its chat (about the first 1200 characters). For real "
+                "follow-up work, send again without channel/channel_ref."
+            ),
+        },
+    )
+
+
 async def create_demand_and_notify(
     db: AsyncSession,
     payload: DemandSubmitIn,
@@ -432,6 +456,8 @@ async def create_demand_and_notify(
         # fossem um chat_id e mantém o bot correto associado ao destinatário.
         target = await db.get(Agent, target_agent_id) if target_agent_id else None
         channel_ref = _resolve_telegram_channel_ref(target, channel_ref)
+    elif origin_type == "task" and target_agent_id is not None and target_agent_id == from_agent_id:
+        _refuse_telegram_self_task(channel, channel_ref)
 
     # The three incubation invariants, applied at the single choke point
     # every insert goes through: an owner, an explicit state, and a
