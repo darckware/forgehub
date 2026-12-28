@@ -375,8 +375,31 @@ def service_rule_findings(db_hashes: dict[tuple[str, str], str], profiles: Path 
                                 "past it the agent sees only the start and the end)")
             if stored is None:
                 findings.append(f"{agent}/{channel}: {path} exists but is not registered in ForgeHub")
-            elif hashlib.sha256(text.encode("utf-8")).hexdigest() != stored:
-                findings.append(f"{agent}/{channel}: {path} differs from ForgeHub (edit it on Pessoal -> Regras de atendimento)")
+            else:
+                raw_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+                canonical = text.replace("\r\n", "\n").strip()
+                canonical_hash = hashlib.sha256((canonical + "\n").encode("utf-8")).hexdigest() if canonical else ""
+                if raw_hash != stored and canonical_hash != stored:
+                    findings.append(f"{agent}/{channel}: {path} differs from ForgeHub (edit it on Pessoal -> Regras de atendimento)")
+    # When SOUL.md for Lara/Maia is registered in ForgeHub versioning, verify disk stays in sync.
+    for agent in SERVICE_RULE_PAIRS:
+        stored_soul = db_hashes.get((agent, "soul"))
+        if stored_soul is None:
+            continue
+        soul_path = profiles / agent / "SOUL.md"
+        if not soul_path.exists():
+            findings.append(f"{agent}/soul: missing {soul_path}")
+            continue
+        try:
+            soul_text = read_text(soul_path)
+        except OSError:
+            findings.append(f"{agent}/soul: {soul_path} unreadable")
+            continue
+        raw_hash = hashlib.sha256(soul_text.encode("utf-8")).hexdigest()
+        canonical = soul_text.replace("\r\n", "\n").strip()
+        canonical_hash = hashlib.sha256((canonical + "\n").encode("utf-8")).hexdigest() if canonical else ""
+        if raw_hash != stored_soul and canonical_hash != stored_soul:
+            findings.append(f"{agent}/soul: {soul_path} differs from ForgeHub (edit or import on Pessoal -> Regras de atendimento)")
     for old in legacy:
         if os.path.lexists(old):
             findings.append(f"legacy service-rule copy still present: {old}")

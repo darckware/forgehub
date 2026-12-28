@@ -14,7 +14,7 @@ and moving the moment re-arms them. Recurring items roll forward to their next o
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -272,7 +272,7 @@ class PersonalAssistantSettings(Base, TimestampMixin):
     capture_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
 
 
-SERVICE_RULE_CHANNELS = ("whatsapp", "site", "email")
+SERVICE_RULE_CHANNELS = ("soul", "whatsapp", "site", "email")
 
 
 class AgentServiceRule(Base, TimestampMixin):
@@ -286,7 +286,7 @@ class AgentServiceRule(Base, TimestampMixin):
     __tablename__ = "agent_service_rules"
     __table_args__ = (
         UniqueConstraint("agent_slug", "channel", name="uq_agent_service_rules_agent_channel"),
-        CheckConstraint("channel IN ('whatsapp','site','email')", name="ck_agent_service_rules_channel"),
+        CheckConstraint("channel IN ('soul','whatsapp','site','email')", name="ck_agent_service_rules_channel"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -294,7 +294,44 @@ class AgentServiceRule(Base, TimestampMixin):
     channel: Mapped[str] = mapped_column(String(20), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    current_version: Mapped[str] = mapped_column(String(32), nullable=False, default="1.0.0", server_default="1.0.0")
+    last_change_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_by: Mapped[str | None] = mapped_column(String(150), nullable=True)
+
+
+class AgentRuleRevision(Base):
+    """Immutable SemVer snapshot of an agent's SOUL.md or ATENDIMENTO_<CANAL>.md document."""
+
+    __tablename__ = "agent_rule_revisions"
+    __table_args__ = (
+        UniqueConstraint(
+            "agent_slug", "channel", "version", name="uq_agent_rule_revisions_agent_channel_version"
+        ),
+        CheckConstraint(
+            "channel IN ('soul','whatsapp','site','email')", name="ck_agent_rule_revisions_channel"
+        ),
+        CheckConstraint(
+            "bump_type IN ('baseline','major','minor','patch','rollback')",
+            name="ck_agent_rule_revisions_bump_type",
+        ),
+        Index("ix_agent_rule_revisions_lookup", "agent_slug", "channel", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agent_slug: Mapped[str] = mapped_column(String(50), nullable=False)
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)
+    version: Mapped[str] = mapped_column(String(32), nullable=False)
+    bump_type: Mapped[str] = mapped_column(String(16), nullable=False, default="patch", server_default="patch")
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    previous_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    previous_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    change_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    rolled_back_from_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    actor: Mapped[str] = mapped_column(String(150), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 PERSONAL_LOCATION_SOURCES = ("telegram", "whatsapp", "browser")

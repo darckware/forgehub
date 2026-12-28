@@ -116,6 +116,8 @@ from app.db.models.operations import (  # noqa: F401
     OperationsPolicy,
 )
 from app.db.models.personal import (  # noqa: F401
+    AgentRuleRevision,
+    AgentServiceRule,
     PersonalAssistantSettings,
     PersonalCaptureSuggestion,
     PersonalContact,

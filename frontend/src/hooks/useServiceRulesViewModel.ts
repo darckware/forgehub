@@ -1,35 +1,34 @@
 /**
- * ViewModel for Pessoal -> "Regras de atendimento" (§21 pattern, see useImprovePromptViewModel.ts).
+ * ViewModel for Pessoal -> "Regras de atendimento" (§21 pattern).
  *
- * One editor for the four agent + channel documents. The draft follows what is stored until
- * Marcelo types; a save sends `expected_hash` = the stored item's `content_hash`, so a save on top
- * of someone else's newer version comes back 409 SERVICE_RULE_CHANGED and becomes `conflict`
- * (the draft is kept on screen, saving is blocked, and `reload` brings the stored version back).
- * Switching to another pair with unsaved changes asks first (`pendingKey` -> ConfirmDialog).
+ * Manages Lara & Maia documents (`SOUL.md` + `ATENDIMENTO_<CANAL>.md`), SemVer bump type,
+ * change summary, immutable revisions list, disk import, optimistic locking (409), and 1-click rollback.
  */
 import { useMemo, useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 import {
+  computeNextVersion,
   serviceRuleKey,
   serviceRulesKey,
+  useImportServiceRuleFromDisk,
+  useRollbackServiceRule,
   useSaveServiceRule,
-  useServiceRuleHistory,
+  useServiceRuleRevisions,
   useServiceRules,
   type ServiceRule,
-  type ServiceRuleHistoryEntry,
+  type ServiceRuleBumpType,
+  type ServiceRuleRevision,
 } from "./useServiceRules";
 
 export type ServiceRulesStatus = "loading" | "idle" | "saving" | "error" | "conflict";
 
 export interface ServiceRulesViewModel {
   status: ServiceRulesStatus;
-  /** Load error of the list itself (not a save error). */
   loadError: string | null;
   rules: ServiceRule[];
   selectedKey: string | null;
   selected: ServiceRule | null;
-  /** What the editor shows: the draft, or the stored content when nothing was typed. */
   text: string;
   dirty: boolean;
   chars: number;
@@ -37,23 +36,29 @@ export interface ServiceRulesViewModel {
   overLimit: boolean;
   empty: boolean;
   canSave: boolean;
-  /** Save error message (status "error"). */
+  bumpType: ServiceRuleBumpType;
+  changeSummary: string;
+  nextVersionPreview: string;
   error: string | null;
-  /** True right after a successful save, until the next edit. */
   saved: boolean;
-  history: ServiceRuleHistoryEntry[];
-  historyLoading: boolean;
-  historyError: string | null;
-  /** A pair the user tried to open while there were unsaved changes. */
+  revisions: ServiceRuleRevision[];
+  revisionsLoading: boolean;
+  revisionsError: string | null;
+  rollingBack: boolean;
+  importing: boolean;
   pendingKey: string | null;
   select: (key: string) => void;
   confirmSwitch: () => void;
   cancelSwitch: () => void;
   change: (text: string) => void;
+  setBumpType: (bump: ServiceRuleBumpType) => void;
+  setChangeSummary: (summary: string) => void;
   discard: () => void;
+  clearError: () => void;
   save: () => Promise<void>;
+  rollback: (targetRevisionId: string, summary?: string) => Promise<boolean>;
+  importFromDisk: () => Promise<boolean>;
   reload: () => Promise<void>;
-  /** After a conflict: load the newer version but keep this draft, to save it over that version. */
   keepMine: () => Promise<void>;
 }
 
@@ -80,11 +85,15 @@ function isConflict(e: unknown): boolean {
 export function useServiceRulesViewModel(): ServiceRulesViewModel {
   const qc = useQueryClient();
   const list = useServiceRules();
-  const save = useSaveServiceRule();
+  const saveMut = useSaveServiceRule();
+  const rollbackMut = useRollbackServiceRule();
+  const importMut = useImportServiceRuleFromDisk();
   const rules = useMemo(() => list.data ?? [], [list.data]);
 
   const [chosenKey, setChosenKey] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
+  const [bumpType, setBumpType] = useState<ServiceRuleBumpType>("patch");
+  const [changeSummary, setChangeSummary] = useState("");
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "error" | "conflict">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -92,19 +101,23 @@ export function useServiceRulesViewModel(): ServiceRulesViewModel {
 
   const selected = rules.find((r) => serviceRuleKey(r) === chosenKey) ?? rules[0] ?? null;
   const selectedKey = selected ? serviceRuleKey(selected) : null;
-  const history = useServiceRuleHistory(selected?.agent, selected?.channel);
+  const revisions = useServiceRuleRevisions(selected?.agent, selected?.channel);
 
   const text = draft ?? selected?.content ?? "";
   const dirty = draft !== null && selected !== null && draft !== selected.content;
   const maxChars = selected?.max_chars ?? DEFAULT_MAX_CHARS;
-  const chars = text.length;
+  const chars = text.trim().length;
   const overLimit = chars > maxChars;
-  const empty = text.trim().length === 0;
-  const saving = save.isPending;
-  // Leaving the page with unsaved rules asks first (switching pairs has its own guard).
+  const empty = chars === 0;
+  const saving = saveMut.isPending || rollbackMut.isPending || importMut.isPending;
+  const nextVersionPreview = computeNextVersion(selected?.current_version, bumpType);
+
   useEffect(() => {
     if (draft === null) return undefined;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [draft]);
@@ -113,6 +126,8 @@ export function useServiceRulesViewModel(): ServiceRulesViewModel {
 
   function resetEditor() {
     setDraft(null);
+    setBumpType("patch");
+    setChangeSummary("");
     setStatus("idle");
     setError(null);
     setSaved(false);
@@ -137,11 +152,16 @@ export function useServiceRulesViewModel(): ServiceRulesViewModel {
     overLimit,
     empty,
     canSave,
+    bumpType,
+    changeSummary,
+    nextVersionPreview,
     error,
     saved,
-    history: history.data ?? [],
-    historyLoading: history.isLoading,
-    historyError: history.isError ? errorText(history.error) : null,
+    revisions: revisions.data ?? [],
+    revisionsLoading: revisions.isLoading,
+    revisionsError: revisions.isError ? errorText(revisions.error) : null,
+    rollingBack: rollbackMut.isPending,
+    importing: importMut.isPending,
     pendingKey,
     select(key) {
       if (key === selectedKey) return;
@@ -160,17 +180,29 @@ export function useServiceRulesViewModel(): ServiceRulesViewModel {
       }
       setDraft(next);
     },
+    setBumpType,
+    setChangeSummary,
     discard: resetEditor,
+    clearError() {
+      if (status === "error") {
+        setStatus("idle");
+        setError(null);
+      }
+    },
     async save() {
       if (!selected || !canSave) return;
       try {
-        await save.mutateAsync({
+        await saveMut.mutateAsync({
           agent: selected.agent,
           channel: selected.channel,
           content: text,
           expected_hash: selected.content_hash,
+          bump_type: bumpType,
+          change_summary: changeSummary.trim() || undefined,
         });
         setDraft(null);
+        setBumpType("patch");
+        setChangeSummary("");
         setStatus("idle");
         setError(null);
         setSaved(true);
@@ -183,6 +215,49 @@ export function useServiceRulesViewModel(): ServiceRulesViewModel {
           setStatus("error");
           setError(errorText(e));
         }
+      }
+    },
+    async rollback(targetRevisionId: string, summary?: string) {
+      if (!selected || saving) return false;
+      try {
+        await rollbackMut.mutateAsync({
+          agent: selected.agent,
+          channel: selected.channel,
+          target_revision_id: targetRevisionId,
+          expected_hash: selected.content_hash,
+          change_summary: summary,
+        });
+        setDraft(null);
+        setStatus("idle");
+        setError(null);
+        setSaved(true);
+        return true;
+      } catch (e) {
+        setSaved(false);
+        if (isConflict(e)) {
+          setStatus("conflict");
+          setError(null);
+        } else {
+          setStatus("error");
+          setError(errorText(e));
+        }
+        return false;
+      }
+    },
+    async importFromDisk() {
+      if (!selected || saving) return false;
+      try {
+        await importMut.mutateAsync({ agent: selected.agent, channel: selected.channel });
+        setDraft(null);
+        setStatus("idle");
+        setError(null);
+        setSaved(true);
+        return true;
+      } catch (e) {
+        setSaved(false);
+        setStatus("error");
+        setError(errorText(e));
+        return false;
       }
     },
     async reload() {

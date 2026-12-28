@@ -1640,6 +1640,181 @@ def check_external_agents_limited() -> Result:
         return fail(f"External-facing agents not verified: {type(exc).__name__}")
     return _findings_result(findings, "Lara and Maia reach only the ForgeHub tools of their marked servers")
 
+# ------------------------------------- hermes-agents Git repo, cron & Google Drive backup (ECO-074)
+HERMES_AGENTS_REPO = Path("/root/project/hermes-agents")
+HERMES_AGENTS_SYNC_SCRIPT = "sync_hermes_agents.sh"
+HERMES_AGENTS_FORBIDDEN_NAMES = frozenset({"auth.json", "whatsapp", "gateway_state.json", "channel_directory.json"})
+HERMES_AGENTS_FORBIDDEN_SUFFIXES = (
+    "-vault.json",
+    ".db",
+    ".db-shm",
+    ".db-wal",
+    ".sqlite",
+    ".sqlite3",
+    ".key",
+    ".pem",
+    ".p12",
+)
+
+
+def _is_forbidden_agent_repo_entry(name: str) -> bool:
+    low = name.lower()
+    if low == ".env" or low.startswith(".env."):
+        return True
+    if low in HERMES_AGENTS_FORBIDDEN_NAMES:
+        return True
+    if low.endswith(HERMES_AGENTS_FORBIDDEN_SUFFIXES):
+        return True
+    return False
+
+
+def hermes_agents_repo_findings(
+    repo_root: Path,
+    athos_script: Path,
+    cron_jobs: list[dict] | None,
+    backup_target: dict | None,
+    *,
+    latest_backup_status: str | None = None,
+    secret_scan_ok: bool = True,
+    secret_scan_error: str | None = None,
+) -> list[str]:
+    """Pure validator for ECO-074: safe hermes-agents repo, pre-commit hook, cron, and Google Drive target."""
+    findings: list[str] = []
+    if not os.path.lexists(repo_root):
+        findings.append(f"repository missing: {repo_root}")
+    elif repo_root.is_symlink():
+        findings.append(f"repository must not be a symlink: {repo_root}")
+    elif not repo_root.is_dir():
+        findings.append(f"repository is not a directory: {repo_root}")
+    else:
+        if not (repo_root / ".git").is_dir():
+            findings.append(f"not a git repository: {repo_root}")
+        hook = repo_root / ".git" / "hooks" / "pre-commit"
+        if hook.is_symlink() or not hook.is_file() or not os.access(hook, os.X_OK):
+            findings.append(f"pre-commit hook missing, symlinked, or not executable: {hook}")
+        for dirpath, dirnames, filenames in os.walk(repo_root, followlinks=False):
+            current = Path(dirpath)
+            if ".git" in dirnames:
+                dirnames.remove(".git")
+            for name in list(dirnames):
+                child = current / name
+                if child.is_symlink():
+                    findings.append(f"forbidden symlink in hermes-agents: {child}")
+                    dirnames.remove(name)
+                elif _is_forbidden_agent_repo_entry(name):
+                    findings.append(f"forbidden directory in hermes-agents: {child}")
+                    dirnames.remove(name)
+            for name in filenames:
+                child = current / name
+                if child.is_symlink():
+                    findings.append(f"forbidden symlink in hermes-agents: {child}")
+                elif _is_forbidden_agent_repo_entry(name):
+                    findings.append(f"forbidden file in hermes-agents: {child}")
+
+    if not secret_scan_ok:
+        findings.append(f"secret_scan failed: {secret_scan_error or 'potential secret detected'}")
+
+    if not athos_script.is_file() or not os.access(athos_script, os.X_OK):
+        findings.append(f"Athos sync script missing or not executable: {athos_script}")
+
+    if cron_jobs is None:
+        findings.append("Athos cron jobs.json unreadable")
+    else:
+        matches = [j for j in cron_jobs if j.get("script") == HERMES_AGENTS_SYNC_SCRIPT]
+        if not matches:
+            findings.append(f"no Hermes cron job references {HERMES_AGENTS_SYNC_SCRIPT}")
+        else:
+            active = [
+                j
+                for j in matches
+                if j.get("enabled", False) and str(j.get("state") or "").lower() != "paused"
+            ]
+            if not active:
+                job = matches[0]
+                if str(job.get("state") or "").lower() == "paused":
+                    findings.append(f"cron job '{job.get('name', HERMES_AGENTS_SYNC_SCRIPT)}' is paused")
+                else:
+                    findings.append(f"cron job '{job.get('name', HERMES_AGENTS_SYNC_SCRIPT)}' is disabled")
+            for job in active or matches[:1]:
+                last_status = str(job.get("last_status") or "").lower()
+                if last_status in ("error", "failed"):
+                    findings.append(f"cron job '{job.get('name', HERMES_AGENTS_SYNC_SCRIPT)}' latest run failed")
+
+    if backup_target is None:
+        findings.append("offsite backup target 'hermes-agents' missing in ForgeHub")
+    else:
+        if not backup_target.get("enabled", False):
+            findings.append("offsite backup target 'hermes-agents' is disabled in ForgeHub")
+        paths = backup_target.get("paths") or []
+        if str(repo_root) not in paths:
+            findings.append(f"offsite backup target 'hermes-agents' does not include {repo_root}")
+        if latest_backup_status and latest_backup_status.lower() in ("failed", "interrupted"):
+            findings.append(
+                f"offsite backup target 'hermes-agents' latest Google Drive backup run {latest_backup_status.lower()}"
+            )
+
+    return findings
+
+
+def check_hermes_agents_repo() -> Result:
+    """ECO-074: hermes-agents Git repo is secret-free, non-symlinked, synced by cron and backed up to Drive."""
+    import json
+
+    try:
+        scanner = HERMES_AGENTS_REPO / "scripts" / "secret_scan.py"
+        if HERMES_AGENTS_REPO.is_symlink():
+            secret_ok = False
+            secret_err = f"refused to run scanner inside symlinked repo {HERMES_AGENTS_REPO}"
+        elif scanner.is_symlink() or not scanner.is_file():
+            secret_ok = False
+            secret_err = f"missing or symlinked {scanner}"
+        elif not scanner.resolve().is_relative_to(HERMES_AGENTS_REPO.resolve()):
+            secret_ok = False
+            secret_err = f"scanner escapes repository root: {scanner}"
+        else:
+            proc = run(["python3", str(scanner)], timeout=30)
+            secret_ok = proc.returncode == 0
+            secret_err = None if secret_ok else (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:200]
+
+        jobs_path = HERMES / "profiles" / "athos" / "cron" / "jobs.json"
+        cron_jobs: list[dict] | None = None
+        if jobs_path.is_file():
+            raw = json.loads(jobs_path.read_text(encoding="utf-8"))
+            cron_jobs = raw.get("jobs", []) if isinstance(raw, dict) else None
+
+        target_row = psql(
+            "SELECT coalesce(json_build_object('enabled', enabled, 'paths', paths)::text, '') "
+            "FROM company.offsite_backup_targets WHERE name = 'hermes-agents' LIMIT 1",
+            database="forgehub",
+            container="forgehub_postgres",
+        ).strip()
+        backup_target = json.loads(target_row) if target_row else None
+
+        latest_status = psql(
+            "SELECT status FROM company.offsite_backup_runs "
+            "WHERE target_name = 'hermes-agents' AND status IN ('ok', 'failed', 'interrupted') "
+            "ORDER BY COALESCE(finished_at, created_at) DESC LIMIT 1",
+            database="forgehub",
+            container="forgehub_postgres",
+        ).strip() or None
+
+        findings = hermes_agents_repo_findings(
+            HERMES_AGENTS_REPO,
+            HERMES / "profiles" / "athos" / "scripts" / HERMES_AGENTS_SYNC_SCRIPT,
+            cron_jobs,
+            backup_target,
+            latest_backup_status=latest_status,
+            secret_scan_ok=secret_ok,
+            secret_scan_error=secret_err,
+        )
+    except Exception as exc:
+        return fail(f"hermes-agents audit not verified: {type(exc).__name__}")
+    return _findings_result(
+        findings,
+        "hermes-agents repo clean (0 secrets, no symlinks), pre-commit active, cron & Google Drive backup healthy",
+    )
+
+
 def check_module_health(name: str) -> Result:
     # Release source first; deployed profile scripts may load the helper next
     # to themselves. No dependency on an accidentally installed older profile.
@@ -1751,6 +1926,7 @@ CHECKS = {
     "ECO-071": check_whatsapp_no_commands,
     "ECO-072": check_versioned_runtime_sources,
     "ECO-073": check_external_agents_limited,
+    "ECO-074": check_hermes_agents_repo,
 }
 
 

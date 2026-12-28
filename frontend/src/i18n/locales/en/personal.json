@@ -106,12 +106,12 @@
     "yearly": "Yearly"
   },
   "reminder": {
-    "-1": "No reminder",
     "0": "At time",
     "15": "15 min before",
     "60": "1 h before",
     "120": "2 h before",
-    "1440": "1 day before"
+    "1440": "1 day before",
+    "-1": "No reminder"
   },
   "tasks": {
     "newPlaceholder": "New task…",
@@ -953,7 +953,8 @@
     "channels": {
       "whatsapp": "WhatsApp",
       "site": "Website",
-      "email": "E-mail"
+      "email": "E-mail",
+      "soul": "SOUL (Identity)"
     },
     "pairs": "Agents and channels",
     "choose": "Choose the agent and channel",
@@ -992,7 +993,44 @@
     "historyEmpty": "No recorded changes.",
     "historyError": "Could not load the history.",
     "historyEntry": "{{chars}} characters",
-    "keepMine": "Keep my text"
+    "keepMine": "Keep my text",
+    "importDisk": "Import current file",
+    "unsavedDiscardWarning": "Your unsaved edits in the editor will be discarded.",
+    "importConfirm": {
+      "title": "Import current file from disk?",
+      "descriptionInitial": "The current file for {{pair}} will be imported as v1.0.0 in ForgeHub without modifying the file on disk.",
+      "descriptionExisting": "The current file for {{pair}} on disk will be recorded as a new revision after v{{version}} without rewriting disk.",
+      "confirmAction": "Confirm import"
+    },
+    "versioning": {
+      "bumpLabel": "Next version bump (SemVer)",
+      "bump": {
+        "baseline": "Baseline",
+        "patch": "Fix (Patch)",
+        "minor": "Feature (Minor)",
+        "major": "Behavior (Major)",
+        "rollback": "Rollback"
+      },
+      "summaryLabel": "Change summary (optional)",
+      "summaryPlaceholder": "e.g. Added Darckware Blueprint and removed old WhatsApp",
+      "revisionsTitle": "Saved versions ({{count}})",
+      "active": "Active"
+    },
+    "diff": {
+      "show": "View diff",
+      "hide": "Hide diff",
+      "vsPrevious": "vs. previous version",
+      "vsCurrent": "vs. current version",
+      "noChanges": "No differences against the selected reference.",
+      "error": "Could not load the diff for this version."
+    },
+    "rollback": {
+      "button": "Restore",
+      "fromVersion": "restored from v{{version}}",
+      "confirmTitle": "Restore version v{{version}}?",
+      "confirmDescription": "Content from v{{version}} will be written to {{pair}} as a new rollback revision (existing history stays intact).",
+      "confirmAction": "Confirm rollback"
+    }
   },
   "occurrences": {
     "active": "Active",

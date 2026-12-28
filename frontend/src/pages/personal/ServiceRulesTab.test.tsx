@@ -15,10 +15,11 @@ vi.mock("@/lib/api", async () => {
 });
 
 function rule(agent: ServiceRule["agent"], channel: ServiceRule["channel"], state: ServiceRule["file_state"]): ServiceRule {
-  const file = `ATENDIMENTO_${channel.toUpperCase()}.md`;
+  const file = channel === "soul" ? "SOUL.md" : `ATENDIMENTO_${channel.toUpperCase()}.md`;
   return {
     agent, channel, file_name: file, file_path: `/root/.hermes/profiles/${agent}/${file}`,
-    content: "Regras.", content_hash: "h", chars: 7, max_chars: 10,
+    content: "Regras.", content_hash: "h", current_version: "1.0.0", last_change_summary: null, revisions_count: 1,
+    chars: 7, max_chars: 10,
     updated_at: null, updated_by: null, file_state: state,
   };
 }
@@ -46,7 +47,9 @@ beforeEach(() => {
     addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
   }));
   vi.mocked(apiClient.get).mockReset();
-  vi.mocked(apiClient.get).mockImplementation(async (path: string) => (path.endsWith("/history") ? [] : RULES));
+  vi.mocked(apiClient.get).mockImplementation(async (path: string) =>
+    path.endsWith("/history") || path.endsWith("/revisions") ? [] : RULES,
+  );
 });
 
 describe("ServiceRulesTab", () => {
@@ -69,8 +72,8 @@ describe("ServiceRulesTab", () => {
 
   it("disables Save over the limit", async () => {
     render(<ServiceRulesTab />, { wrapper: Wrapper });
-    const editor = await screen.findByRole("textbox");
-    const save = screen.getByRole("button", { name: "actions.save" });
+    const editor = await screen.findByLabelText(/serviceRules.agents/);
+    const save = screen.getByRole("button", { name: /actions.save/ });
     expect(save).toBeDisabled();
     fireEvent.change(editor, { target: { value: "Curto." } });
     expect(save).toBeEnabled();
@@ -83,9 +86,9 @@ describe("ServiceRulesTab", () => {
     phone = true;
     render(<ServiceRulesTab />, { wrapper: Wrapper });
     const buttons = await screen.findAllByRole("button", { name: /serviceRules.agents/ });
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/serviceRules.agents/)).not.toBeInTheDocument();
     fireEvent.click(buttons[2]);
-    expect(screen.getByRole("textbox")).toBeInTheDocument();
+    expect(screen.getByLabelText(/serviceRules.agents/)).toBeInTheDocument();
     expect(screen.queryAllByRole("button", { name: /serviceRules.agents/ })).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: /serviceRules.back/ }));
     expect(screen.getAllByRole("button", { name: /serviceRules.agents/ })).toHaveLength(4);

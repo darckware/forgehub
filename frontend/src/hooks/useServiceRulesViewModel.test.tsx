@@ -13,9 +13,10 @@ vi.mock("@/lib/api", async () => {
 
 function rule(agent: ServiceRule["agent"], channel: ServiceRule["channel"], content: string, hash: string): ServiceRule {
   return {
-    agent, channel, file_name: `ATENDIMENTO_${channel.toUpperCase()}.md`,
-    file_path: `/root/.hermes/profiles/${agent}/ATENDIMENTO_${channel.toUpperCase()}.md`,
-    content, content_hash: hash, chars: content.length, max_chars: 20,
+    agent, channel, file_name: channel === "soul" ? "SOUL.md" : `ATENDIMENTO_${channel.toUpperCase()}.md`,
+    file_path: `/root/.hermes/profiles/${agent}/${channel === "soul" ? "SOUL.md" : `ATENDIMENTO_${channel.toUpperCase()}.md`}`,
+    content, content_hash: hash, current_version: "1.0.0", last_change_summary: null, revisions_count: 1,
+    chars: content.length, max_chars: 20,
     updated_at: "2026-11-14T10:00:00Z", updated_by: "marcelo", file_state: "in_sync",
   };
 }
@@ -31,8 +32,9 @@ beforeEach(() => {
   rules = [rule("maia", "whatsapp", "Seja breve.", "h1"), rule("lara", "site", "Olá.", "h2")];
   vi.mocked(apiClient.get).mockReset();
   vi.mocked(apiClient.put).mockReset();
+  vi.mocked(apiClient.post).mockReset();
   vi.mocked(apiClient.get).mockImplementation(async (path: string) =>
-    path.endsWith("/history") ? [] : rules,
+    path.endsWith("/history") || path.endsWith("/revisions") ? [] : rules,
   );
 });
 
@@ -60,7 +62,7 @@ describe("useServiceRulesViewModel", () => {
     rules = [savedRule, rules[1]];
     await act(() => result.current.save());
     expect(apiClient.put).toHaveBeenCalledWith("/api/v1/personal/service-rules/maia/whatsapp", {
-      content: "Seja breve e gentil.", expected_hash: "h1",
+      content: "Seja breve e gentil.", expected_hash: "h1", bump_type: "patch",
     });
     expect(result.current.saved).toBe(true);
     expect(result.current.dirty).toBe(false);
@@ -115,7 +117,9 @@ describe("useServiceRulesViewModel", () => {
 
     vi.mocked(apiClient.put).mockResolvedValueOnce({ ...rules[0], content: "Minha versão.\n", content_hash: "h10" });
     await act(() => result.current.save());
-    expect(vi.mocked(apiClient.put).mock.calls.at(-1)?.[1]).toEqual({ content: "Minha versão.", expected_hash: "h9" });
+    expect(vi.mocked(apiClient.put).mock.calls.at(-1)?.[1]).toEqual({
+      content: "Minha versão.", expected_hash: "h9", bump_type: "patch",
+    });
   });
 
   it("shows other save errors without entering conflict", async () => {
@@ -149,5 +153,48 @@ describe("useServiceRulesViewModel", () => {
     act(() => result.current.select("lara:site"));
     expect(result.current.pendingKey).toBeNull();
     expect(result.current.selectedKey).toBe("lara:site");
+  });
+
+  it("computes SemVer preview and sends bump_type + change_summary on save", async () => {
+    const { result } = await ready();
+    expect(result.current.nextVersionPreview).toBe("1.0.1");
+    act(() => result.current.setBumpType("minor"));
+    expect(result.current.nextVersionPreview).toBe("1.1.0");
+    act(() => result.current.setBumpType("major"));
+    expect(result.current.nextVersionPreview).toBe("2.0.0");
+    act(() => {
+      result.current.change("Nova regra.");
+      result.current.setChangeSummary("Mudança principal");
+    });
+    const savedRule = { ...rules[0], content: "Nova regra.", content_hash: "h20", current_version: "2.0.0" };
+    vi.mocked(apiClient.put).mockResolvedValueOnce(savedRule);
+    rules = [savedRule, rules[1]];
+    await act(() => result.current.save());
+    expect(apiClient.put).toHaveBeenCalledWith("/api/v1/personal/service-rules/maia/whatsapp", {
+      content: "Nova regra.", expected_hash: "h1", bump_type: "major", change_summary: "Mudança principal",
+    });
+  });
+
+  it("rolls back to a target revision with expected_hash", async () => {
+    const { result } = await ready();
+    const restored = { ...rules[0], content: "Baseline.", content_hash: "h0", current_version: "1.0.1" };
+    vi.mocked(apiClient.post).mockResolvedValueOnce(restored);
+    rules = [restored, rules[1]];
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.rollback("rev-1");
+    });
+    expect(ok).toBe(true);
+    expect(apiClient.post).toHaveBeenCalledWith("/api/v1/personal/service-rules/maia/whatsapp/rollback", {
+      target_revision_id: "rev-1", expected_hash: "h1",
+    });
+    expect(result.current.saved).toBe(true);
+  });
+
+  it("uses trimmed length so a max-length saved rule with trailing newline is not overLimit", async () => {
+    rules = [rule("maia", "whatsapp", "x".repeat(20) + "\n", "h1"), rules[1]];
+    const { result } = await ready();
+    expect(result.current.chars).toBe(20);
+    expect(result.current.overLimit).toBe(false);
   });
 });

@@ -106,12 +106,12 @@
     "yearly": "Anual"
   },
   "reminder": {
-    "-1": "Sem lembrete",
     "0": "Na hora",
     "15": "15 min antes",
     "60": "1 h antes",
     "120": "2 h antes",
-    "1440": "1 dia antes"
+    "1440": "1 dia antes",
+    "-1": "Sem lembrete"
   },
   "tasks": {
     "newPlaceholder": "Nova tarefa…",
@@ -953,7 +953,8 @@
     "channels": {
       "whatsapp": "WhatsApp",
       "site": "Site",
-      "email": "E-mail"
+      "email": "E-mail",
+      "soul": "SOUL (Identidade)"
     },
     "pairs": "Agentes e canais",
     "choose": "Escolha o agente e o canal",
@@ -992,7 +993,44 @@
     "historyEmpty": "Sem alterações registradas.",
     "historyError": "Não foi possível carregar o histórico.",
     "historyEntry": "{{chars}} caracteres",
-    "keepMine": "Manter meu texto"
+    "keepMine": "Manter meu texto",
+    "importDisk": "Importar arquivo atual",
+    "unsavedDiscardWarning": "Suas alterações não salvas no editor serão descartadas.",
+    "importConfirm": {
+      "title": "Importar arquivo atual do disco?",
+      "descriptionInitial": "O arquivo atual de {{pair}} será importado como v1.0.0 no ForgeHub sem alterar o arquivo no disco.",
+      "descriptionExisting": "O arquivo atual de {{pair}} no disco será registrado como uma nova revisão a partir de v{{version}} sem regravar o disco.",
+      "confirmAction": "Confirmar importação"
+    },
+    "versioning": {
+      "bumpLabel": "Tipo da nova versão (SemVer)",
+      "bump": {
+        "baseline": "Inicial",
+        "patch": "Correção (Patch)",
+        "minor": "Recurso (Minor)",
+        "major": "Comportamento (Major)",
+        "rollback": "Rollback"
+      },
+      "summaryLabel": "Resumo da alteração (opcional)",
+      "summaryPlaceholder": "Ex.: Adicionado Darckware Blueprint e removido WhatsApp antigo",
+      "revisionsTitle": "Versões salvas ({{count}})",
+      "active": "Ativa"
+    },
+    "diff": {
+      "show": "Ver diff",
+      "hide": "Ocultar diff",
+      "vsPrevious": "vs. versão anterior",
+      "vsCurrent": "vs. versão atual",
+      "noChanges": "Sem diferenças em relação à referência selecionada.",
+      "error": "Não foi possível carregar o diff desta versão."
+    },
+    "rollback": {
+      "button": "Restaurar",
+      "fromVersion": "restaurada de v{{version}}",
+      "confirmTitle": "Restaurar versão v{{version}}?",
+      "confirmDescription": "O conteúdo da v{{version}} será gravado em {{pair}} como uma nova revisão de rollback (o histórico atual será preservado).",
+      "confirmAction": "Confirmar rollback"
+    }
   },
   "occurrences": {
     "active": "Ativas",

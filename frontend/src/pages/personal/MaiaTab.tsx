@@ -33,6 +33,7 @@ export function MaiaTab({ onOpenServiceRules }: { onOpenServiceRules?: () => voi
   const rulesQuery = useServiceRules();
   const s = vm.state;
   const laraRules = (rulesQuery.data ?? []).filter((r) => r.agent === "lara");
+  const maiaRules = (rulesQuery.data ?? []).filter((r) => r.agent === "maia");
 
   const rulesLink = onOpenServiceRules ? (
     <Button type="button" size="sm" variant="outline" className="max-md:h-auto max-md:whitespace-normal" onClick={onOpenServiceRules}>
@@ -87,13 +88,25 @@ export function MaiaTab({ onOpenServiceRules }: { onOpenServiceRules?: () => voi
             <CardContent className="space-y-4">
               {/* The instructions text moved to the Regras de atendimento tab (2026-11-14), one document
                   per agent + channel; this card keeps only the WhatsApp service's own settings. */}
-              <div className="flex flex-col gap-2 rounded-md border bg-muted/40 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-                <span className="flex items-start gap-1.5">
-                  <ScrollText className="mt-0.5 h-4 w-4 shrink-0" />
-                  {t("maia.rules.movedNote")}
-                </span>
-                {rulesLink}
-              </div>
+                <div className="flex flex-col gap-2 rounded-md border bg-muted/40 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+                  <div className="space-y-1.5">
+                    <span className="flex items-start gap-1.5">
+                      <ScrollText className="mt-0.5 h-4 w-4 shrink-0" />
+                      {t("maia.rules.movedNote")}
+                    </span>
+                    {maiaRules.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {maiaRules.map((rule) => (
+                          <Badge key={`${rule.agent}:${rule.channel}`} variant="outline" className="font-mono text-[11px]">
+                            {t(`serviceRules.channels.${rule.channel}`)}
+                            {rule.current_version ? ` · v${rule.current_version}` : ""}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  {rulesLink}
+                </div>
               {vm.loading || !vm.form ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
@@ -210,9 +223,16 @@ export function MaiaTab({ onOpenServiceRules }: { onOpenServiceRules?: () => voi
                           {rule.updated_at ? t("maia.rules.updatedAt", { when: when(rule.updated_at, i18n.language) }) : rule.file_name}
                         </p>
                       </div>
-                      <Badge variant={RULE_BADGE_VARIANT[rule.file_state]}>
-                        {t(`serviceRules.fileState.${rule.file_state}`)}
-                      </Badge>
+                      <div className="flex items-center gap-1.5">
+                        {rule.current_version && (
+                          <Badge variant="outline" className="font-mono text-xs">
+                            v{rule.current_version}
+                          </Badge>
+                        )}
+                        <Badge variant={RULE_BADGE_VARIANT[rule.file_state]}>
+                          {t(`serviceRules.fileState.${rule.file_state}`)}
+                        </Badge>
+                      </div>
                     </li>
                   ))}
                 </ul>
