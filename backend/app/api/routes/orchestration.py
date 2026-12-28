@@ -826,7 +826,9 @@ async def dispatch_execution_review(
         "project_path": project.working_directory_path,
         "prompt": _build_review_prompt(task, execution, policy),
         "model_ref": profile.model_ref,
-        "mode": "plan",
+        # Never plan mode (Marcelo, 28/12/2026): it denies the checks a review needs and, for agy,
+        # still writes files. Runs like every dispatch.
+        "mode": "execute",
         "max_seconds": 1800,
         "max_budget_usd": float(profile.max_budget_usd)
         if profile.max_budget_usd is not None
