@@ -2299,12 +2299,12 @@ async def run_failed_idle_sweep(db: AsyncSession) -> tuple[int, int]:
         lines.append(f"... e mais {len(idle) - 20}.")
     text = (f"⚠️ {len(idle)} falha(s) sem ação há {FAILED_IDLE_REMIND_DAYS}+ dias em Mensagens.\n"
             + "\n".join(lines)
-            + f"\n\nDecida em Pessoal > Tarefas dos agentes. Sem ação, cada uma é arquivada aos {FAILED_IDLE_ARCHIVE_DAYS} dias.")
+            + f"\n\nDecida em Mensagens → Decisões das tarefas. Sem ação, cada uma é arquivada aos {FAILED_IDLE_ARCHIVE_DAYS} dias.")
     sent = await _send_owner_digest(text)
     # The bell is seen by every user: numbers and age only, no subject (it can name a student or client).
     summary = ", ".join(f"#{d.number} ({(now - d.updated_at).days} d)" for d in idle[:40])
     db.add(Notification(source="system", severity="warning", title=f"{len(idle)} falha(s) parada(s) em Mensagens",
-                        message=(f"Sem ação há {FAILED_IDLE_REMIND_DAYS}+ dias: {summary}. Decida em Pessoal > Tarefas dos agentes; "
+                        message=(f"Sem ação há {FAILED_IDLE_REMIND_DAYS}+ dias: {summary}. Decida em Mensagens → Decisões das tarefas; "
                                  f"sem ação, cada uma é arquivada aos {FAILED_IDLE_ARCHIVE_DAYS} dias.")
                                 + ("" if sent else " (Envio ao Telegram falhou.)"),
                         event_key=event_key, occurred_at=now))

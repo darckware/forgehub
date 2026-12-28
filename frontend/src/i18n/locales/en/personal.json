@@ -13,7 +13,7 @@
     "service": "Service",
     "serviceRules": "Service rules",
     "suggestions": "Suggestions",
-    "agentWork": "Agent tasks",
+    "agentWork": "Task decisions",
     "location": "Daily summary",
     "groups": "WhatsApp groups"
   },
@@ -533,10 +533,10 @@
     "groups": {
       "moodle": "Moodle approvals",
       "incubation": "Incubations",
-      "tasks": "Agent tasks"
+      "tasks": "Task decisions"
     },
     "tabs": {
-      "label": "Agent tasks tabs",
+      "label": "Task decisions tabs",
       "tasks": "In progress",
       "decisionsCount": "Decisions ({{count}})",
       "incubation": "Incubations",
@@ -599,7 +599,7 @@
     "analyzedAt": "Analyzed at",
     "analysis": {
       "start": "Analyze all",
-      "scope": "Analyzes everything pending in Agent tasks: tasks and incubations for the selected agent and context (including other pages) and every pending question. Search and dates don't limit the analysis.",
+      "scope": "Analyzes everything pending in Task decisions: tasks and incubations for the selected agent and context (including other pages) and every pending question. Search and dates don't limit the analysis.",
       "loading": "Checking previous analysis…",
       "unavailable": "The task analysis could not be read or started. Decisions remain available.",
       "failed": "Analysis could not finish. You can try again.",
@@ -673,7 +673,7 @@
     "analyze": "Analyze",
     "analyzeItem": "Analyze task #{{number}}",
     "summary": {
-      "label": "Agent tasks summary",
+      "label": "Task decisions summary",
       "stuck": "Stuck",
       "approvals": "Approvals",
       "answers": "Questions",

@@ -574,7 +574,7 @@
     },
     "recordedOk": "Registrado en Darckware.",
     "empty": "No hay mantenimiento remoto registrado para este ítem.",
-    "tasks": "Tareas de los agentes",
+    "tasks": "Decisiones de las tareas",
     "task": "Tarea #{{number}}",
     "dispatch": {
       "queued": "En cola",

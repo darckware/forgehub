@@ -155,7 +155,7 @@ def _group_failure_text(demand: AgentDemand) -> str:
     reply = clean_reply(planned[-1]) if planned else ""
     if reply:
         lines.append(f"A Maia ia responder ao grupo: \"{reply[:500]}\"")
-    lines += ["", "Nada foi enviado ao grupo. Confira em Pessoal > Tarefas dos agentes; para avisar o grupo, "
+    lines += ["", "Nada foi enviado ao grupo. Confira em Mensagens → Decisões das tarefas; para avisar o grupo, "
                   "peça à Maia uma mensagem e confirme pelo botão."]
     return "\n".join(lines)
 

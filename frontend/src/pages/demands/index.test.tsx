@@ -89,9 +89,9 @@ it("keeps executor waits only in the existing Execution folder with tags in row 
   expect(screen.queryByText("Aguardando sua autorização")).not.toBeInTheDocument();
 });
 it.each([
-  ["agent_tasks", "Pessoal · Tarefas dos agentes · Aprovações", "workTab=approvals"],
-  ["incubations", "Pessoal · Tarefas dos agentes · Incubações", "workTab=incubation"],
-  ["moodle_approvals", "Pessoal · Tarefas dos agentes · Aprovações", "workTab=approvals"],
+  ["agent_tasks", "Mensagens · Decisões das tarefas · Aprovações", "workTab=approvals"],
+  ["incubations", "Mensagens · Decisões das tarefas · Incubações", "workTab=incubation"],
+  ["moodle_approvals", "Mensagens · Decisões das tarefas · Aprovações", "workTab=approvals"],
 ])("links genuine authorization to %s from row and reading pane", (destination, label, query) => {
   state.rows = [labelItem({ message_labels: ["authorization_pending"], operator_destination: destination, operator_decision: "authorization" })];
   openLabels(); fireEvent.click(screen.getByRole("button", { name: /^Entrada/ }));
@@ -116,7 +116,7 @@ it("links a correction decision from Execução to the same demand in Decisões"
   openLabels();
   fireEvent.click(screen.getByRole("button", { name: /^Execução/ }));
   fireEvent.click(screen.getByRole("button", { name: /Athos.*Restore ECO-054/ }));
-  const links = screen.getAllByRole("link", { name: "Pessoal · Tarefas dos agentes · Decisões" });
+  const links = screen.getAllByRole("link", { name: "Mensagens · Decisões das tarefas · Decisões" });
   expect(links).toHaveLength(2);
   for (const link of links) expect(link).toHaveAttribute("href", expect.stringContaining("workTab=decisions"));
 });

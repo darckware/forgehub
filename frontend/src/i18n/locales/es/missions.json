@@ -108,8 +108,8 @@
       "evidence": "Pruebas",
       "targets": "Objetivos declarados",
       "messages": "Mensaje #{{number}} (historial en Messages)",
-      "uncertainHint": "Resultado incierto: investigue o confirme inactiva en Personal → Tareas de los agentes.",
-      "openAgentWork": "Abrir Tareas de los agentes",
+      "uncertainHint": "Resultado incierto: investigue o confirme inactiva en Mensajes → Decisiones de las tareas.",
+      "openAgentWork": "Abrir Decisiones de las tareas",
       "blockedActions": "Acciones bloqueadas",
       "pick": "Seleccione una tarea para ver los detalles.",
       "reviewDecided": "Revisión decidida: no puede cambiarse."

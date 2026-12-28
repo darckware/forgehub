@@ -239,7 +239,7 @@
     "openFailedSource": "Ver tentativa original #{{number}}",
     "openFailureCheck": "Ver checagem #{{number}}",
     "originalRequest": "Ver pedido original",
-    "analyseInAgentTasks": "Analisar em Tarefas dos agentes"
+    "analyseInAgentTasks": "Analisar em Decisões das tarefas"
   },
   "messageLabels": {
     "legendTitle": "Legenda das etiquetas",
@@ -252,11 +252,11 @@
     "quotaReset": "Reset da cota: {{date}}",
     "quotaResetUnknown": "Horário não informado pelo provedor",
     "destinations": {
-      "agent_tasks": "Pessoal · Tarefas dos agentes · Aprovações",
-      "decisions": "Pessoal · Tarefas dos agentes · Decisões",
-      "incubations": "Pessoal · Tarefas dos agentes · Incubações",
-      "moodle_approvals": "Pessoal · Tarefas dos agentes · Aprovações",
-      "answers": "Pessoal · Tarefas dos agentes · Respostas"
+      "agent_tasks": "Mensagens · Decisões das tarefas · Aprovações",
+      "decisions": "Mensagens · Decisões das tarefas · Decisões",
+      "incubations": "Mensagens · Decisões das tarefas · Incubações",
+      "moodle_approvals": "Mensagens · Decisões das tarefas · Aprovações",
+      "answers": "Mensagens · Decisões das tarefas · Respostas"
     },
     "items": {
       "analysis_pending": {
@@ -393,21 +393,21 @@
   },
   "ruleErrors": {
     "EXECUTION_ACTIVE": "A execução ainda está em andamento. Aguarde terminar antes de excluir ou arquivar.",
-    "RECONCILIATION_REQUIRED": "O resultado da última execução é incerto. Reconcilie em Pessoal → Tarefas dos agentes (Reconciliar ou Confirmar inativa) antes de excluir ou arquivar.",
+    "RECONCILIATION_REQUIRED": "O resultado da última execução é incerto. Reconcilie em Mensagens → Decisões das tarefas (Reconciliar ou Confirmar inativa) antes de excluir ou arquivar.",
     "EXECUTION_CHECK_EVIDENCE": "Faz parte de uma verificação de falha (evidência). Não pode ser excluída; arquive em vez disso.",
     "SUMMARY_HAS_HISTORY": "É um resumo consolidado com histórico vinculado e não pode ser excluído.",
     "MOODLE_APPROVAL_HISTORY": "Tem uma aprovação Moodle vinculada e faz parte da auditoria. Não pode ser excluída; arquive depois que o fluxo do Moodle terminar.",
-    "MOODLE_FLOW_REQUIRED": "Mensagem do Moodle: só é alterada pelo fluxo de aprovação do Moodle (Pessoal → Tarefas dos agentes → Aprovações). Arquivar só é possível depois que o fluxo terminar.",
+    "MOODLE_FLOW_REQUIRED": "Mensagem do Moodle: só é alterada pelo fluxo de aprovação do Moodle (Mensagens → Decisões das tarefas → Aprovações). Arquivar só é possível depois que o fluxo terminar.",
     "OPEN_SUMMARY": "Esta mensagem foi consolidada; abra o resumo atual para tratá-la.",
     "bulkSummary": "{{done}} processada(s), {{refused}} recusada(s) pela regra de negócio:",
     "nothingEligible": "Nenhuma mensagem se enquadra nesta ação. Mensagens ativas, em execução ou com evidência de verificação nunca são incluídas.",
     "dismiss": "Fechar aviso",
-    "PENDING_WORK": "O trabalho ainda não terminou e não entra na limpeza. Decida em Pessoal → Tarefas dos agentes ou use Arquivar na própria mensagem."
+    "PENDING_WORK": "O trabalho ainda não terminou e não entra na limpeza. Decida em Mensagens → Decisões das tarefas ou use Arquivar na própria mensagem."
   },
   "views": {
     "label": "Visões de Mensagens",
     "mailbox": "Caixa",
-    "agentWork": "Tarefas dos agentes",
+    "agentWork": "Decisões das tarefas",
     "pendingTitle": "{{count}} aguardando uma pessoa"
   }
 }

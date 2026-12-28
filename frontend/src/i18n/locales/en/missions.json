@@ -108,8 +108,8 @@
       "evidence": "Evidence",
       "targets": "Declared targets",
       "messages": "Message #{{number}} (history in Messages)",
-      "uncertainHint": "Unknown outcome: investigate or confirm inactive in Personal → Agent tasks.",
-      "openAgentWork": "Open Agent tasks",
+      "uncertainHint": "Unknown outcome: investigate or confirm inactive in Messages → Task decisions.",
+      "openAgentWork": "Open Task decisions",
       "blockedActions": "Blocked actions",
       "pick": "Pick a task to see its details.",
       "reviewDecided": "Review decided: it cannot be changed."

@@ -244,7 +244,7 @@ describe("operator deliberation", () => {
     mocks.questions.mockReturnValue({ data: [questionRow("question-1", "Which format?")], isLoading: false, isError: false });
     open();
     expect(screen.queryByRole("tablist", { name: "Grupos de trabalho" })).not.toBeInTheDocument();
-    const strip = screen.getByRole("tablist", { name: "Abas de Tarefas dos agentes" });
+    const strip = screen.getByRole("tablist", { name: "Abas de Decisões das tarefas" });
     expect(strip.parentElement).toContainElement(screen.getByRole("button", { name: "Analisar todas" }));
     // Aprovações = queue 3 + Moodle 2 + project_task approvals 1 (missions: not admin).
     await waitFor(() => expect(within(strip).getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Em andamento", "Fila de execução", "Decisões (4)", "Incubações", "Aprovações (6)", "Respostas (1)"]));
@@ -290,7 +290,7 @@ describe("operator deliberation", () => {
     ["/personal?tab=agent-work&workGroup=tasks&questionId=question-1", "Respostas"],
   ])("opens %s on the %s tab", (entry, tab) => {
     open(entry);
-    const strip = screen.getByRole("tablist", { name: "Abas de Tarefas dos agentes" });
+    const strip = screen.getByRole("tablist", { name: "Abas de Decisões das tarefas" });
     expect(within(strip).getByRole("tab", { selected: true }).textContent).toMatch(new RegExp(`^${tab}`));
   });
 

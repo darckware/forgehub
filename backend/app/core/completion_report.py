@@ -15,6 +15,15 @@ COMPLETION_STATUSES = ("DONE", "PARTIAL", "BLOCKED")
 
 COMPLETION_CONTRACT = (
     "---\n"
+    # MSG-081 (Marcelo, 28/12/2026): "para qualquer tarefa o agente precisa verificar o contexto
+    # informado e verificar o sistema antes de tomar qualquer decisão".
+    "Antes de qualquer decisão: confira o contexto informado nesta tarefa e verifique o estado "
+    "atual no sistema (arquivos, git, ForgeHub, banco, serviço). Não decida só pelo texto: o que "
+    "você não verificou não serve de base; diga o que verificou e como.\n"
+    # Same day: "Verificar contextos iguais das tarefas, não executar duas vezes".
+    "Antes de executar: procure tarefas com o mesmo contexto (Mensagens do mesmo assunto, "
+    "projeto ou área). Se outra já fez ou está fazendo este trabalho, não execute de novo: "
+    "diga qual (#número) e o que ela entregou, e termine com STATUS: DONE | já feito em #<número>.\n"
     "Relatório de conclusão (obrigatório): termine a resposta com uma linha final "
     "exatamente neste formato:\n"
     "STATUS: DONE | PARTIAL | BLOCKED\n"

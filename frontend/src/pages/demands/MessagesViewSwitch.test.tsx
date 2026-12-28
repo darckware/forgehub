@@ -24,8 +24,8 @@ function open(entry: string, onSearch = vi.fn(), search = "") {
 describe("MessagesViewSwitch", () => {
   it("opens Agent tasks carrying the search, with the pending count", () => {
     open("/demands?context=area:Backup&message=m-1", vi.fn(), " backup ");
-    expect(screen.getByRole("tab", { name: /Tarefas dos agentes/ })).toHaveTextContent("3");
-    fireEvent.click(screen.getByRole("tab", { name: /Tarefas dos agentes/ }));
+    expect(screen.getByRole("tab", { name: /Decisões das tarefas/ })).toHaveTextContent("3");
+    fireEvent.click(screen.getByRole("tab", { name: /Decisões das tarefas/ }));
     const where = new URLSearchParams(screen.getByTestId("where").textContent!.split("?")[1]);
     expect(where.get("tab")).toBe("agent-work");
     expect(where.get("workContext")).toBeNull();
@@ -36,7 +36,7 @@ describe("MessagesViewSwitch", () => {
 
   it("goes back to the mailbox dropping every Agent tasks parameter", () => {
     const onSearch = open("/demands?tab=agent-work&workTab=decisions&brief=b-1&workContext=project:p-1&workSearch=nfe");
-    expect(screen.getByRole("tab", { name: /Tarefas dos agentes/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /Decisões das tarefas/ })).toHaveAttribute("aria-selected", "true");
     fireEvent.click(screen.getByRole("tab", { name: /Caixa/ }));
     expect(screen.getByTestId("where").textContent).toBe("/demands");
     expect(onSearch).toHaveBeenCalledWith("nfe");

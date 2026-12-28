@@ -574,7 +574,7 @@
     },
     "recordedOk": "Recorded in Darckware.",
     "empty": "No remote maintenance recorded for this item.",
-    "tasks": "Agent tasks",
+    "tasks": "Task decisions",
     "task": "Task #{{number}}",
     "dispatch": {
       "queued": "Queued",

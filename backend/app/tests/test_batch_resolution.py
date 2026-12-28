@@ -305,3 +305,17 @@ async def test_an_answer_without_the_block_is_a_failure_and_two_failures_stop_th
 
 def test_a_batch_fits_the_bridge_prompt_limit():
     assert batch.MAX_PROMPT_CHARS + len(batch.resolution_body([], "n")) + 8_000 + 2_000 < 100_000
+
+
+def test_the_resolver_verifies_the_system_before_each_line():
+    for body in (batch.resolution_body([], "n"), batch.resolution_body([], "n", tools=False)):
+        assert "verifique no sistema" in body and "não verificado" in body
+    # agy's read-only run refuses terminal commands: it checks by reading and through the MCP.
+    assert "sem comandos de terminal" in batch.resolution_body([], "n", tools=False)
+    assert "sem comandos de terminal" not in batch.resolution_body([], "n")
+
+
+def test_every_dispatch_asks_to_verify_before_deciding():
+    from app.core.completion_report import with_completion_contract
+    assert "verifique o estado atual no sistema" in with_completion_contract("x")
+    assert "não execute de novo" in with_completion_contract("x")

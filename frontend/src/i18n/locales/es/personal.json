@@ -13,7 +13,7 @@
     "service": "Atención",
     "serviceRules": "Reglas de atención",
     "suggestions": "Sugerencias",
-    "agentWork": "Tareas de los agentes",
+    "agentWork": "Decisiones de las tareas",
     "location": "Resumen diario",
     "groups": "Grupos de WhatsApp"
   },
@@ -533,10 +533,10 @@
     "groups": {
       "moodle": "Aprobaciones Moodle",
       "incubation": "Incubaciones",
-      "tasks": "Tareas de los agentes"
+      "tasks": "Decisiones de las tareas"
     },
     "tabs": {
-      "label": "Pestañas de Tareas de los agentes",
+      "label": "Pestañas de Decisiones de las tareas",
       "tasks": "En curso",
       "decisionsCount": "Decisiones ({{count}})",
       "incubation": "Incubaciones",
@@ -599,7 +599,7 @@
     "analyzedAt": "Analizada el",
     "analysis": {
       "start": "Analizar todas",
-      "scope": "Analiza todo lo pendiente en Tareas de los agentes: tareas e incubaciones del agente y contexto seleccionados (incluidas otras páginas) y todas las preguntas pendientes. La búsqueda y las fechas no limitan el análisis.",
+      "scope": "Analiza todo lo pendiente en Decisiones de las tareas: tareas e incubaciones del agente y contexto seleccionados (incluidas otras páginas) y todas las preguntas pendientes. La búsqueda y las fechas no limitan el análisis.",
       "loading": "Consultando el análisis anterior…",
       "unavailable": "No fue posible consultar ni iniciar el análisis de las tareas. Las decisiones siguen disponibles.",
       "failed": "El análisis no pudo completarse. Puedes intentarlo de nuevo.",
@@ -673,7 +673,7 @@
     "analyze": "Analizar",
     "analyzeItem": "Analizar tarea #{{number}}",
     "summary": {
-      "label": "Resumen de tareas de los agentes",
+      "label": "Resumen de decisiones de las tareas",
       "stuck": "Trabadas",
       "approvals": "Aprobaciones",
       "answers": "Preguntas",

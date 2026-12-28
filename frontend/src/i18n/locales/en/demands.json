@@ -239,7 +239,7 @@
     "openFailedSource": "View original attempt #{{number}}",
     "openFailureCheck": "View check #{{number}}",
     "originalRequest": "View original request",
-    "analyseInAgentTasks": "Analyze in Agent tasks"
+    "analyseInAgentTasks": "Analyze in Task decisions"
   },
   "messageLabels": {
     "legendTitle": "Label legend",
@@ -252,11 +252,11 @@
     "quotaReset": "Quota reset: {{date}}",
     "quotaResetUnknown": "Reset time not provided by the provider",
     "destinations": {
-      "agent_tasks": "Personal · Agent tasks · Approvals",
-      "decisions": "Personal · Agent tasks · Decisions",
-      "incubations": "Personal · Agent tasks · Incubations",
-      "moodle_approvals": "Personal · Agent tasks · Approvals",
-      "answers": "Personal · Agent tasks · Answers"
+      "agent_tasks": "Messages · Task decisions · Approvals",
+      "decisions": "Messages · Task decisions · Decisions",
+      "incubations": "Messages · Task decisions · Incubations",
+      "moodle_approvals": "Messages · Task decisions · Approvals",
+      "answers": "Messages · Task decisions · Answers"
     },
     "items": {
       "analysis_pending": {
@@ -393,21 +393,21 @@
   },
   "ruleErrors": {
     "EXECUTION_ACTIVE": "The execution is still running. Wait for it to finish before deleting or archiving.",
-    "RECONCILIATION_REQUIRED": "The outcome of the last run is uncertain. Reconcile it in Personal → Agent tasks (Reconcile or Confirm inactive) before deleting or archiving.",
+    "RECONCILIATION_REQUIRED": "The outcome of the last run is uncertain. Reconcile it in Messages → Task decisions (Reconcile or Confirm inactive) before deleting or archiving.",
     "EXECUTION_CHECK_EVIDENCE": "It is part of a failure check (evidence). It can't be deleted; archive it instead.",
     "SUMMARY_HAS_HISTORY": "It is a consolidated summary with linked history and can't be deleted.",
     "MOODLE_APPROVAL_HISTORY": "It has a linked Moodle approval and is part of the audit trail. It can't be deleted; archive it once the Moodle flow is over.",
-    "MOODLE_FLOW_REQUIRED": "Moodle message: it only changes through the Moodle approval flow (Personal → Agent tasks → Approvals). Archiving is possible once that flow is over.",
+    "MOODLE_FLOW_REQUIRED": "Moodle message: it only changes through the Moodle approval flow (Messages → Task decisions → Approvals). Archiving is possible once that flow is over.",
     "OPEN_SUMMARY": "This message was consolidated; open the current summary to handle it.",
     "bulkSummary": "{{done}} processed, {{refused}} refused by a business rule:",
     "nothingEligible": "No message fits this action. Active, running or evidence messages are never included.",
     "dismiss": "Dismiss",
-    "PENDING_WORK": "The work isn't finished, so cleanup leaves it out. Decide it in Personal → Agent tasks or use Archive on the message itself."
+    "PENDING_WORK": "The work isn't finished, so cleanup leaves it out. Decide it in Messages → Task decisions or use Archive on the message itself."
   },
   "views": {
     "label": "Messages views",
     "mailbox": "Mailbox",
-    "agentWork": "Agent tasks",
+    "agentWork": "Task decisions",
     "pendingTitle": "{{count}} waiting on a person"
   }
 }

@@ -452,7 +452,7 @@ async def file_sti_approvals(db, demand) -> list:
         db.add(Notification(
             source="system", severity="warning",
             title=f"Maia: pedido do SEMED STI ADM aguardando aprovação (#{item.number})",
-            message="Revise e aprove ou recuse em Pessoal → Tarefas dos agentes.",
+            message="Revise e aprove ou recuse em Mensagens → Decisões das tarefas.",
             event_key=f"sti-approval:{item.id}", occurred_at=datetime.now(timezone.utc)))
         filed.append(item)
     return filed

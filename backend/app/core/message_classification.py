@@ -227,7 +227,7 @@ async def classify_messages(db, demands):
             elif row.target_agent_id in busy and row.target_agent_id in held_by_uncertain:
                 info = _metadata(['awaiting_executor', 'executor_busy'],
                     f'O executor está preso à execução incerta #{held_by_uncertain[row.target_agent_id]}; '
-                    'reconcilie-a em Tarefas dos agentes para liberar a fila.', wait='busy')
+                    'reconcilie-a em Decisões das tarefas para liberar a fila.', wait='busy')
             elif row.target_agent_id in busy:
                 info = _metadata(['awaiting_executor', 'executor_busy'], 'O executor já acompanha outra execução.', wait='busy')
             elif analysis and analysis.category in {'duplicate', 'obsolete'}:

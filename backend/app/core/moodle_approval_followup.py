@@ -143,7 +143,7 @@ def telegram_text(number: int, proposal: dict, why: str, *, reminder: bool) -> s
     if proposal.get("summary"):
         lines += ["", f"Nota da agente (não conferida): {mask(str(proposal['summary']))[:400]}"]
     lines += ["", f"Ambiente: {proposal.get('environment')} ({proposal.get('host')})",
-              "Detalhes completos: Pessoal > Tarefas dos agentes, no ForgeHub."]
+              "Detalhes completos: Mensagens → Decisões das tarefas, no ForgeHub."]
     return "\n".join(lines)
 
 
