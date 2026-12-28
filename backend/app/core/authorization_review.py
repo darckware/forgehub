@@ -21,7 +21,8 @@ other gate keep their own flow. Each item in its own transaction under a row loc
    gets one Task with the item as data and ends with ``VEREDITO: LIBERAR``, ``VEREDITO: RECUSAR --
    <motivo>`` or ``VEREDITO: MARCELO -- <motivo>``. Liberar approves it through the same
    ``decide_demand`` as the screen, only if the item did not change since it was asked; recusar hands
-   it back to its sender; no answer in ``EVALUATION_TIMEOUT`` passes to the next; none left, Marcelo.
+   it back to its sender; no answer within ``EVALUATION_TIMEOUT`` of the run starting (or a task
+   still queued after ``QUEUE_TIMEOUT``) passes to the next; none left, Marcelo.
 5. **Marcelo decides** on Telegram (✅/❌ through the Maia's bot, ``msg:a|r:<id>``, handled by her
    gateway plugin, which calls ``POST /demands/telegram-decision``) or on the screen as before. At
    most ``MESSAGE_AUTH_TELEGRAM_DAILY_CAP`` messages with buttons a day, one reminder a day per item;
@@ -48,7 +49,10 @@ from app.db.models.governance import AuditEvent
 
 logger = logging.getLogger(__name__)
 
-EVALUATION_TIMEOUT = timedelta(minutes=20)
+EVALUATION_TIMEOUT = timedelta(minutes=20)  # from the run's start, not from the ask
+# A reviewer runs one task at a time: a backlog of asks must wait its turn rather than time out in
+# the queue and cascade to the next reviewer and to Marcelo (2026-12-28, before enabling).
+QUEUE_TIMEOUT = timedelta(hours=2)
 REMINDER_EVERY = timedelta(hours=24)
 RETRY_SEND = timedelta(minutes=10)
 MAX_FAILED_SENDS = 3
@@ -172,9 +176,11 @@ def _verdict(task: AgentDemand | None, now: datetime) -> tuple[str, str] | None:
     if task.dispatch_status == "waiting_quota":
         return "none", "o verificador está sem cota"
     if task.dispatch_status in ("dispatched", "running") or task.agent_run_id:
+        if task.dispatched_at and now - task.dispatched_at > EVALUATION_TIMEOUT:
+            return "none", "o verificador não respondeu a tempo"
         return None
-    if task.created_at and now - task.created_at > EVALUATION_TIMEOUT:
-        return "none", "o verificador não respondeu a tempo"
+    if task.created_at and now - task.created_at > QUEUE_TIMEOUT:
+        return "none", "o verificador não começou a tempo"
     return None
 
 

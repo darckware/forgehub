@@ -253,9 +253,9 @@ async def test_no_answer_passes_on_then_reaches_marcelo(world):
     await _pass()
     second = await _eval_task(world, demand_id)
     assert second.id != first.id and second.target_agent_id == world["second"]
-    async with AsyncSessionLocal() as db:  # silent past the timeout
+    async with AsyncSessionLocal() as db:  # never started, past the queue limit
         task = await db.get(AgentDemand, second.id)
-        task.created_at = datetime.now(timezone.utc) - review.EVALUATION_TIMEOUT - timedelta(minutes=1)
+        task.created_at = datetime.now(timezone.utc) - review.QUEUE_TIMEOUT - timedelta(minutes=1)
         await db.commit()
     await _pass()
     assert (await _get(second.id)).status == "archived"  # never runs later
@@ -439,3 +439,29 @@ async def test_an_agent_editing_marcelos_task_makes_it_the_agents(world, monkeyp
                                     json={"agent": world["slugs"][0], "body": "outra coisa"})
     assert answer.status_code == 200, answer.text
     assert (await _get(demand_id)).requested_by == f"agent:{world['slugs'][0]}"
+
+
+async def test_a_queued_review_waits_its_turn(world):
+    """Past 20 min in the reviewer's queue is not a timeout: a backlog must not cascade."""
+    demand_id = await _waiting(world)
+    await _pass()
+    first = await _eval_task(world, demand_id)
+    async with AsyncSessionLocal() as db:
+        task = await db.get(AgentDemand, first.id)
+        task.created_at = datetime.now(timezone.utc) - review.EVALUATION_TIMEOUT - timedelta(minutes=30)
+        await db.commit()
+    await _pass()
+    assert (await _eval_task(world, demand_id)).id == first.id and world["sent"] == []
+
+
+async def test_a_run_that_takes_too_long_passes_on(world):
+    demand_id = await _waiting(world)
+    await _pass()
+    first = await _eval_task(world, demand_id)
+    async with AsyncSessionLocal() as db:
+        task = await db.get(AgentDemand, first.id)
+        task.dispatch_status = "running"
+        task.dispatched_at = datetime.now(timezone.utc) - review.EVALUATION_TIMEOUT - timedelta(minutes=1)
+        await db.commit()
+    await _pass()
+    assert (await _eval_task(world, demand_id)).target_agent_id == world["second"]
