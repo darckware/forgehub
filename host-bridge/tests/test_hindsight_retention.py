@@ -83,7 +83,9 @@ def test_apply_archives_then_writes_deduplicated_facts_and_deletes(tmp_path):
     assert report["compacted_count"] == 1
     assert client.deleted == ["old"]
     note_path = next(kb.rglob("*.md"))
-    assert "share/hindsight/compactados" in str(note_path)
+    assert note_path.is_relative_to(kb / "shared" / "inbox" / "hindsight" / "compactados")
+    # Auditor ECO-003: the worker may only write under the canonical "shared" root.
+    assert [path.name for path in kb.iterdir()] == ["shared"]
     note = note_path.read_text()
     assert note.count("The project uses PostgreSQL.") == 1
     assert "Obsolete fact" not in note
@@ -143,7 +145,7 @@ def test_delete_failure_keeps_archive_and_original_for_retry(tmp_path):
 
 def test_discontinued_subject_leaves_kb_then_backup_expires(tmp_path):
     kb = tmp_path / "kb"
-    topic = kb / "share" / "hindsight" / "assuntos" / "projetos" / "antigo.md"
+    topic = kb / "shared" / "discoveries" / "hindsight" / "assuntos" / "projetos" / "antigo.md"
     topic.parent.mkdir(parents=True)
     topic.write_text("---\nstatus: descontinuado\n---\n# Assunto antigo\n", encoding="utf-8")
     runner = RetentionRunner(FakeClient([]), tmp_path / "archive", kb, RetentionPolicy(), NOW)
@@ -158,3 +160,19 @@ def test_discontinued_subject_leaves_kb_then_backup_expires(tmp_path):
     assert list((tmp_path / "archive" / "topics").rglob("*.gz"))
     assert runner.purge(NOW + timedelta(days=61)) == 1
     assert not list((tmp_path / "archive" / "topics").rglob("*.gz"))
+
+
+def test_purge_still_honours_notes_recorded_under_the_old_root(tmp_path):
+    kb = tmp_path / "kb"
+    archive = tmp_path / "archive"
+    runner = RetentionRunner(FakeClient([doc("old", 181)]), archive, kb, RetentionPolicy(), NOW)
+    runner.run(apply=True)
+    legacy = kb / "share" / "hindsight" / "compactados" / "note.md"
+    legacy.parent.mkdir(parents=True)
+    next((kb / "shared").rglob("*.md")).rename(legacy)
+    manifest_path = next(archive.glob("*/*/*/manifest.json"))
+    manifest = json.loads(manifest_path.read_text())
+    manifest_path.write_text(json.dumps({**manifest, "note_path": str(legacy)}))
+
+    assert runner.purge(NOW + timedelta(days=61)) == 1
+    assert legacy.is_file()
