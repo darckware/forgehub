@@ -89,11 +89,12 @@ _DESTRUCTIVE = re.compile(
 
 
 # Scanned in the body even when only the ask is otherwise read (MSG-073 narrowing, review 28/12):
-# the actions that can't be undone or leave the machine, not the broad words quoted logs carry.
+# the actions that can't be undone or leave the machine, not the broad words quoted logs carry
+# ("cliente"/"whatsapp" alone are everyday words; WhatsApp-group items are critical by channel).
 _HARD = re.compile(
     r"(?i)\b(rm\s+-r\w*|drop\s+(table|database|schema)|truncate|delete\s+from|deploy\w*|git\s+push|push\s+origin|"
     r"merge\s+(na|to|into)\s+\w+|secrets?|senhas?|passwords?|credencia\w*|restaur\w*\s+(o\s+)?banco|"
-    r"restart\w*|reinici\w*|whatsapp|cliente\w*)\b|\.env\b"
+    r"restart\w*|reinici\w*|(enviar|responder|mandar)\s+(ao|para\s+o|à|a)\s+cliente\w*)\b|\.env\b"
 )
 
 

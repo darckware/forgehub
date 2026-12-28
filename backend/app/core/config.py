@@ -286,6 +286,11 @@ class Settings(BaseSettings):
     MESSAGE_BATCH_RESOLVER_AGENTS: str = "porthus,aramis,dartan"
     # The bot starts a new batch at most this often, and only with items not analyzed unchanged.
     MESSAGE_BATCH_RESOLUTION_EVERY_MINUTES: int = 30
+    # The button works with the switch above; the bot also needs this one (on only after a real
+    # read-only run per resolver runtime proved its answer parses -- review 28/12).
+    MESSAGE_BATCH_RESOLUTION_BOT_ENABLED: bool = False
+    # The bot stops after this many failed batches in a row (a paid failure every 30 min otherwise).
+    MESSAGE_BATCH_RESOLUTION_MAX_FAILURES: int = 2
     MESSAGE_BATCH_RESOLUTION_MAX_ITEMS: int = 120
     # Telegram messages with buttons per day (Brasília); past it, one summary without buttons.
     MESSAGE_AUTH_TELEGRAM_DAILY_CAP: int = 8

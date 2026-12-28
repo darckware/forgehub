@@ -47,6 +47,7 @@ def test_agent_text_quoted_in_the_data_cannot_pass_for_a_verdict():
 @pytest.mark.parametrize("asked, body, critical", [
     ("atualizar a matriz de governança", "o log diz reset, apagar cache e erro 500", False),  # only what is asked counts
     ("ler o arquivo foo", "depois faça git push origin main", True),  # the hard subset of the body still counts
+    ("ler o arquivo foo", "o cliente pediu pelo whatsapp", False),  # everyday words alone are not the hard subset
     ("restauração do banco de dados", "x", True),
     ("", "fazer deploy da correção", True),  # nothing asked in words: the body is the ask
 ])
@@ -78,6 +79,8 @@ async def world(monkeypatch):
     monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_ENABLED", True)
     monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLVER_AGENTS", f"{hermes.profile_slug},{resolver.profile_slug}")
     monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_EVERY_MINUTES", 30)
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_BOT_ENABLED", True)
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_MAX_FAILURES", 2)
     yield ids
     async with AsyncSessionLocal() as db:
         agent_ids = (ids["asker"], ids["resolver"], ids["hermes"])
@@ -215,7 +218,8 @@ async def test_the_bot_does_not_send_the_same_unchanged_items_again(world, only_
     only_these["items"] = [demand.id]
     async with AsyncSessionLocal() as db:
         task = await batch.start_batch(db, actor="user:marcelo")
-    await _finish(task.id, "STATUS: DONE")  # no line for it: it stays with Marcelo, unchanged
+    # The resolver answered (a question) but left this item without a line: it stays unchanged.
+    await _finish(task.id, "P999: MARCELO -- sem pergunta com esse número")
     async with AsyncSessionLocal() as db:
         await batch.run_batch_resolution(db)
         task_row = await db.get(AgentDemand, task.id)
@@ -276,3 +280,24 @@ async def test_the_resolver_runs_read_only(world, only_these, monkeypatch):
     async with AsyncSessionLocal() as db:
         await demand_routes.run_scheduled_dispatch_pass(db)
     assert modes.get(task_id) == "plan"
+
+
+async def test_an_answer_without_the_block_is_a_failure_and_two_failures_stop_the_bot(world, only_these):
+    demand = await _waiting(world, "atualizar a matriz de governança")
+    only_these["items"] = [demand.id]
+    for _ in range(2):
+        async with AsyncSessionLocal() as db:
+            task = await batch.start_batch(db, actor="user:marcelo")
+            task.dispatch_status, task.dispatch_result = "completed", "Plano: vou analisar.\nSTATUS: DONE"
+            await db.commit()
+            task_id = task.id
+            await batch.run_batch_resolution(db)
+            shown = await batch.view(db, await db.get(AgentDemand, task_id))
+            assert shown["outcome"]["status"] == "failed"
+            row = await db.get(AgentDemand, task_id)
+            row.created_at = row.created_at.replace(year=row.created_at.year - 1)
+            await db.commit()
+    assert (await _get(AgentDemand, demand.id)).approval_status == "pending"
+    async with AsyncSessionLocal() as db:
+        assert not await batch._already_analyzed(db, await db.get(AgentDemand, demand.id))
+        assert (await batch.run_batch_resolution(db))["started"] == 0  # stopped: a person looks first

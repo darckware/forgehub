@@ -119,11 +119,13 @@ async def _already_analyzed(db: AsyncSession, demand: AgentDemand) -> bool:
         AuditEvent.event_type == f"demand_{ITEM_EVENT}").order_by(AuditEvent.created_at.desc()).limit(1))).first()
     if last is None:
         return False
-    restored = await db.scalar(select(AuditEvent.id).where(
+    restored = await db.scalar(select(AuditEvent.created_at).where(
         AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == demand.id,
-        AuditEvent.event_type == "demand_restore", AuditEvent.created_at > last.created_at).limit(1))
+        AuditEvent.event_type == "demand_restore", AuditEvent.created_at > last.created_at)
+        .order_by(AuditEvent.created_at.desc()).limit(1))
     if restored is not None:
-        return True
+        # Held back only while untouched since the restore; a real change sends it again.
+        return demand.updated_at is None or demand.updated_at <= restored + timedelta(seconds=5)
     return (last.payload or {}).get("fingerprint") == fingerprint(demand)
 
 
@@ -387,7 +389,8 @@ async def _apply(db: AsyncSession, demand: AgentDemand, verb: str, why: str, *, 
         await db.refresh(demand)
         await _decide(db, demand, "approve", reason, actor)
         return "applied", "nova tentativa autorizada e na fila"
-    if demand.dispatch_status is None and (pending_approval or demand.origin_type == "incubation"):
+    limbo = demand.approval_status == "approved" and demand.scheduled_at is None  # retry authorized, never queued
+    if demand.dispatch_status is None and (pending_approval or demand.origin_type == "incubation" or limbo):
         await _decide(db, demand, "approve", reason, actor)
         return "applied", "aprovada e na fila"
     return "owner", "não há o que aprovar neste estado"
@@ -428,6 +431,13 @@ async def settle(db: AsyncSession, task: AgentDemand, request: AuditEvent) -> di
             await mark(entry["id"], "not_analysed")
     else:
         lines, answers = parse(task.dispatch_result or "", payload.get("nonce") or "")
+    if task.dispatch_status == "completed" and not lines and not answers:
+        # Finished with no readable block (e.g. a plan instead of an answer): nothing was analysed.
+        outcome["status"] = "failed"
+        outcome["error"] = "a resposta não trouxe o bloco de resolução deste lote"
+        for entry in snapshot:
+            await mark(entry["id"], "not_analysed")
+    elif task.dispatch_status == "completed":
         actor = f"agent:{resolver}"
         for entry in snapshot:
             number = entry["number"]
@@ -453,8 +463,14 @@ async def settle(db: AsyncSession, task: AgentDemand, request: AuditEvent) -> di
                 step = "applied" if result == "applied" else "owner"
                 # The fingerprint after this step: an item left half-done (retry authorized, approve
                 # refused) can still be applied by Marcelo, and an applied one isn't resent.
-                current = await mark(entry["id"], step, {"recommendation": verb, "why": why, "detail": detail})
+                try:
+                    current = await mark(entry["id"], step, {"recommendation": verb, "why": why, "detail": detail})
+                except Exception:  # the history failed, the decision didn't: report what happened
+                    await db.rollback()
+                    logger.exception("Batch resolution: history of #%s not recorded", number)
+                    current = None
                 outcome[step].append({**row, "detail": detail, "fingerprint": current})
+                continue
             except Exception as exc:  # one item never stops the batch from settling
                 await db.rollback()
                 outcome["skipped"].append({**row, "detail": f"erro ao aplicar: {str(exc)[:200]}"})
@@ -549,6 +565,29 @@ async def latest(db: AsyncSession) -> AgentDemand | None:
                            .order_by(AgentDemand.created_at.desc()).limit(1))
 
 
+async def _failures_in_a_row(db: AsyncSession) -> int:
+    """Failed settled batches since the last completed one (the button's batches count too)."""
+    count = 0
+    for payload in (await db.scalars(select(AuditEvent.payload).where(AuditEvent.entity_type == ENTITY,
+            AuditEvent.event_type == EV_SETTLED).order_by(AuditEvent.created_at.desc()).limit(10))).all():
+        if (payload or {}).get("status") != "failed":
+            break
+        count += 1
+    return count
+
+
+async def _notify_stopped(db: AsyncSession) -> None:
+    from app.db.models.notification import Notification
+    key = f"batch-resolution-stopped:{now_utc().date().isoformat()}"
+    if await db.scalar(select(Notification.id).where(Notification.event_key == key)) is not None:
+        return
+    db.add(Notification(source="system", severity="warning", event_key=key, occurred_at=now_utc(),
+        title="Resolução em lote parada",
+        message=(f"{settings.MESSAGE_BATCH_RESOLUTION_MAX_FAILURES} lotes seguidos falharam; o bot não manda "
+                 "outro até um lote terminar bem. Veja o último em Mensagens → Tarefas dos agentes e use o botão.")))
+    await db.commit()
+
+
 async def run_batch_resolution(db: AsyncSession) -> dict:
     """The bot: settle finished batches; start one when there is something new and none runs."""
     counts = {"settled": 0, "started": 0}
@@ -568,6 +607,11 @@ async def run_batch_resolution(db: AsyncSession) -> dict:
             continue
         await settle(db, task, request)
         counts["settled"] += 1
+    if not settings.MESSAGE_BATCH_RESOLUTION_BOT_ENABLED:
+        return counts
+    if await _failures_in_a_row(db) >= settings.MESSAGE_BATCH_RESOLUTION_MAX_FAILURES:
+        await _notify_stopped(db)
+        return counts
     last = await latest(db)
     every = timedelta(minutes=settings.MESSAGE_BATCH_RESOLUTION_EVERY_MINUTES)
     if last is not None and now_utc() - last.created_at < every:
