@@ -305,7 +305,10 @@ async def _review_one(db: AsyncSession, demand: AgentDemand, now: datetime, coun
             extra={"kept": earlier.number})
         counts["repeats"] += 1
         return False
-    by_owner = owner_reason(demand, routine=await _routine_id(db, demand.id) is not None)
+    # Only what is asked counts (MSG-073, 28/12/2026): with an authorization asked in words, the
+    # body (the original task, often quoting logs) is not scanned -- it sent every item to Marcelo.
+    asked = bool((demand.outcome_note or "").strip())
+    by_owner = owner_reason(demand, routine=asked or await _routine_id(db, demand.id) is not None)
     if by_owner:
         _record(db, demand, EV_ESCALATED, {"why": by_owner})
         counts["escalated"] += 1

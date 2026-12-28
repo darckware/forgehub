@@ -766,6 +766,21 @@ async def _authorization_review_poll_loop() -> None:
         await asyncio.sleep(MOODLE_APPROVAL_FOLLOWUP_POLL_INTERVAL_SECONDS)
 
 
+async def _batch_resolution_poll_loop() -> None:
+    """MSG-080 bot: settles finished batch resolutions and starts one when new pending work
+    exists (2026-12-28, core/batch_resolution.py). Off unless MESSAGE_BATCH_RESOLUTION_ENABLED."""
+    from app.core.batch_resolution import run_batch_resolution
+    from app.db.base import AsyncSessionLocal
+
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                await run_batch_resolution(db)
+        except Exception:
+            logger.exception("Batch resolution poll failed")
+        await asyncio.sleep(MOODLE_APPROVAL_FOLLOWUP_POLL_INTERVAL_SECONDS)
+
+
 async def _incubation_maturation_poll_loop() -> None:
     """Hands matured incubations to their owners (2026-08-13).
 
@@ -1269,6 +1284,7 @@ async def _start_background_tasks() -> None:
         ("incubation-maturation-poll", _incubation_maturation_poll_loop),
         ("moodle-approval-followup-poll", _moodle_approval_followup_poll_loop),
         ("authorization-review-poll", _authorization_review_poll_loop),
+        ("batch-resolution-poll", _batch_resolution_poll_loop),
         ("routine-poll", _routine_poll_loop),
         ("mission-cycle-poll", _mission_cycle_poll_loop),
         ("dispatch-completion-poll", _dispatch_completion_poll_loop),

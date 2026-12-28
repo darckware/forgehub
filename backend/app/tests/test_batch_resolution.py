@@ -1,0 +1,228 @@
+"""MSG-080 (2026-12-28, Marcelo): pending work resolved in one batch by Porthus, Aramis or Dartan;
+what isn't critical is applied by itself, what is critical and every question only proposed."""
+import uuid
+from datetime import datetime, timezone
+
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete, or_, select
+
+from app.core import batch_resolution as batch
+from app.core.config import settings
+from app.db.base import AsyncSessionLocal
+from app.db.models.agent import Agent
+from app.db.models.demand import AgentDemand
+from app.db.models.governance import AuditEvent
+from app.db.models.operations import AgentQuestion
+from app.main import app
+
+
+def test_lines_are_read_once_each_with_markdown_and_questions():
+    items, questions = batch.parse(
+        "Resumo: tudo repetido.\n"
+        "- **#101: ARQUIVAR -- repetição de #105**\n"
+        "#102 — APROVAR -- checagem só investiga\n"
+        "#101: APROVAR -- segunda linha não vale\n"
+        "`#103: MARCELO -- restaurar banco`\n"
+        "#104: FAZER -- verbo inválido\n"
+        "P7: RESPONDER -- manter em NO-GO\n"
+        "STATUS: DONE")
+    assert items == {101: ("ARQUIVAR", "repetição de #105"), 102: ("APROVAR", "checagem só investiga"),
+                     103: ("MARCELO", "restaurar banco")}
+    assert questions == {7: ("RESPONDER", "manter em NO-GO")}
+
+
+@pytest.mark.parametrize("asked, body, critical", [
+    ("atualizar a matriz de governança", "o log diz reset e deploy", False),  # only what is asked counts
+    ("restauração do banco de dados", "x", True),
+    ("", "fazer deploy da correção", True),  # nothing asked in words: the body is the ask
+])
+def test_critical_is_what_is_asked(asked, body, critical):
+    demand = AgentDemand(subject="Revisar", outcome_note=asked, body=body, context_area=None)
+    assert (batch.critical_reason(demand) is not None) is critical
+
+
+def test_a_mission_authorization_is_always_critical():
+    assert batch.critical_reason(AgentDemand(subject="x", context_area="mission:abc"))
+
+
+@pytest_asyncio.fixture
+async def world(monkeypatch):
+    suffix = uuid.uuid4().hex[:8]
+    async with AsyncSessionLocal() as db:
+        asker = Agent(name=f"Asker {suffix}", agent_type="executor", runtime_type="claude", profile_slug=f"asker-{suffix}")
+        resolver = Agent(name=f"Resolver {suffix}", agent_type="executor", runtime_type="claude", profile_slug=f"res-{suffix}")
+        hermes = Agent(name=f"Hermes {suffix}", agent_type="executor", runtime_type="hermes", profile_slug=f"her-{suffix}")
+        db.add_all([asker, resolver, hermes])
+        await db.commit()
+        ids = {"asker": asker.id, "resolver": resolver.id, "hermes": hermes.id, "resolver_slug": resolver.profile_slug}
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_ENABLED", True)
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLVER_AGENTS", f"{hermes.profile_slug},{resolver.profile_slug}")
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_EVERY_MINUTES", 30)
+    yield ids
+    async with AsyncSessionLocal() as db:
+        agent_ids = (ids["asker"], ids["resolver"], ids["hermes"])
+        demand_ids = (await db.scalars(select(AgentDemand.id).where(or_(
+            AgentDemand.target_agent_id.in_(agent_ids), AgentDemand.from_agent_id.in_(agent_ids))))).all()
+        await db.execute(delete(AuditEvent).where(AuditEvent.entity_id.in_(demand_ids)))
+        await db.execute(delete(AgentQuestion).where(AgentQuestion.agent_id.in_(agent_ids)))
+        await db.execute(delete(AgentDemand).where(AgentDemand.id.in_(demand_ids)))
+        await db.execute(delete(Agent).where(Agent.id.in_(agent_ids)))
+        await db.commit()
+
+
+async def _waiting(world, needed: str, subject: str = "Revisar matriz") -> AgentDemand:
+    async with AsyncSessionLocal() as db:
+        demand = AgentDemand(
+            from_agent="asker", from_agent_id=world["asker"], target_agent_id=world["asker"], subject=subject,
+            body="faça a revisão", origin_type="task", working_path="/srv/forgehub-test/a",
+            requires_approval=True, approval_status="pending", dispatch_outcome="awaiting_authorization",
+            outcome_note=needed, dispatch_result="STATUS: BLOCKED | AUTORIZAÇÃO: " + needed, dispatch_attempts=1)
+        db.add(demand)
+        await db.commit()
+        return demand
+
+
+async def _question(world) -> AgentQuestion:
+    async with AsyncSessionLocal() as db:
+        question = AgentQuestion(agent_id=world["asker"], question="Mantém o NO-GO?", status="pending", blocking=True,
+                                 notify_after=datetime.now(timezone.utc))
+        db.add(question)
+        await db.commit()
+        return question
+
+
+async def _get(model, row_id):
+    async with AsyncSessionLocal() as db:
+        return await db.get(model, row_id)
+
+
+@pytest.fixture
+def only_these(monkeypatch):
+    """The test database is shared: the batch sees only this test's rows."""
+    chosen: dict = {"items": [], "questions": []}
+
+    async def fake_collect(db, *, only_new=False, limit=None):
+        items = []
+        for demand_id in chosen["items"]:
+            demand = await db.get(AgentDemand, demand_id)
+            if not only_new or not await batch._already_analyzed(db, demand):
+                items.append(("aprovação", demand))
+        questions = [await db.get(AgentQuestion, q) for q in chosen["questions"]]
+        return items, questions
+    monkeypatch.setattr(batch, "collect", fake_collect)
+    return chosen
+
+
+async def _finish(task_id, result: str):
+    async with AsyncSessionLocal() as db:
+        task = await db.get(AgentDemand, task_id)
+        task.dispatch_status, task.dispatch_result = "completed", result
+        await db.commit()
+
+
+async def test_one_batch_applies_what_is_not_critical_and_leaves_the_rest_to_marcelo(world, only_these):
+    plain = await _waiting(world, "atualizar a matriz de governança")
+    critical = await _waiting(world, "fazer deploy da correção")
+    repeat = await _waiting(world, "atualizar a matriz de governança", subject="Rotina repetida")
+    refuse = await _waiting(world, "consultar a tabela cron_scripts")
+    changed = await _waiting(world, "atualizar o guia")
+    silent = await _waiting(world, "atualizar o manual")
+    question = await _question(world)
+    only_these["items"] = [d.id for d in (plain, critical, repeat, refuse, changed, silent)]
+    only_these["questions"] = [question.id]
+
+    async with AsyncSessionLocal() as db:
+        task = await batch.start_batch(db, actor="user:marcelo")
+        # Hermes is not a paid external runtime: the resolver is the claude agent.
+        assert task.target_agent_id == world["resolver"] and task.fixed_agent and not task.requires_approval
+        assert f"#{plain.number}" in task.body and f"P{question.number}" in task.body
+        with pytest.raises(ValueError, match="BATCH_RUNNING"):
+            await batch.start_batch(db, actor="user:marcelo")
+        task_id = task.id
+    async with AsyncSessionLocal() as db:
+        moved = await db.get(AgentDemand, changed.id)
+        moved.outcome_note = "atualizar o guia e outra coisa"
+        await db.commit()
+    await _finish(task_id, "\n".join([
+        "Resumo: a matriz aparece duas vezes.",
+        f"#{plain.number}: APROVAR -- documentação, não destrutivo",
+        f"#{critical.number}: APROVAR -- a correção está revisada",
+        f"#{repeat.number}: ARQUIVAR -- repetição de #{plain.number}",
+        f"#{refuse.number}: RECUSAR -- a consulta não precisa de autorização",
+        f"#{changed.number}: APROVAR -- ok",
+        f"P{question.number}: RESPONDER -- manter o NO-GO",
+        "STATUS: DONE"]))
+    async with AsyncSessionLocal() as db:
+        assert (await batch.run_batch_resolution(db))["settled"] == 1
+
+    assert (await _get(AgentDemand, plain.id)).approval_status == "approved"
+    assert (await _get(AgentDemand, plain.id)).scheduled_at is not None
+    assert (await _get(AgentDemand, critical.id)).approval_status == "pending"  # deploy: Marcelo's
+    archived = await _get(AgentDemand, repeat.id)
+    assert archived.status == "archived" and f"repetição de #{plain.number}" in archived.decision_reason
+    assert (await _get(AgentDemand, refuse.id)).approval_status == "rejected"
+    assert (await _get(AgentDemand, changed.id)).approval_status == "pending"  # changed after the batch
+    assert (await _get(AgentQuestion, question.id)).status == "pending"  # a question is only proposed
+
+    async with AsyncSessionLocal() as db:
+        shown = await batch.view(db, await db.get(AgentDemand, task_id))
+    outcome = shown["outcome"]
+    assert shown["state"] == "settled" and "a matriz aparece duas vezes" in shown["summary"]
+    assert {r["number"] for r in outcome["applied"]} == {plain.number, repeat.number, refuse.number}
+    assert [r["number"] for r in outcome["owner"]] == [critical.number]
+    assert [r["number"] for r in outcome["skipped"]] == [changed.number]
+    assert [r["number"] for r in outcome["unanswered"]] == [silent.number]
+    assert outcome["questions"] == [{"number": question.number, "id": str(question.id), "verb": "RESPONDER",
+                                     "proposal": "manter o NO-GO", "open": True}]
+
+    # Marcelo's one click applies the recommendation on what stayed with him, critical included.
+    async with AsyncSessionLocal() as db:
+        result = await batch.apply_owner_recommendations(db, await db.get(AgentDemand, task_id),
+                                                         [critical.number, plain.number], actor="user:marcelo")
+    assert [r["number"] for r in result["applied"]] == [critical.number]
+    assert [r["number"] for r in result["skipped"]] == [plain.number]
+    assert (await _get(AgentDemand, critical.id)).approval_status == "approved"
+    async with AsyncSessionLocal() as db:
+        actors = set((await db.scalars(select(AuditEvent.actor).where(
+            AuditEvent.entity_id.in_((plain.id, critical.id)), AuditEvent.event_type == "demand_approve"))).all())
+    assert actors == {f"agent:{world['resolver_slug']}", "user:marcelo"}
+
+
+async def test_the_bot_does_not_send_the_same_unchanged_items_again(world, only_these):
+    demand = await _waiting(world, "atualizar a matriz de governança")
+    only_these["items"] = [demand.id]
+    async with AsyncSessionLocal() as db:
+        task = await batch.start_batch(db, actor="user:marcelo")
+    await _finish(task.id, "STATUS: DONE")  # no line for it: it stays with Marcelo, unchanged
+    async with AsyncSessionLocal() as db:
+        await batch.run_batch_resolution(db)
+        task_row = await db.get(AgentDemand, task.id)
+        task_row.created_at = task_row.created_at.replace(year=task_row.created_at.year - 1)
+        await db.commit()
+    async with AsyncSessionLocal() as db:
+        assert (await batch.run_batch_resolution(db))["started"] == 0
+
+
+async def test_a_failed_batch_applies_nothing(world, only_these):
+    demand = await _waiting(world, "atualizar a matriz de governança")
+    only_these["items"] = [demand.id]
+    async with AsyncSessionLocal() as db:
+        task = await batch.start_batch(db, actor="user:marcelo")
+        task.dispatch_status, task.dispatch_error = "failed", "sem cota"
+        task.dispatch_result = f"#{demand.number}: APROVAR -- ok"
+        await db.commit()
+        await batch.run_batch_resolution(db)
+        shown = await batch.view(db, await db.get(AgentDemand, task.id))
+    assert shown["outcome"]["status"] == "failed" and shown["outcome"]["applied"] == []
+    assert (await _get(AgentDemand, demand.id)).approval_status == "pending"
+
+
+async def test_the_button_is_closed_when_the_switch_is_off(world, admin_headers, monkeypatch):
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_ENABLED", False)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/api/v1/demands/batch-resolution", json={}, headers=admin_headers)
+        assert response.status_code == 503
+        shown = await client.get("/api/v1/demands/batch-resolution", headers=admin_headers)
+        assert shown.status_code == 200 and shown.json()["enabled"] is False

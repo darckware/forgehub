@@ -812,6 +812,45 @@
         "agent_quota": "Agente sem cota (sem previsão)",
         "blocked": "Bloqueada"
       }
+    },
+    "batch": {
+      "title": "Resolução em lote",
+      "description": "Porthus, Aramis ou Dartan analisam juntos tudo o que espera você: aprovações, tarefas travadas e perguntas. O que não é crítico é aplicado sozinho; o crítico e as perguntas ficam aqui como proposta para você confirmar.",
+      "pending": "Agora: {{items}} tarefas e {{questions}} perguntas pendentes.",
+      "resolver": "Resolvedor",
+      "auto": "Automático",
+      "start": "Resolver com agente",
+      "disabled": "Resolução em lote desligada nesta instalação.",
+      "openTask": "Abrir a tarefa",
+      "summary": "Análise do resolvedor",
+      "failed": "O lote não terminou; nada foi aplicado. {{error}}",
+      "forYou": "Para você ({{count}})",
+      "questions": "Perguntas: resposta proposta ({{count}})",
+      "appliedTitle": "Aplicado sozinho ({{count}})",
+      "notApplied": "Não aplicado ({{count}})",
+      "noLine": "o resolvedor não deu recomendação",
+      "none": "Nada.",
+      "applied": "aplicada",
+      "apply": "Aplicar recomendação",
+      "applyAll": "Aplicar todas ({{count}})",
+      "answer": "Responder assim",
+      "answered": "respondida",
+      "confirmApplyTitle": "Aplicar {{count}} recomendação(ões)?",
+      "confirmApply": "A recomendação do resolvedor é aplicada em seu nome, inclusive em item crítico. Só vale se o item não mudou desde o lote.",
+      "confirmAnswerTitle": "Enviar esta resposta à pergunta P{{number}}?",
+      "state": {
+        "queued": "Lote #{{number}} com {{resolver}} na fila ({{items}} tarefas, {{questions}} perguntas, {{date}}).",
+        "running": "Lote #{{number}}: {{resolver}} está analisando {{items}} tarefas e {{questions}} perguntas.",
+        "settled": "Lote #{{number}} de {{date}}, analisado por {{resolver}}.",
+        "failed": "Lote #{{number}} de {{date}} falhou ({{resolver}})."
+      },
+      "verbs": {
+        "ARQUIVAR": "Arquivar",
+        "APROVAR": "Aprovar",
+        "RECUSAR": "Recusar",
+        "MARCELO": "Sua decisão",
+        "RESPONDER": "Responder"
+      }
     }
   },
   "location": {

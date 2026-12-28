@@ -812,6 +812,45 @@
         "agent_quota": "Agent out of quota (no reset known)",
         "blocked": "Blocked"
       }
+    },
+    "batch": {
+      "title": "Batch resolution",
+      "description": "Porthus, Aramis or Dartan analyse together everything waiting on you: approvals, stuck tasks and questions. What isn't critical is applied by itself; the critical items and the questions stay here as a proposal for you to confirm.",
+      "pending": "Now: {{items}} tasks and {{questions}} questions pending.",
+      "resolver": "Resolver",
+      "auto": "Automatic",
+      "start": "Resolve with agent",
+      "disabled": "Batch resolution is off on this installation.",
+      "openTask": "Open the task",
+      "summary": "Resolver's analysis",
+      "failed": "The batch did not finish; nothing was applied. {{error}}",
+      "forYou": "For you ({{count}})",
+      "questions": "Questions: proposed answer ({{count}})",
+      "appliedTitle": "Applied by itself ({{count}})",
+      "notApplied": "Not applied ({{count}})",
+      "noLine": "the resolver gave no recommendation",
+      "none": "Nothing.",
+      "applied": "applied",
+      "apply": "Apply recommendation",
+      "applyAll": "Apply all ({{count}})",
+      "answer": "Answer this way",
+      "answered": "answered",
+      "confirmApplyTitle": "Apply {{count}} recommendation(s)?",
+      "confirmApply": "The resolver's recommendation is applied on your behalf, critical items included. It only applies if the item did not change since the batch.",
+      "confirmAnswerTitle": "Send this answer to question P{{number}}?",
+      "state": {
+        "queued": "Batch #{{number}} queued for {{resolver}} ({{items}} tasks, {{questions}} questions, {{date}}).",
+        "running": "Batch #{{number}}: {{resolver}} is analysing {{items}} tasks and {{questions}} questions.",
+        "settled": "Batch #{{number}} of {{date}}, analysed by {{resolver}}.",
+        "failed": "Batch #{{number}} of {{date}} failed ({{resolver}})."
+      },
+      "verbs": {
+        "ARQUIVAR": "Archive",
+        "APROVAR": "Approve",
+        "RECUSAR": "Refuse",
+        "MARCELO": "Your decision",
+        "RESPONDER": "Answer"
+      }
     }
   },
   "location": {

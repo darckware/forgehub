@@ -4,6 +4,8 @@ import { MessageLabels } from "../demands/MessageLabels";
 import { MissionDecisionsCard } from "./MissionDecisionsCard";
 import { TaskBriefPanel } from "./TaskBriefPanel";
 import { DispatchQueuePanel } from "./DispatchQueuePanel";
+import { BatchResolutionView } from "./BatchResolutionPanel";
+import { useBatchResolutionViewModel } from "@/hooks/useBatchResolutionViewModel";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
@@ -20,6 +22,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 export function AgentTasksTab() {
   const { t, i18n } = useTranslation("personal");
   const vm = useAgentTasksViewModel();
+  // MSG-080: when the batch resolution is on, it replaces the per-item model analysis.
+  const batch = useBatchResolutionViewModel();
   const location = useLocation();
   const questionId = new URLSearchParams(location.search).get("questionId");
   const [governed, setGoverned] = useState<{ id: string; decision: "approved" | "rejected" } | null>(null);
@@ -153,7 +157,8 @@ export function AgentTasksTab() {
 
   return <div className="space-y-4 pt-4">
     {summaryStrip}
-    <div className="space-y-2">
+    <BatchResolutionView vm={batch} />
+    {batch.enabled ? <div className="flex flex-wrap items-center gap-2">{tabStrip}</div> : <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">{analysisButton}{tabStrip}</div>
       <p className="text-xs text-muted-foreground">{t(vm.tab === "answers" ? "agentTasks.analysis.scopeAnswers" : "agentTasks.analysis.scope")}</p>
       <div className="min-h-12 text-sm" aria-live="polite" aria-atomic="true">
@@ -175,7 +180,7 @@ export function AgentTasksTab() {
           : questionPart ? <p role="status">{questionPart}</p>
           : <p role="status" className="text-muted-foreground">{t("agentTasks.analysis.ready")}</p>}
       </div>
-    </div>
+    </div>}
     {vm.notice && <p role="status" className="text-sm">{t("agentTasks.saved")}</p>}
     {vm.promotedTask && <Link className="text-sm underline" to={`/demands?message=${vm.promotedTask.id}`}>{t("agentTasks.viewPromotedTask", { number: vm.promotedTask.number })}</Link>}
     <p className="text-sm text-muted-foreground">{t(`agentTasks.tabDescriptions.${vm.tab}`)}</p>

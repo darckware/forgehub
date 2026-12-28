@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import aliased
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.moodle_approval import TelegramDecisionIn
@@ -986,6 +987,68 @@ async def list_demands(
     return await annotated_demands(db, list(result.scalars().all()))
 
 
+class BatchResolutionIn(BaseModel):
+    agent: str | None = Field(default=None, max_length=80)
+
+
+class BatchApplyIn(BaseModel):
+    numbers: list[int] = Field(min_length=1, max_length=300)
+
+
+def _batch_refusal(code: str) -> HTTPException:
+    messages = {"BATCH_RUNNING": (409, "Já há uma resolução em lote em andamento."),
+                "NO_RESOLVER": (409, "Nenhum resolvedor ativo (Porthus, Aramis, Dartan)."),
+                "RESOLVER_NOT_ALLOWED": (422, "Esse agente não é um resolvedor configurado."),
+                "BATCH_NOT_SETTLED": (409, "A resolução ainda não terminou.")}
+    status, message = messages.get(code, (409, code))
+    return HTTPException(status, {"code": code, "message": message})
+
+
+@router.get("/batch-resolution")
+async def get_batch_resolution(db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
+    """MSG-080: the latest batch, what is pending now and who can resolve it."""
+    from app.core import batch_resolution as batch
+    items, questions = await batch.collect(db)
+    last = await batch.latest(db)
+    return {"enabled": settings.MESSAGE_BATCH_RESOLUTION_ENABLED,
+            "resolvers": [a.profile_slug for a in await batch.resolvers(db)],
+            "pending_items": len(items), "pending_questions": len(questions),
+            "latest": await batch.view(db, last) if last else None}
+
+
+@router.post("/batch-resolution", status_code=201)
+async def start_batch_resolution(payload: BatchResolutionIn, db: AsyncSession = Depends(get_db),
+                                 admin=Depends(get_current_admin)):
+    """MSG-080 button: send every pending item and question to one resolver, now."""
+    from app.core import batch_resolution as batch
+    if not settings.MESSAGE_BATCH_RESOLUTION_ENABLED:
+        raise HTTPException(503, {"code": "BATCH_RESOLUTION_DISABLED", "message": "Resolução em lote desligada."})
+    try:
+        task = await batch.start_batch(db, actor=f"user:{admin.username}", chosen=payload.agent)
+    except ValueError as exc:
+        await db.rollback()
+        raise _batch_refusal(str(exc)) from exc
+    if task is None:
+        raise HTTPException(409, {"code": "NOTHING_PENDING", "message": "Nada pendente para resolver."})
+    return await batch.view(db, task)
+
+
+@router.post("/batch-resolution/{task_id}/apply")
+async def apply_batch_resolution(task_id: uuid.UUID, payload: BatchApplyIn, db: AsyncSession = Depends(get_db),
+                                 admin=Depends(get_current_admin)):
+    """MSG-080: Marcelo applies the resolver's recommendation on what stayed with him."""
+    from app.core import batch_resolution as batch
+    task = await db.get(AgentDemand, task_id)
+    if task is None or not (task.context_area or "").startswith(batch.AREA_PREFIX):
+        raise HTTPException(404, "Batch not found")
+    try:
+        result = await batch.apply_owner_recommendations(db, task, payload.numbers, actor=f"user:{admin.username}")
+    except ValueError as exc:
+        await db.rollback()
+        raise _batch_refusal(str(exc)) from exc
+    return {**result, "batch": await batch.view(db, task)}
+
+
 @router.get("/dispatch-queue")
 async def dispatch_queue(limit: int = Query(100, ge=1, le=300), db: AsyncSession = Depends(get_db)):
     """Fila de execução (2026-12-28, Marcelo: "colocar uma fila de execução,
@@ -1015,7 +1078,7 @@ async def dispatch_queue(limit: int = Query(100, ge=1, le=300), db: AsyncSession
         return {"id": str(d.id), "number": d.number, "subject": d.subject, "agent_id": str(d.target_agent_id),
                 "agent_name": names.get(d.target_agent_id), "project_id": str(d.project_id) if d.project_id else None,
                 "context_area": d.context_area, "scheduled_at": d.scheduled_at, "dispatch_attempts": d.dispatch_attempts or 0,
-                "is_review": (d.context_area or "").startswith(EVAL_AREA_PREFIX), **extra}
+                "is_review": (d.context_area or "").startswith((EVAL_AREA_PREFIX, "batch_resolution:")), **extra}
     shown = [row(r.demand, position=i + 1, state=r.state, reason=r.reason, until=r.until) for i, r in enumerate(plan)]
     shown += [row(d, position=len(plan) + i + 1, state="scheduled", reason=None, until=d.scheduled_at) for i, d in enumerate(later)]
     running_rows = [row(d, dispatched_at=d.dispatched_at, deadline_at=d.dispatch_deadline_at,
@@ -2417,9 +2480,11 @@ def _dispatch_sort_key(priorities: dict):
     queue window and pass on, ending on Marcelo for nothing critical.
     """
     from app.core.authorization_review import EVAL_AREA_PREFIX
+    from app.core.batch_resolution import AREA_PREFIX as BATCH_AREA_PREFIX
 
     def key(d: AgentDemand):
-        rank = 0 if (d.context_area or "").startswith(EVAL_AREA_PREFIX) else priorities.get(d.id, 100)
+        # Authorization reviews (MSG-078) and the batch resolution (MSG-080) unblock other work.
+        rank = 0 if (d.context_area or "").startswith((EVAL_AREA_PREFIX, BATCH_AREA_PREFIX)) else priorities.get(d.id, 100)
         return (rank, d.scheduled_at)
     return key
 

@@ -277,7 +277,16 @@ class Settings(BaseSettings):
     # (through the Maia's bot: the reviewer has a shell and must not hold the decision secret).
     # Off = the behavior before (every authorization waits on the screen).
     MESSAGE_AUTH_REVIEW_ENABLED: bool = False
-    MESSAGE_AUTH_EVALUATORS: str = "athos,porthus,aramis"
+    # Paid external runtimes only (Marcelo, 28/12/2026: "aramis, porthus ou dartan"); Athos runs on
+    # free models while his ForgeRouter tier is broken, so he left the chain.
+    MESSAGE_AUTH_EVALUATORS: str = "porthus,aramis,dartan"
+    # MSG-080: pending work resolved in one batch by a specialized agent (core/batch_resolution.py).
+    # Off = no bot and the screen's button refuses (503).
+    MESSAGE_BATCH_RESOLUTION_ENABLED: bool = False
+    MESSAGE_BATCH_RESOLVER_AGENTS: str = "porthus,aramis,dartan"
+    # The bot starts a new batch at most this often, and only with items not analyzed unchanged.
+    MESSAGE_BATCH_RESOLUTION_EVERY_MINUTES: int = 30
+    MESSAGE_BATCH_RESOLUTION_MAX_ITEMS: int = 120
     # Telegram messages with buttons per day (Brasília); past it, one summary without buttons.
     MESSAGE_AUTH_TELEGRAM_DAILY_CAP: int = 8
     # WhatsApp id of the instructors' group the Maia captures from. Empty closes it.
