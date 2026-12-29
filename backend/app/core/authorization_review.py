@@ -98,6 +98,25 @@ _HARD = re.compile(
 )
 
 
+# A reserved word that is being forbidden is not an ask (Marcelo, 28/12/2026: most items the
+# batch left with him said "sem reiniciar", "não reinicie", "without restart"): a negation right
+# before it (at most one word between, never "não esqueça/deixe de", "não só"), inside the same
+# clause, disarms that one occurrence.
+_NEGATED = re.compile(
+    r"(?i)\b(sem|não|nao|nunca|nem|jamais|proibido|evite|evitar|never|without|no|not|don't|do\s+not)\b"
+    r"(\s+(?!(?:esque\w*|deix\w*|s[oó]|apenas|only|forget)\b)[^\s.;:!?\n]+)?\s+$")
+_CLAUSE_END = re.compile(r"[.;:!?\n]")
+
+
+def _first_unnegated(pattern: re.Pattern, text: str) -> re.Match | None:
+    for match in pattern.finditer(text):
+        before = text[max(0, match.start() - 60):match.start()]
+        before = _CLAUSE_END.split(before)[-1]
+        if not _NEGATED.search(" " + before):
+            return match
+    return None
+
+
 def owner_reason(demand: AgentDemand, *, routine: bool = False, hard_body: bool = False) -> str | None:
     """Why only Marcelo may decide this item, decided by code; None otherwise.
 
@@ -111,11 +130,11 @@ def owner_reason(demand: AgentDemand, *, routine: bool = False, hard_body: bool 
     text = " ".join(filter(None, (demand.subject, demand.outcome_note)))
     if area.startswith("agent_action:") or not routine:
         text = f"{text} {demand.body or ''}"
-    match = _DESTRUCTIVE.search(text)
+    match = _first_unnegated(_DESTRUCTIVE, text)
     if match:
         return f"ação possivelmente destrutiva ou reservada a você (\"{match[0]}\")"
     if hard_body and not area.startswith("agent_action:"):
-        match = _HARD.search(demand.body or "")
+        match = _first_unnegated(_HARD, demand.body or "")
         if match:
             return f"a tarefa original tem ação reservada a você (\"{match[0]}\")"
     return None
