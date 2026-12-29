@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { MessagesViewSwitch, isAgentWorkView } from "./MessagesViewSwitch";
 
-vi.mock("@/hooks/useDemands", async importOriginal => ({
-  ...await importOriginal<object>(),
-  useAgentWork: () => ({ data: { total: 3, items: [], counts: {}, contexts: [], page: 1, page_size: 1 } }),
+// The badge is everything waiting on a decision (2026-12-29): stuck + approvals + questions.
+vi.mock("@/hooks/useDecisionsTotal", () => ({
+  useDecisionsTotal: () => ({ stuck: 2, approvals: 1, questions: 0, incubations: 9, total: 3 }),
 }));
 
 function Where() {

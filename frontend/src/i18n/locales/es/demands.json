@@ -408,6 +408,6 @@
     "label": "Vistas de Mensajes",
     "mailbox": "Bandeja",
     "agentWork": "Decisiones de las tareas",
-    "pendingTitle": "{{count}} esperando a una persona"
+    "pendingTitle": "{{count}} esperando su decisión: bloqueadas, aprobaciones y preguntas"
   }
 }

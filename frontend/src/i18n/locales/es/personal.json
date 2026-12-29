@@ -677,6 +677,7 @@
       "stuck": "Trabadas",
       "approvals": "Aprobaciones",
       "answers": "Preguntas",
+      "incubations": "Incubación",
       "running": "En curso",
       "waiting": "Esperando"
     },
@@ -815,7 +816,7 @@
     },
     "batch": {
       "title": "Resolución en lote",
-      "description": "Porthus, Aramis o Dartan analizan juntos todo lo que te espera: aprobaciones, tareas trabadas y preguntas. Lo que no es crítico se aplica solo; lo crítico y las preguntas quedan aquí como propuesta para que confirmes.",
+      "description": "Porthus, Aramis o Dartan analizan juntos todo lo que te espera: aprobaciones, tareas trabadas, incubaciones y preguntas. Lo que no es crítico se aplica solo; lo crítico y las preguntas quedan aquí como propuesta para que confirmes.",
       "pending": "Ahora: {{items}} tareas y {{questions}} preguntas pendientes.",
       "resolver": "Resolutor",
       "auto": "Automático",

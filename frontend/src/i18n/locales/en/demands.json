@@ -408,6 +408,6 @@
     "label": "Messages views",
     "mailbox": "Mailbox",
     "agentWork": "Task decisions",
-    "pendingTitle": "{{count}} waiting on a person"
+    "pendingTitle": "{{count}} waiting on your decision: stuck, approvals and questions"
   }
 }

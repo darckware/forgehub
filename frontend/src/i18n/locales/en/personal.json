@@ -677,6 +677,7 @@
       "stuck": "Stuck",
       "approvals": "Approvals",
       "answers": "Questions",
+      "incubations": "Incubation",
       "running": "In progress",
       "waiting": "Waiting"
     },
@@ -815,7 +816,7 @@
     },
     "batch": {
       "title": "Batch resolution",
-      "description": "Porthus, Aramis or Dartan analyse together everything waiting on you: approvals, stuck tasks and questions. What isn't critical is applied by itself; the critical items and the questions stay here as a proposal for you to confirm.",
+      "description": "Porthus, Aramis or Dartan analyse together everything waiting on you: approvals, stuck tasks, incubations and questions. What isn't critical is applied by itself; the critical items and the questions stay here as a proposal for you to confirm.",
       "pending": "Now: {{items}} tasks and {{questions}} questions pending.",
       "resolver": "Resolver",
       "auto": "Automatic",

@@ -144,10 +144,11 @@ export function AgentTasksTab() {
     { key: "stuck", value: vm.summary.stuck, tab: "decisions" as WorkTab, alert: vm.summary.stuck > 0 },
     { key: "approvals", value: vm.summary.approvals, tab: "approvals" as WorkTab, alert: vm.summary.approvals > 0 },
     { key: "answers", value: vm.summary.answers, tab: "answers" as WorkTab, alert: vm.summary.answers > 0 },
+    { key: "incubations", value: vm.summary.incubations, tab: "incubation" as WorkTab, alert: false },
     { key: "running", value: vm.summary.running, tab: "tasks" as WorkTab, alert: false },
     { key: "waiting", value: vm.summary.waiting, tab: "tasks" as WorkTab, alert: false },
   ];
-  const summaryStrip = <div role="group" aria-label={t("agentTasks.summary.label")} className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+  const summaryStrip = <div role="group" aria-label={t("agentTasks.summary.label")} className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
     {tiles.map(tile => <button key={tile.key} type="button" onClick={() => tile.key === "running" || tile.key === "waiting" ? vm.openTasksView(tile.key === "running" ? "processing" : "waiting") : vm.setTab(tile.tab)}
       className={`rounded-md border p-3 text-left transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 ${tile.alert ? "border-amber-400 bg-amber-50 dark:bg-amber-950/30" : ""}`}>
       <span className="block text-xs text-muted-foreground">{t(`agentTasks.summary.${tile.key}`)}</span>

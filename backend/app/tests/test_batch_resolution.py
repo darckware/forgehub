@@ -1,7 +1,7 @@
 """MSG-080 (2026-12-28, Marcelo): pending work resolved in one batch by Porthus, Aramis or Dartan;
 what isn't critical is applied by itself, what is critical and every question only proposed."""
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
@@ -316,3 +316,70 @@ def test_every_dispatch_asks_to_verify_before_deciding():
     from app.core.completion_report import with_completion_contract
     assert "verifique o estado atual no sistema" in with_completion_contract("x")
     assert "não execute de novo" in with_completion_contract("x")
+
+
+async def _incubation(world, subject: str, body: str = "ideia para amadurecer") -> AgentDemand:
+    async with AsyncSessionLocal() as db:
+        demand = AgentDemand(from_agent="asker", from_agent_id=world["asker"], subject=subject, body=body,
+                             origin_type="incubation", incubation_owner_id=world["asker"])
+        db.add(demand)
+        await db.commit()
+        return demand
+
+
+async def test_the_resolver_decides_incubations(world, only_these):
+    """29/12/2026, Marcelo: "o agente precisa também de analisar a incubação"."""
+    received = await _incubation(world, "Melhorar o relatório das 09h")
+    dropped = await _incubation(world, "Telemetria já entregue")
+    kept = await _incubation(world, "Avaliar depois")
+    critical = await _incubation(world, "Ajustar produção", body="fazer deploy em produção")
+    async with AsyncSessionLocal() as db:  # the owner's decision Task, which kept failing
+        decision = AgentDemand(from_agent="asker", from_agent_id=world["asker"], target_agent_id=world["asker"],
+                               subject=f"Decidir incubação #{dropped.number}", body="decida", origin_type="task",
+                               working_path="/srv/forgehub-test/a", dispatch_status="failed", dispatch_attempts=1)
+        db.add(decision)
+        await db.flush()
+        db.add(AuditEvent(entity_type="agent_demand", entity_id=dropped.id, actor="system:test",
+                          event_type="demand_incubation_decision_task", payload={"task_id": str(decision.id)}))
+        await db.commit()
+    only_these["items"] = [received.id, dropped.id, kept.id, critical.id]
+    async with AsyncSessionLocal() as db:
+        task = await batch.start_batch(db, actor="user:marcelo")
+        assert "RECEBER|DESCARTAR|MANTER" in task.body and "O agente decide a própria incubação" not in task.body
+    await _finish(task.id, "\n".join([f"#{received.number}: RECEBER -- ainda vale", f"#{dropped.number}: DESCARTAR -- feita na #1",
+                                       f"#{kept.number}: MANTER -- esperar a semana", f"#{critical.number}: RECEBER -- vale"]))
+    async with AsyncSessionLocal() as db:
+        await batch.run_batch_resolution(db)
+    now = await _get(AgentDemand, received.id)
+    assert now.origin_type == "task" and now.approval_status == "approved" and now.scheduled_at is not None
+    assert now.target_agent_id == world["asker"] and now.working_path.startswith("/")
+    now = await _get(AgentDemand, dropped.id)
+    assert now.status == "archived" and now.incubation_state == "dropped" and "feita na #1" in now.drop_reason
+    assert (await _get(AgentDemand, decision.id)).status == "archived"
+    now = await _get(AgentDemand, kept.id)
+    assert now.origin_type == "incubation" and now.matures_at > datetime.now(timezone.utc) + timedelta(days=6)
+    now = await _get(AgentDemand, critical.id)
+    assert now.origin_type == "incubation" and now.status != "archived"  # receiving it is Marcelo's
+
+
+async def test_a_completed_batch_supersedes_the_failed_ones(world, only_these):
+    demand = await _waiting(world, "atualizar a matriz de governança")
+    only_these["items"] = [demand.id]
+    async with AsyncSessionLocal() as db:
+        failed = await batch.start_batch(db, actor="user:marcelo")
+        failed.dispatch_status, failed.dispatch_error = "failed", "sem cota"
+        await db.commit()
+        await batch.run_batch_resolution(db)
+        check = AgentDemand(from_agent="asker", from_agent_id=world["asker"], target_agent_id=world["resolver"],
+                            subject=f"Checagem de #{failed.number}", body="investigue", origin_type="task",
+                            working_path="/srv/forgehub-test/a", failure_check_source_id=failed.id,
+                            dispatch_status="failed", dispatch_attempts=1)
+        db.add(check)
+        await db.commit()
+        task = await batch.start_batch(db, actor="user:marcelo")
+    await _finish(task.id, f"#{demand.number}: MARCELO -- é dele")
+    async with AsyncSessionLocal() as db:
+        await batch.run_batch_resolution(db)
+    assert (await _get(AgentDemand, failed.id)).status == "archived"
+    assert (await _get(AgentDemand, check.id)).status == "archived"
+    assert (await _get(AgentDemand, task.id)).status != "archived"

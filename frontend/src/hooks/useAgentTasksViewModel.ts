@@ -12,6 +12,7 @@ import { useGovernedApprovalRequests, useDecideGovernedApproval } from "./useGov
 import { QUESTION_BULK_MAX, useBulkCancelQuestions, useOperationsViewModel, usePendingQuestions, useQuestionAnalysis, type QuestionAnalysisItem, type QuestionBulkResult } from "./useOperationsViewModel";
 import { missionDecisionsKey } from "./useMissions";
 import { useAuthStore } from "@/store/authStore";
+import { MOODLE_APPROVALS_KEY } from "./useDecisionsTotal";
 
 export const WORK_VIEWS = ["stuck", "decision", "approvals_queue", "processing", "waiting", "resolved", "attention", "approval", "incubation", "failed", "queued", "running", "completed", "archived"] as const;
 export type WorkView = typeof WORK_VIEWS[number];
@@ -65,7 +66,7 @@ export function resolveWorkTab(params: URLSearchParams): WorkTab {
   return "tasks";
 }
 /** Same key and request as MoodleApprovalPanel, so both read one cached response. */
-export const MOODLE_APPROVALS_KEY = ["personal", "moodle-approvals"] as const;
+export { MOODLE_APPROVALS_KEY } from "./useDecisionsTotal";
 export type WorkAction = "approve" | "reject" | "postpone" | "drop" | "archive" | "restore" | "delete" | "reconcile" | "retry" | "authorize_retry" | "record_investigation" | "confirm_inactive" | "continue" | "done_by" | "close_delivered";
 type HistoryEvent = { id: string; action: string; actor: string; created_at: string; payload: Record<string, unknown> | null };
 /** Respostas filter over the question analysis (Marcelo, 2026-11-14). */
@@ -206,6 +207,8 @@ export function useAgentTasksViewModel() {
   const taskApprovals = (approvals.data ?? []).filter(request => request.target_type === "project_task");
   const queueCount = approvalsQueue.data?.counts?.approvals_queue ?? 0;
   const decisionsCount = stuckQueue.data?.counts?.stuck ?? 0;
+  // Open incubations: the "decisions" group has no origin filter, so its counts carry them.
+  const incubationsCount = stuckQueue.data?.counts?.incubation ?? 0;
   const brief = useQuery({ queryKey: [...demandKeys.all, "brief", briefId], enabled: Boolean(briefId), retry: false,
     queryFn: ({ signal }) => apiClient.get<TaskBrief>(`/api/v1/demands/${briefId}/brief`, { signal }) });
   const elsewhere = useMutation({
@@ -238,7 +241,7 @@ export function useAgentTasksViewModel() {
     /** Summary tiles: open "Em andamento" on one of its views. */
     openTasksView: (nextView: "processing" | "waiting") => { setSelectedId(null); setSelectedIds([]); setParams(prev => { const next = new URLSearchParams(prev);
       next.set("tab", "agent-work"); next.set("workTab", "tasks"); next.set("workView", nextView); next.delete("workPage"); return next; }); },
-    summary: { stuck: decisionsCount, approvals: approvalsCount, answers: questions.length,
+    summary: { stuck: decisionsCount, approvals: approvalsCount, answers: questions.length, incubations: incubationsCount,
       running: approvalsQueue.data?.counts?.processing ?? 0, waiting: approvalsQueue.data?.counts?.waiting ?? 0 },
     approvalsCount, decisionsCount, answersCount: questions.length, queueCount, taskApprovals, missionPending,
     archiving, askArchiveQuestion: (item: { id: string; number: number; question: string }) => { cancelQuestion.reset(); setArchiveReason(""); setArchiving(item); },

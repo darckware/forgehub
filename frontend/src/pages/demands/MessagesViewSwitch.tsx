@@ -1,7 +1,7 @@
 import { Bot, Inbox as InboxIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
-import { useAgentWork } from "@/hooks/useDemands";
+import { useDecisionsTotal } from "@/hooks/useDecisionsTotal";
 import { cn } from "@/lib/utils";
 
 /**
@@ -25,10 +25,9 @@ export function MessagesViewSwitch({ search, onSearch }: { search: string; onSea
   const { t } = useTranslation("demands");
   const [params, setParams] = useSearchParams();
   const agentWork = isAgentWorkView(params);
-  // Same query (and cache entry) the Agent Tasks view model reads for its
-  // Approvals count: what is waiting on a person, not on an agent.
-  const approvals = useAgentWork({ group: "tasks", view: "approvals_queue", page: 1, page_size: 1 });
-  const pending = approvals.data?.total ?? 0;
+  // Everything waiting on a decision, the same sum as the view's tiles (2026-12-29): Travadas +
+  // Aprovações + Perguntas. It used to be the approvals alone.
+  const pending = useDecisionsTotal().total;
 
   const openMailbox = () => {
     const carried = params.get("workSearch") ?? "";

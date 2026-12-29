@@ -56,10 +56,10 @@ ITEM_RESULT = 800
 # The host-bridge refuses a prompt over 100,000 characters; the dispatch adds the agent's preamble
 # (≤ 8,000), the rules and the completion contract. The rest of the items go in the next batch.
 MAX_PROMPT_CHARS = 70_000
-VERBS = ("ARQUIVAR", "APROVAR", "RECUSAR", "MARCELO")
+VERBS = ("ARQUIVAR", "APROVAR", "RECUSAR", "MARCELO", "RECEBER", "DESCARTAR", "MANTER")
 # Upper-case verb and a "--" (or em dash) before the reason: a hedge like "#12: aprovar só depois
 # de X" is not a verdict (review 28/12). Lines count only inside the batch's own nonce block.
-ITEM_LINE = re.compile(r"^#(\d+):\s*(ARQUIVAR|APROVAR|RECUSAR|MARCELO)\s+(?:--|—)\s*(\S.*)$")
+ITEM_LINE = re.compile(r"^#(\d+):\s*(ARQUIVAR|APROVAR|RECUSAR|MARCELO|RECEBER|DESCARTAR|MANTER)\s+(?:--|—)\s*(\S.*)$")
 QUESTION_LINE = re.compile(r"^P(\d+):\s*(RESPONDER|MARCELO)\s+(?:--|—)\s*(\S.*)$")
 # Agent text quoted in the data can't pass for a verdict line.
 _VERDICT_LIKE = re.compile(r"(?m)^(\s*)(#\s*\d+\s*[:\-–—]|P\s*\d+\s*[:\-–—])")
@@ -137,7 +137,9 @@ async def collect(db: AsyncSession, *, only_new: bool = False, limit: int | None
     from app.db.models.operations import AgentQuestion
     limit = limit or settings.MESSAGE_BATCH_RESOLUTION_MAX_ITEMS
     found: dict[uuid.UUID, tuple[str, AgentDemand]] = {}
-    for kind, view in (("aprovação", "approvals_queue"), ("travada", "stuck")):
+    # Every open incubation too (Marcelo, 29/12/2026: "o agente precisa também de analisar a
+    # incubação"): its owner's decision Task kept failing, so they waited on him for days.
+    for kind, view in (("aprovação", "approvals_queue"), ("travada", "stuck"), ("incubação", "incubation")):
         rows = (await db.scalars(select(AgentDemand).where(view_filter(view, None), _not_excluded())
                                  .order_by(AgentDemand.number).limit(limit * 2))).all()
         for demand in rows:
@@ -252,7 +254,10 @@ RULES = """Regras do Marcelo que já valem (não pergunte de novo):
 - Pedido repetido (mesma rotina, mesmo assunto ainda aberto em outro item) se arquiva apontando o item
   que fica. Trabalho já feito em outro item se arquiva citando onde foi feito.
 - Checagem de falha só investiga: pode seguir.
-- O agente decide a própria incubação."""
+- Incubação é decidida por você neste lote (Marcelo, 29/12/2026): RECEBER se ainda vale e não está
+  feita (vira Task do dono), DESCARTAR com motivo se já foi feita, está coberta por outro item ou não
+  vale mais, MANTER para dar mais 7 dias. A tarefa "Decidir incubação #N" do dono se arquiva sozinha.
+- Lote de resolução que falhou é superado pelo seguinte: o próprio código arquiva."""
 
 
 def resolution_body(blocks: list[str], nonce: str) -> str:
@@ -268,7 +273,7 @@ def resolution_body(blocks: list[str], nonce: str) -> str:
                "verificado: <o que faltou verificar>")
     return (
         "Resolução em lote das pendências (regra MSG-080). Você recebe TUDO o que espera uma pessoa: "
-        "aprovações, tarefas travadas e perguntas dos agentes. Analise em conjunto: junte por assunto, ache "
+        "aprovações, tarefas travadas, incubações e perguntas dos agentes. Analise em conjunto: junte por assunto, ache "
         "repetições, itens já resolvidos em outro, e o que de fato é decisão do Marcelo.\n\n"
         f"{RULES}\n\n"
         f"Não execute nada das tarefas: {reading}.\n"
@@ -282,6 +287,7 @@ def resolution_body(blocks: list[str], nonce: str) -> str:
         "#<número>: APROVAR -- <motivo>\n"
         "#<número>: RECUSAR -- <o que o agente deve fazer em vez disso>\n"
         "#<número>: MARCELO -- <a decisão que ele precisa tomar, em uma frase>\n"
+        "Para incubação: #<número>: RECEBER|DESCARTAR|MANTER -- <motivo>\n"
         "APROVAR libera a tarefa (ou autoriza nova tentativa de uma falha). RECUSAR só para aprovação pendente.\n"
         "3. Uma linha por pergunta, sozinha:\n"
         "P<número>: RESPONDER -- <a resposta que você propõe ao Marcelo>\n"
@@ -381,6 +387,11 @@ async def _apply(db: AsyncSession, demand: AgentDemand, verb: str, why: str, *, 
     if requires_reconciliation(demand):
         return "owner", "execução com resultado incerto: precisa ser reconciliada antes"
     pending_approval = demand.requires_approval and demand.approval_status in (None, "pending")
+    if demand.origin_type == "incubation":
+        return await _apply_incubation(db, demand, verb, reason, actor=actor, task_number=task_number,
+                                       allow_critical=allow_critical)
+    if verb in ("RECEBER", "DESCARTAR", "MANTER"):
+        return "owner", f"{verb} só vale para incubação"
     if verb == "ARQUIVAR":
         await _decide(db, demand, "archive", reason, actor)
         return "applied", "arquivada"
@@ -406,6 +417,89 @@ async def _apply(db: AsyncSession, demand: AgentDemand, verb: str, why: str, *, 
         await _decide(db, demand, "approve", reason, actor)
         return "applied", "aprovada e na fila"
     return "owner", "não há o que aprovar neste estado"
+
+
+INCUBATION_KEEP_DAYS = 7
+
+
+async def _apply_incubation(db: AsyncSession, demand: AgentDemand, verb: str, reason: str, *, actor: str,
+                            task_number: int, allow_critical: bool) -> tuple[str, str]:
+    """The resolver decides an incubation (29/12/2026). Receiving makes it a Task, so it passes the
+    same critical gate as an approval; discarding and keeping change nothing outside the item."""
+    number = demand.number
+    if verb in ("DESCARTAR", "ARQUIVAR"):
+        await _decide(db, demand, "drop", reason, actor)
+        await _close_decision_tasks(db, demand.id, number, task_number, "descartada", actor)
+        return "applied", "descartada com motivo"
+    if verb == "MANTER":
+        await _decide(db, demand, "postpone", reason, actor,
+                      matures_at=now_utc() + timedelta(days=INCUBATION_KEEP_DAYS))
+        await _close_decision_tasks(db, demand.id, number, task_number, "mantida por mais 7 dias", actor)
+        return "applied", f"mantida em incubação por mais {INCUBATION_KEEP_DAYS} dias"
+    if verb not in ("RECEBER", "APROVAR"):
+        return "owner", f"{verb} não vale para incubação"
+    critical = critical_reason(demand)
+    if critical and not allow_critical:
+        return "owner", f"crítica ({critical}): receber é com você"
+    owner = await db.get(Agent, demand.incubation_owner_id or demand.target_agent_id or demand.from_agent_id)
+    if owner is None or not owner.is_active:
+        return "owner", "sem dono ativo para receber a incubação"
+    # Approve's own preconditions: an incubation often has no executor or folder of its own.
+    if demand.target_agent_id is None:
+        demand.target_agent_id = owner.id
+    if demand.from_agent_id is None:
+        demand.from_agent_id = owner.id
+    if not (demand.working_path or "").startswith("/"):
+        demand.working_path = settings.AGENT_RUNTIME_PATHS.get(owner.runtime_type or "") or "/root"
+    # No flush: decide_demand commits these with the approval, in one transaction.
+    await _decide(db, demand, "approve", reason, actor)
+    await _close_decision_tasks(db, demand.id, number, task_number, "recebida como Task", actor)
+    return "applied", "recebida: virou Task do dono e está na fila"
+
+
+async def _close_decision_tasks(db: AsyncSession, incubation_id: uuid.UUID, number: int, task_number: int,
+                                outcome: str, actor: str) -> None:
+    """The owner's "Decidir incubação #N" Tasks (and their failure checks) are moot once decided."""
+    from app.api.routes.demand import INCUBATION_DECISION_EVENT
+    ids = [uuid.UUID(p["task_id"]) for p in (await db.scalars(select(AuditEvent.payload).where(
+        AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == incubation_id,
+        AuditEvent.event_type == INCUBATION_DECISION_EVENT))).all() if (p or {}).get("task_id")]
+    if not ids:
+        return
+    open_rows = (await db.scalars(select(AgentDemand).where(
+        or_(AgentDemand.id.in_(ids), AgentDemand.failure_check_source_id.in_(ids)),
+        AgentDemand.status != "archived", ~_busy()))).all()
+    for row in open_rows:
+        try:
+            await _decide(db, row, "archive",
+                          f"Resolução em lote #{task_number} (MSG-080): incubação #{number} {outcome}; "
+                          "esta decisão não é mais necessária.", actor)
+        except Exception:  # one leftover never undoes the decision already made
+            await db.rollback()
+            logger.exception("Batch resolution: decision task #%s not archived", row.number)
+
+
+async def supersede_failed_batches(db: AsyncSession, task_id: uuid.UUID, task_number: int) -> list[int]:
+    """A batch that completed supersedes the ones that failed before it, and their failure checks:
+    they asked for the same analysis, now done (29/12/2026, they were piling up in Travadas)."""
+    failed = (await db.scalars(select(AgentDemand).where(
+        AgentDemand.context_area.startswith(AREA_PREFIX), AgentDemand.id != task_id,
+        AgentDemand.number < task_number, AgentDemand.status != "archived",
+        AgentDemand.dispatch_status == "failed"))).all()
+    ids = [row.id for row in failed]
+    rows = failed + ((await db.scalars(select(AgentDemand).where(
+        AgentDemand.failure_check_source_id.in_(ids), AgentDemand.status != "archived", ~_busy()))).all()
+        if ids else [])
+    closed = []
+    for row in rows:
+        try:
+            await _decide(db, row, "archive", f"Superada pelo lote #{task_number} (MSG-080), que concluiu a "
+                          "mesma análise.", ACTOR)
+            closed.append(row.number)
+        except Exception:
+            await db.rollback()
+            logger.exception("Batch resolution: failed batch #%s not archived", row.number)
+    return closed
 
 
 async def _locked(db: AsyncSession, demand_id: uuid.UUID) -> AgentDemand | None:
@@ -486,6 +580,7 @@ async def settle(db: AsyncSession, task: AgentDemand, request: AuditEvent) -> di
             except Exception as exc:  # one item never stops the batch from settling
                 await db.rollback()
                 outcome["skipped"].append({**row, "detail": f"erro ao aplicar: {str(exc)[:200]}"})
+        outcome["superseded"] = await supersede_failed_batches(db, task_id, task_number)
         known = {q["number"]: q["id"] for q in payload.get("questions", [])}
         for number, qid in known.items():
             verb, text = answers.get(number, ("", ""))
