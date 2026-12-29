@@ -654,7 +654,7 @@ describe("Respostas: one analysis for everything, selection and bulk archive (20
 
 describe("Decisões: the row opens under itself and bulk follows each task's buttons (29/12/2026)", () => {
   it("toggles the task under its row and offers only the actions every selected task allows", async () => {
-    mocks.demands.mockReturnValue({ data: { items: [item({ allowed_actions: ["approve", "reject", "archive"] })], total: 1, page: 1, page_size: 25, counts: {}, contexts: [] }, isLoading: false, isError: false });
+    mocks.demands.mockReturnValue({ data: { items: [item({ allowed_actions: ["approve", "reject", "archive"] } as Partial<Demand>)], total: 1, page: 1, page_size: 25, counts: {}, contexts: [] }, isLoading: false, isError: false });
     open();
     expect(screen.queryByText("Ver detalhes")).not.toBeInTheDocument();
     const row = screen.getAllByRole("row")[1];
