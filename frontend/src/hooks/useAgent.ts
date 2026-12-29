@@ -182,7 +182,7 @@ export const agentSchema = z.object({
   default_role: z.string().nullable().optional(),
   // Dispatched runs skip permission prompts (external runtimes only; Hermes
   // dispatch already runs with --yolo). Admin-only to change.
-  autonomous_runs: z.boolean().optional().default(false),
+  autonomous_runs: z.boolean().optional().default(true),
   sub_agents: z.array(subAgentSchema).optional().default([]),
   agent_skills: z.array(agentSkillSchema).optional().default([]),
   cost_rates: z.array(agentCostRateSchema).optional().default([]),

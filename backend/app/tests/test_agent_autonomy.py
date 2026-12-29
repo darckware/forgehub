@@ -8,7 +8,7 @@ import uuid
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete
+from sqlalchemy import delete, text
 
 from app.core.security import create_access_token, hash_password
 from app.db.base import AsyncSessionLocal
@@ -46,25 +46,35 @@ async def agent_id():
 
 
 @pytest.mark.asyncio
-async def test_new_agent_is_not_autonomous(agent_id, admin_headers):
+async def test_new_agent_is_autonomous(agent_id, admin_headers):
+    """On by default since 2026-12-28 (Marcelo: "deixar todos os agentes novos com execução autônoma")."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=admin_headers) as client:
         response = await client.get(f"/api/v1/agents/{agent_id}")
     assert response.status_code == 200
-    assert response.json()["autonomous_runs"] is False
+    assert response.json()["autonomous_runs"] is True
 
 
 @pytest.mark.asyncio
-async def test_only_an_admin_turns_autonomy_on(agent_id, non_admin_headers, admin_headers):
+async def test_a_row_inserted_without_the_column_is_autonomous():
+    async with AsyncSessionLocal() as db:
+        default = await db.scalar(text(
+            "SELECT column_default FROM information_schema.columns WHERE table_schema = 'company' "
+            "AND table_name = 'agents' AND column_name = 'autonomous_runs'"))
+    assert default == "true"
+
+
+@pytest.mark.asyncio
+async def test_only_an_admin_turns_autonomy_off(agent_id, non_admin_headers, admin_headers):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         refused = await client.patch(
-            f"/api/v1/agents/{agent_id}", json={"autonomous_runs": True}, headers=non_admin_headers
+            f"/api/v1/agents/{agent_id}", json={"autonomous_runs": False}, headers=non_admin_headers
         )
         allowed = await client.patch(
-            f"/api/v1/agents/{agent_id}", json={"autonomous_runs": True}, headers=admin_headers
+            f"/api/v1/agents/{agent_id}", json={"autonomous_runs": False}, headers=admin_headers
         )
     assert refused.status_code == 403
     assert allowed.status_code == 200
-    assert allowed.json()["autonomous_runs"] is True
+    assert allowed.json()["autonomous_runs"] is False
 
 
 @pytest.mark.asyncio
@@ -75,4 +85,4 @@ async def test_other_edits_still_work_without_admin(agent_id, auth_headers):
         )
     assert response.status_code == 200
     assert response.json()["description"] == "changed"
-    assert response.json()["autonomous_runs"] is False
+    assert response.json()["autonomous_runs"] is True

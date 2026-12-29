@@ -427,7 +427,7 @@ class AgentOut(AgentBase):
     home_path: str | None = None
     effective_home_path: str | None = None
     default_role: str | None = None
-    autonomous_runs: bool = False
+    autonomous_runs: bool = True
 
 
 class AgentListItemOut(AgentOut):

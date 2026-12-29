@@ -30,6 +30,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    true,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -140,14 +141,16 @@ class Agent(Base, TimestampMixin):
     # --dangerously-bypass-approvals-and-sandbox, agy
     # --dangerously-skip-permissions; see host-bridge/app.py's
     # _agent_run_command); Hermes dispatch already runs with --yolo. "plan"
-    # mode stays read-only regardless.
+    # mode stays read-only regardless. On by default since 2026-12-28 (Marcelo: "deixar todos
+    # os agentes novos com execução autônoma"): an agent created without it had every
+    # dispatched run end with its tools auto-denied. Turning it off is still an admin switch.
     # Admin switch: may this agent open the screens with its credential?
     # Off by default; see core/agent_session.py.
     screen_access_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
     autonomous_runs: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default=false()
+        Boolean, nullable=False, default=True, server_default=true()
     )
     # The list on Remote Access: only these agents can get a direct access.
     # A human admin changes it (api/routes/direct_access.py), never an agent.
