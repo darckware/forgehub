@@ -67,7 +67,9 @@ class DemandBulkItemIn(BaseModel):
 
 
 class DemandBulkIn(BaseModel):
-    action: Literal["archive", "restore", "request_approval", "postpone"]
+    # approve/reject since 29/12/2026 (Marcelo: "aprovação em lote"): each item still goes through
+    # decide_demand, so an item that doesn't allow the action comes back "blocked".
+    action: Literal["archive", "restore", "request_approval", "postpone", "approve", "reject"]
     items: list[DemandBulkItemIn] = Field(min_length=1, max_length=100)
     reason: str | None = Field(default=None, max_length=4000)
     matures_at: datetime | None = None

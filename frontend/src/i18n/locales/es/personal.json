@@ -865,6 +865,14 @@
         "RESPONDER": "Responder"
       },
       "confirmList": "Ítems que se aplicarán"
+    },
+    "bulk": {
+      "approve": "Aprobar seleccionadas ({{count}})",
+      "reject": "Rechazar seleccionadas ({{count}})",
+      "archive": "Archivar seleccionadas ({{count}})",
+      "restore": "Restaurar seleccionadas ({{count}})",
+      "none": "Las tareas seleccionadas no tienen una acción en común.",
+      "rejectReason": "Motivo del rechazo (queda registrado en cada tarea)"
     }
   },
   "location": {

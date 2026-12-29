@@ -6,6 +6,7 @@ import { TaskBriefPanel } from "./TaskBriefPanel";
 import { BatchResolutionView } from "./BatchResolutionPanel";
 import { useBatchResolutionViewModel } from "@/hooks/useBatchResolutionViewModel";
 import { Link, useLocation } from "react-router-dom";
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentSecurityPanel } from "@/components/agentSecurity/AgentSecurityPanel";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
@@ -156,6 +157,65 @@ export function AgentTasksTab() {
     </button>)}
   </div>;
 
+  // The task opens under its own row (29/12/2026, Marcelo: "mostrar a tarefa abaixo da linha ao
+  // clicar na linha, abre e recolhe").
+  const chosen = shown.filter(item => vm.selectedIds.includes(item.id));
+  const bulkActions = (["approve", "reject", "archive", "restore"] as const)
+    .filter(action => chosen.length > 0 && chosen.every(item => vm.allowed(item, action)));
+  const toggleRow = (id: string) => vm.setSelectedId(selected?.id === id ? null : id);
+  const detailSection = selected ? <section aria-label={t("agentTasks.detail")} className="space-y-3">
+      <h3 className="font-semibold">#{selected.number} · {selected.subject}</h3>
+      <p className="text-sm text-muted-foreground">{vm.agentName(selected)} · {t("agentTasks.attempts", { count: selected.dispatch_attempts })}</p>
+      {selected.dispatch_status === "waiting_quota" && <MessageLabels demand={selected} detail />}
+      {selected.analysis && <div className="space-y-1 border-l-2 pl-3 text-sm">
+        <p>{selected.analysis.summary}</p><p className="text-muted-foreground">{selected.analysis.reason}</p>
+        <p>{t("agentTasks.recommendation")}: {selected.analysis.recommendation}</p>
+        {selected.analysis.related_message_id && <Link className="underline" to={`/demands?message=${selected.analysis.related_message_id}`}>{t("agentTasks.relatedMessage")}</Link>}
+        <p className="text-xs text-muted-foreground">{t("agentTasks.analyzedAt")}: {date(selected.analysis.analyzed_at)}</p>
+      </div>}
+      {selected.dispatch_error && selected.dispatch_status !== "waiting_quota" && <p className="break-words text-sm text-destructive"><AlertCircle className="mr-1 inline h-4 w-4" />{selected.dispatch_error}</p>}
+      {workState(selected) === "uncertain" && <p className="text-sm">{t("agentTasks.uncertainHint")}</p>}
+      {selected.moodle_approval && <p className="text-sm rounded border p-3">{t("agentTasks.moodleRelated")} · {t(`agentTasks.moodleStates.${selected.moodle_approval.outcome === "completed" ? "completed" : selected.moodle_approval.state}`)}
+        <Link className="ml-2 underline" to="/demands?tab=agent-work&workTab=approvals">{t("agentTasks.groups.moodle")}</Link></p>}
+      {selected.requires_approval && <p className="text-sm">{t("agentTasks.approvalHint")}</p>}
+      {selected.decision_reason && <p className="whitespace-pre-wrap text-sm">{t("agentTasks.reason")}: {selected.decision_reason}</p>}
+      {selected.dispatch_outcome && <p className="whitespace-pre-wrap break-words rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm">
+        <span className="font-medium">{t(`agentTasks.outcomes.${selected.dispatch_outcome}`)}</span>{selected.outcome_note ? `: ${selected.outcome_note}` : ""}</p>}
+      <div className="flex flex-wrap gap-2">
+        {(["approve", "reject", "postpone", "drop", "restore", "reconcile", "record_investigation", "confirm_inactive", "retry", "authorize_retry", "continue", "done_by", "close_delivered", "archive", "delete"] as const).filter(action => vm.allowed(selected, action)).map(action => <Button key={action} size="sm" variant={action === "delete" ? "destructive" : action === "approve" ? "default" : "outline"} onClick={() => vm.ask(selected, action)}>{actionLabel(action)}</Button>)}
+        <Link className="self-center text-sm text-primary underline" to={`/demands?message=${selected.id}`}>{t("agentTasks.openMessages")}</Link>
+      </div>
+      {selected.blocked_actions?.approve && selected.dispatch_status === null && <p className="text-sm text-muted-foreground">{t(`agentTasks.blocked.${selected.blocked_actions.approve}`)}</p>}
+      {selected.status !== "archived" && (["archive", "delete"] as const).some(action => selected.blocked_actions?.[action]) && <ul className="space-y-1 text-sm text-muted-foreground" aria-label={t("agentTasks.blockedTitle")}>
+        {(["archive", "delete"] as const).filter(action => selected.blocked_actions?.[action]).map(action => <li key={action}>
+          <span className="font-medium">{t("agentTasks.blockedAction", { action: actionLabel(action) })}</span> {selected.blocked_actions?.[action] === "execution_check_evidence"
+            ? t("demands:ruleErrors.EXECUTION_CHECK_EVIDENCE")
+            : t(`agentTasks.blocked.${selected.blocked_actions?.[action]}`)}</li>)}
+      </ul>}
+      {vm.dependenciesError && <p role="alert">{t("agentTasks.dependenciesError")}</p>}
+      {vm.sourcesError && <p role="alert">{t("agentTasks.sourcesError")}</p>}
+      {vm.dependencies.length > 0 && <div><h4 className="text-sm font-medium">{t("agentTasks.dependencies")}</h4><ul className="mt-1 space-y-1 text-sm">
+        {vm.dependencies.map(task => task && <li key={task.id}>#{task.number} · {task.title} — {t(`agentTasks.taskStates.${task.status}`)}</li>)}
+      </ul></div>}
+      {vm.sources.length > 0 && <div><h4 className="text-sm font-medium">{t("agentTasks.sources")}</h4><ul className="mt-1 space-y-1 text-sm">
+        {vm.sources.map(item => <li key={item.id}><Link className="text-primary underline" to={`/demands?message=${item.id}`}>#{item.number} · {item.subject}</Link>
+          {item.dispatch_error?.includes("uncertain") && <span className="ml-2">{t("agentTasks.states.uncertain")}</span>}</li>)}
+      </ul></div>}
+      {selected.consolidated_into_id && <Link className="text-sm text-primary underline" to={`/demands?message=${selected.consolidated_into_id}`}>{t("agentTasks.openSummary")}</Link>}
+      <div className="max-h-96 overflow-auto break-words text-sm"><Markdown content={selected.body} /></div>
+      {selected.dispatch_result && <details><summary className="cursor-pointer text-sm">{t("agentTasks.result")}</summary><div className="mt-2 max-h-96 overflow-auto break-words text-sm"><Markdown content={selected.dispatch_result} /></div></details>}
+      <details><summary className="cursor-pointer text-sm">{t("agentTasks.history")}</summary>
+        {vm.history.isLoading ? <p role="status">{t("agentTasks.loading")}</p> : vm.history.isError ? <p role="alert">{t("agentTasks.historyError")}</p> : <ol className="mt-2 space-y-3 text-sm">{(vm.history.data ?? []).map(event => <li key={event.id} className="border-l-2 pl-3">
+          <p>{t(`agentTasks.events.${event.action}`, { defaultValue: event.action })} · {event.actor} · {date(event.created_at)}</p>
+          {Boolean(event.payload?.run_id) && <p className="break-all font-mono text-xs">{String(event.payload?.run_id)}</p>}
+          {Boolean(event.payload?.reason) && <p>{String(event.payload?.reason)}</p>}
+          {Boolean(event.payload?.evidence_ref) && <p className="break-words">{t("agentTasks.evidence")}: {String(event.payload?.evidence_ref)}</p>}
+          {Boolean(event.payload?.error) && <p className="break-words text-destructive">{String(event.payload?.error)}</p>}
+          {Boolean(event.payload?.result) && <details><summary>{t("agentTasks.result")}</summary><Markdown content={String(event.payload?.result)} /></details>}
+        </li>)}</ol>}
+      </details>
+    </section> : null;
+
   return <div className="space-y-4 pt-4">
     <AgentSecurityPanel />
     {summaryStrip}
@@ -207,7 +267,11 @@ export function AgentTasksTab() {
     </div>}
     {vm.selectedIds.length > 0 && <div className="flex flex-wrap items-center gap-2" role="region" aria-label={t("agentTasks.bulkSelection")}>
       <span className="text-sm">{t("agentTasks.selectedCount", { count: vm.selectedIds.length })}</span>
-      <Button variant="outline" size="sm" onClick={() => vm.askBulk(vm.view === "archived" ? "restore" : "archive")}>{t(vm.view === "archived" ? "agentTasks.bulkRestore" : "agentTasks.bulkArchive")}</Button>
+      {/* The same buttons as each task (29/12/2026, Marcelo: "tem que interagir de acordo com os botões
+          das tarefas"): an action shows only when every selected task offers it. */}
+      {bulkActions.map(action => <Button key={action} size="sm" variant={action === "approve" ? "default" : "outline"}
+        onClick={() => vm.askBulk(action)}>{t(`agentTasks.bulk.${action}`, { count: vm.selectedIds.length })}</Button>)}
+      {bulkActions.length === 0 && <span className="text-xs text-muted-foreground">{t("agentTasks.bulk.none")}</span>}
     </div>}
     {vm.briefId && vm.tab !== "answers" && <TaskBriefPanel brief={vm.brief} onClose={() => vm.setBriefId(null)} onAction={vm.ask}
       elsewhere={{ run: id => vm.elsewhere.mutate(id), isPending: vm.elsewhere.isPending, isError: vm.elsewhere.isError, off: vm.elsewhereOff }} />}
@@ -224,21 +288,22 @@ export function AgentTasksTab() {
             <TableHead>{t("agentTasks.context")}</TableHead><TableHead>{t("agentTasks.state")}</TableHead><TableHead>{t(vm.group === "incubation" ? "agentTasks.deadline" : "agentTasks.nextCheck")}</TableHead><TableHead>{t("agentTasks.rowActions")}</TableHead>
           </TableRow></TableHeader><TableBody>
             {!shown.length && <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground">{t("agentTasks.empty")}</TableCell></TableRow>}
-            {shown.map(item => <TableRow key={item.id} data-state={selected?.id === item.id ? "selected" : undefined}>
-              <TableCell><input type="checkbox" aria-label={t("agentTasks.selectItem", { number: item.number })} checked={vm.selectedIds.includes(item.id)} onChange={() => vm.toggle(item.id)} /></TableCell>
-              <TableCell className="min-w-56 max-w-lg"><button type="button" className="cursor-pointer text-left font-medium hover:underline focus-visible:outline focus-visible:outline-2" onClick={() => vm.setSelectedId(item.id)}>
+            {shown.map(item => <Fragment key={item.id}><TableRow data-state={selected?.id === item.id ? "selected" : undefined}
+              className="cursor-pointer" onClick={() => toggleRow(item.id)}>
+              <TableCell onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={t("agentTasks.selectItem", { number: item.number })} checked={vm.selectedIds.includes(item.id)} onChange={() => vm.toggle(item.id)} /></TableCell>
+              <TableCell className="min-w-56 max-w-lg"><button type="button" aria-expanded={selected?.id === item.id} className="cursor-pointer text-left font-medium hover:underline focus-visible:outline focus-visible:outline-2" onClick={e => { e.stopPropagation(); toggleRow(item.id); }}>
                 <span className="mr-2 font-mono text-muted-foreground">#{item.number}</span>{item.subject}
               </button>{item.analysis && <div className="mt-1 space-y-1 text-xs">
                 <p>{item.analysis.summary}</p><p className="text-muted-foreground">{item.analysis.reason}</p>
                 <p><span className="font-medium">{t("agentTasks.recommendation")}: </span>{item.analysis.recommendation}</p>
-              </div>}<button type="button" className="mt-1 block cursor-pointer text-xs text-primary underline hover:text-primary/80 focus-visible:outline" onClick={() => vm.setSelectedId(item.id)}>{t("agentTasks.viewDetails")}</button></TableCell>
+              </div>}</TableCell>
               <TableCell>{vm.agentName(item)}</TableCell><TableCell>{vm.contextName(item) ?? t("agentTasks.unclassified")}</TableCell>
               <TableCell className={item.dispatch_status === "waiting_quota" || item.stuck ? "min-w-52" : undefined}>{item.stuck ? <div className="space-y-1">
                 <Badge variant="warning">{t(`agentTasks.stuck.${item.stuck.reason}`)}</Badge>
                 {item.stuck.since && <p className="text-xs text-muted-foreground">{t("agentTasks.brief.since", { date: date(item.stuck.since) })}</p>}
               </div> : item.dispatch_status === "waiting_quota" ? <MessageLabels demand={item} /> : <Badge variant={["uncertain", "failed", "overdue"].includes(vm.state(item)) ? "warning" : "outline"}>{t(`agentTasks.states.${vm.state(item)}`)}</Badge>}</TableCell>
               <TableCell className="whitespace-nowrap">{date(vm.group === "incubation" ? item.matures_at : vm.state(item) === "waiting" ? item.scheduled_at : null)}</TableCell>
-              <TableCell><div className="flex flex-wrap gap-2">{item.status !== "archived" && <Button size="sm" variant={item.stuck ? "default" : "outline"}
+              <TableCell onClick={e => e.stopPropagation()}><div className="flex flex-wrap gap-2">{item.status !== "archived" && <Button size="sm" variant={item.stuck ? "default" : "outline"}
                 aria-label={t("agentTasks.analyzeItem", { number: item.number })} onClick={() => vm.setBriefId(item.id)}><Sparkles className="mr-1 h-3.5 w-3.5" />{t("agentTasks.analyze")}</Button>}
                 <Button size="sm" variant="outline" disabled={!vm.allowed(item, item.status === "archived" ? "restore" : "archive")}
                 aria-label={t(item.status === "archived" ? "agentTasks.restoreItem" : "agentTasks.archiveItem", { number: item.number })}
@@ -247,7 +312,9 @@ export function AgentTasksTab() {
                 {/* The reason is on screen, not only in a hover title a touch
                     screen never shows (2026-11-19). */}
                 {item.status !== "archived" && item.blocked_actions?.archive && <p className="mt-1 max-w-48 text-xs text-muted-foreground">{t(`agentTasks.blocked.${item.blocked_actions.archive}`)}</p>}</TableCell>
-            </TableRow>)}
+            </TableRow>
+            {selected?.id === item.id && <TableRow className="hover:bg-transparent"><TableCell colSpan={7} className="bg-muted/30 p-4">{detailSection}</TableCell></TableRow>}
+            </Fragment>)}
           </TableBody></Table>
         </div>
         <div className="flex items-center justify-between gap-2 text-sm" role="status">
@@ -256,58 +323,6 @@ export function AgentTasksTab() {
             <Button variant="outline" size="sm" disabled={vm.page * 25 >= vm.total} onClick={() => vm.setPage(vm.page + 1)}>{t("agentTasks.next")}</Button></div>
         </div>
       </>)}
-    {vm.tab !== "answers" && selected && <section aria-label={t("agentTasks.detail")} className="space-y-3 rounded-md border p-4">
-      <h3 className="font-semibold">#{selected.number} · {selected.subject}</h3>
-      <p className="text-sm text-muted-foreground">{vm.agentName(selected)} · {t("agentTasks.attempts", { count: selected.dispatch_attempts })}</p>
-      {selected.dispatch_status === "waiting_quota" && <MessageLabels demand={selected} detail />}
-      {selected.analysis && <div className="space-y-1 border-l-2 pl-3 text-sm">
-        <p>{selected.analysis.summary}</p><p className="text-muted-foreground">{selected.analysis.reason}</p>
-        <p>{t("agentTasks.recommendation")}: {selected.analysis.recommendation}</p>
-        {selected.analysis.related_message_id && <Link className="underline" to={`/demands?message=${selected.analysis.related_message_id}`}>{t("agentTasks.relatedMessage")}</Link>}
-        <p className="text-xs text-muted-foreground">{t("agentTasks.analyzedAt")}: {date(selected.analysis.analyzed_at)}</p>
-      </div>}
-      {selected.dispatch_error && selected.dispatch_status !== "waiting_quota" && <p className="break-words text-sm text-destructive"><AlertCircle className="mr-1 inline h-4 w-4" />{selected.dispatch_error}</p>}
-      {workState(selected) === "uncertain" && <p className="text-sm">{t("agentTasks.uncertainHint")}</p>}
-      {selected.moodle_approval && <p className="text-sm rounded border p-3">{t("agentTasks.moodleRelated")} · {t(`agentTasks.moodleStates.${selected.moodle_approval.outcome === "completed" ? "completed" : selected.moodle_approval.state}`)}
-        <Link className="ml-2 underline" to="/demands?tab=agent-work&workTab=approvals">{t("agentTasks.groups.moodle")}</Link></p>}
-      {selected.requires_approval && <p className="text-sm">{t("agentTasks.approvalHint")}</p>}
-      {selected.decision_reason && <p className="whitespace-pre-wrap text-sm">{t("agentTasks.reason")}: {selected.decision_reason}</p>}
-      {selected.dispatch_outcome && <p className="whitespace-pre-wrap break-words rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm">
-        <span className="font-medium">{t(`agentTasks.outcomes.${selected.dispatch_outcome}`)}</span>{selected.outcome_note ? `: ${selected.outcome_note}` : ""}</p>}
-      <div className="flex flex-wrap gap-2">
-        {(["approve", "reject", "postpone", "drop", "restore", "reconcile", "record_investigation", "confirm_inactive", "retry", "authorize_retry", "continue", "done_by", "close_delivered", "archive", "delete"] as const).filter(action => vm.allowed(selected, action)).map(action => <Button key={action} size="sm" variant={action === "delete" ? "destructive" : action === "approve" ? "default" : "outline"} onClick={() => vm.ask(selected, action)}>{actionLabel(action)}</Button>)}
-        <Link className="self-center text-sm text-primary underline" to={`/demands?message=${selected.id}`}>{t("agentTasks.openMessages")}</Link>
-      </div>
-      {selected.blocked_actions?.approve && selected.dispatch_status === null && <p className="text-sm text-muted-foreground">{t(`agentTasks.blocked.${selected.blocked_actions.approve}`)}</p>}
-      {selected.status !== "archived" && (["archive", "delete"] as const).some(action => selected.blocked_actions?.[action]) && <ul className="space-y-1 text-sm text-muted-foreground" aria-label={t("agentTasks.blockedTitle")}>
-        {(["archive", "delete"] as const).filter(action => selected.blocked_actions?.[action]).map(action => <li key={action}>
-          <span className="font-medium">{t("agentTasks.blockedAction", { action: actionLabel(action) })}</span> {selected.blocked_actions?.[action] === "execution_check_evidence"
-            ? t("demands:ruleErrors.EXECUTION_CHECK_EVIDENCE")
-            : t(`agentTasks.blocked.${selected.blocked_actions?.[action]}`)}</li>)}
-      </ul>}
-      {vm.dependenciesError && <p role="alert">{t("agentTasks.dependenciesError")}</p>}
-      {vm.sourcesError && <p role="alert">{t("agentTasks.sourcesError")}</p>}
-      {vm.dependencies.length > 0 && <div><h4 className="text-sm font-medium">{t("agentTasks.dependencies")}</h4><ul className="mt-1 space-y-1 text-sm">
-        {vm.dependencies.map(task => task && <li key={task.id}>#{task.number} · {task.title} — {t(`agentTasks.taskStates.${task.status}`)}</li>)}
-      </ul></div>}
-      {vm.sources.length > 0 && <div><h4 className="text-sm font-medium">{t("agentTasks.sources")}</h4><ul className="mt-1 space-y-1 text-sm">
-        {vm.sources.map(item => <li key={item.id}><Link className="text-primary underline" to={`/demands?message=${item.id}`}>#{item.number} · {item.subject}</Link>
-          {item.dispatch_error?.includes("uncertain") && <span className="ml-2">{t("agentTasks.states.uncertain")}</span>}</li>)}
-      </ul></div>}
-      {selected.consolidated_into_id && <Link className="text-sm text-primary underline" to={`/demands?message=${selected.consolidated_into_id}`}>{t("agentTasks.openSummary")}</Link>}
-      <div className="max-h-96 overflow-auto break-words text-sm"><Markdown content={selected.body} /></div>
-      {selected.dispatch_result && <details><summary className="cursor-pointer text-sm">{t("agentTasks.result")}</summary><div className="mt-2 max-h-96 overflow-auto break-words text-sm"><Markdown content={selected.dispatch_result} /></div></details>}
-      <details><summary className="cursor-pointer text-sm">{t("agentTasks.history")}</summary>
-        {vm.history.isLoading ? <p role="status">{t("agentTasks.loading")}</p> : vm.history.isError ? <p role="alert">{t("agentTasks.historyError")}</p> : <ol className="mt-2 space-y-3 text-sm">{(vm.history.data ?? []).map(event => <li key={event.id} className="border-l-2 pl-3">
-          <p>{t(`agentTasks.events.${event.action}`, { defaultValue: event.action })} · {event.actor} · {date(event.created_at)}</p>
-          {Boolean(event.payload?.run_id) && <p className="break-all font-mono text-xs">{String(event.payload?.run_id)}</p>}
-          {Boolean(event.payload?.reason) && <p>{String(event.payload?.reason)}</p>}
-          {Boolean(event.payload?.evidence_ref) && <p className="break-words">{t("agentTasks.evidence")}: {String(event.payload?.evidence_ref)}</p>}
-          {Boolean(event.payload?.error) && <p className="break-words text-destructive">{String(event.payload?.error)}</p>}
-          {Boolean(event.payload?.result) && <details><summary>{t("agentTasks.result")}</summary><Markdown content={String(event.payload?.result)} /></details>}
-        </li>)}</ol>}
-      </details>
-    </section>}
     {vm.tab === "approvals" && (vm.moodlePending ?? 0) > 0 && <div className="space-y-2">
       <h3 className="font-semibold">{t("agentTasks.approvalSections.moodleCount", { count: vm.moodlePending ?? 0 })}</h3>
       <MoodleApprovalPanel />
@@ -347,11 +362,12 @@ export function AgentTasksTab() {
       {reasonRequired && <label className="block space-y-1 text-sm">{t("agentTasks.reason")}<Textarea className="resize-none" value={vm.reason} onChange={e => vm.setReason(e.target.value)} /></label>}
       {action === "postpone" && <label className="mt-3 block space-y-1 text-sm">{t("agentTasks.newDeadline")}<Input type="datetime-local" value={vm.postponeAt} onChange={e => vm.setPostponeAt(e.target.value)} /></label>}
     </ConfirmDialog>
-    <ConfirmDialog open={Boolean(vm.bulkConfirmation)} title={t(vm.bulkConfirmation?.action === "restore" ? "agentTasks.bulkRestore" : "agentTasks.bulkArchive")}
-      confirmLabel={t(vm.bulkConfirmation?.action === "restore" ? "agentTasks.bulkRestore" : "agentTasks.bulkArchive")} variant="default" loading={vm.bulk.isPending} error={vm.bulkError} onConfirm={vm.confirmBulk} onCancel={vm.cancelBulk}
-      confirmDisabled={vm.bulkConfirmation?.action === "archive" && vm.reason.trim().length < 3}>
+    <ConfirmDialog open={Boolean(vm.bulkConfirmation)} title={t(`agentTasks.bulk.${vm.bulkConfirmation?.action ?? "archive"}`, { count: vm.bulkConfirmation?.items.length ?? 0 })}
+      confirmLabel={t(`agentTasks.bulk.${vm.bulkConfirmation?.action ?? "archive"}`, { count: vm.bulkConfirmation?.items.length ?? 0 })}
+      variant={vm.bulkConfirmation?.action === "reject" ? "destructive" : "default"} loading={vm.bulk.isPending} error={vm.bulkError} onConfirm={vm.confirmBulk} onCancel={vm.cancelBulk}
+      confirmDisabled={(vm.bulkConfirmation?.action === "archive" || vm.bulkConfirmation?.action === "reject") && vm.reason.trim().length < 3}>
       <p className="text-sm">{t("agentTasks.bulkHint")}</p><ul className="mt-2 max-h-64 overflow-auto text-sm">{vm.bulkConfirmation?.items.map(item => <li key={item.id}>#{item.number} · {item.subject}</li>)}</ul>
-      {vm.bulkConfirmation?.action === "archive" && <label className="mt-3 block space-y-1 text-sm">{t("agentTasks.archiveReason")}
+      {(vm.bulkConfirmation?.action === "archive" || vm.bulkConfirmation?.action === "reject") && <label className="mt-3 block space-y-1 text-sm">{t(vm.bulkConfirmation?.action === "reject" ? "agentTasks.bulk.rejectReason" : "agentTasks.archiveReason")}
         <Textarea className="resize-none max-md:text-base" maxLength={4000} value={vm.reason} onChange={e => vm.setReason(e.target.value)} /></label>}
     </ConfirmDialog>
     <ConfirmDialog open={Boolean(governed)} title={t("agentTasks.governedTitle")} variant="default"

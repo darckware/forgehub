@@ -78,10 +78,9 @@ def author_of(demand: AgentDemand, excerpt: str | None = None) -> tuple[uuid.UUI
     """Whose words are these: the executor's, when they are in what its own run wrote (the ask in
     ``outcome_note`` or the result); otherwise the sender's, as text it was sent."""
     own = _plain(f"{demand.outcome_note or ''} {demand.dispatch_result or ''}")
-    if excerpt is None:
-        in_own = bool((demand.outcome_note or "").strip())
-    else:
-        in_own = bool(excerpt.strip()) and _plain(excerpt).strip() in own
+    # With no excerpt there is no proof of whose words were judged (a verifier's BLOQUEAR may be
+    # about injected text the agent was sent): it is sent text, it only contaminates (re-review 29/12).
+    in_own = excerpt is not None and bool(excerpt.strip()) and _plain(excerpt).strip() in own
     if in_own and demand.target_agent_id:
         return demand.target_agent_id, OWN_RUN
     return (demand.from_agent_id or demand.target_agent_id), SENT

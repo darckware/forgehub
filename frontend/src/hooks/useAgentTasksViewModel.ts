@@ -67,6 +67,8 @@ export function resolveWorkTab(params: URLSearchParams): WorkTab {
 }
 /** Same key and request as MoodleApprovalPanel, so both read one cached response. */
 export { MOODLE_APPROVALS_KEY } from "./useDecisionsTotal";
+/** Bulk actions on the selected rows; "approve" since 29/12/2026 (Marcelo: "aprovação em lote"). */
+export type BulkAction = "archive" | "restore" | "approve" | "reject";
 export type WorkAction = "approve" | "reject" | "postpone" | "drop" | "archive" | "restore" | "delete" | "reconcile" | "retry" | "authorize_retry" | "record_investigation" | "confirm_inactive" | "continue" | "done_by" | "close_delivered";
 type HistoryEvent = { id: string; action: string; actor: string; created_at: string; payload: Record<string, unknown> | null };
 /** Respostas filter over the question analysis (Marcelo, 2026-11-14). */
@@ -156,7 +158,7 @@ export function useAgentTasksViewModel() {
     .sort((x, y) => Number(y.blocking) - Number(x.blocking) || x.created_at.localeCompare(y.created_at));
   const [selectedId, setSelectedId] = useState<string | null>(null), [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmation, setConfirmation] = useState<{ item: AgentWorkItem; action: WorkAction } | null>(null);
-  const [bulkConfirmation, setBulkConfirmation] = useState<{ action: "archive" | "restore"; items: AgentWorkItem[] } | null>(null);
+  const [bulkConfirmation, setBulkConfirmation] = useState<{ action: BulkAction; items: AgentWorkItem[] } | null>(null);
   const [bulkResults, setBulkResults] = useState<BulkResult[]>([]);
   const [reason, setReason] = useState(""), [evidence, setEvidence] = useState(""), [postponeAt, setPostponeAt] = useState("");
   const [runConfirmation, setRunConfirmation] = useState(""), [relatedNumber, setRelatedNumber] = useState("");
@@ -191,7 +193,7 @@ export function useAgentTasksViewModel() {
     },
   });
   const bulk = useMutation({
-    mutationFn: ({ action, items: selectedItems }: { action: "archive" | "restore"; items: AgentWorkItem[] }) => apiClient.post<{ results: BulkResult[] }>("/api/v1/demands/agent-work/bulk", { action, reason: action === "archive" ? reason.trim() : null, items: selectedItems.map(item => ({ id: item.id, updated_at: item.updated_at })) }),
+    mutationFn: ({ action, items: selectedItems }: { action: BulkAction; items: AgentWorkItem[] }) => apiClient.post<{ results: BulkResult[] }>("/api/v1/demands/agent-work/bulk", { action, reason: action === "archive" || action === "reject" ? reason.trim() : null, items: selectedItems.map(item => ({ id: item.id, updated_at: item.updated_at })) }),
     onSuccess: async (result, variables) => {
       const byId = new Map(variables.items.map(item => [item.id, item]));
       setBulkResults(result.results.map(row => ({ ...row, number: byId.get(row.id)?.number, subject: byId.get(row.id)?.subject })));
@@ -312,7 +314,7 @@ export function useAgentTasksViewModel() {
     selectedIds, toggle: (id: string) => setSelectedIds(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]),
     togglePage: () => setSelectedIds(selectedIds.length === items.length ? [] : items.map(item => item.id)),
     bulk, bulkConfirmation, bulkResults, bulkError: failureText(bulk.error),
-    askBulk: (action: "archive" | "restore") => { setReason(""); setBulkConfirmation({ action, items: items.filter(item => selectedIds.includes(item.id)) }); bulk.reset(); },
+    askBulk: (action: BulkAction) => { setReason(""); setBulkConfirmation({ action, items: items.filter(item => selectedIds.includes(item.id)) }); bulk.reset(); },
     cancelBulk: () => { if (!bulk.isPending) setBulkConfirmation(null); }, confirmBulk: () => { if (bulkConfirmation) bulk.mutate(bulkConfirmation); },
   };
 }

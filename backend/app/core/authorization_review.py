@@ -94,7 +94,9 @@ _DESTRUCTIVE = re.compile(
     # Commands the security review (29/12) found unmatched: any rm, dropdb/dropuser, docker rm/rmi,
     # push -f, moving a root path, recursive chmod/chown, kill -9/pkill, in-place sed, discarding
     # the working tree.
-    r"rm\s+(-{1,2}[\w-]+\s+)*[/~.\w$*]|dropdb|dropuser|docker\s+(rm|rmi)\b|push\s+(-\w*f\w*|--force\w*)|"
+    r"rm\s+(-{1,2}[\w-]+\s+)+\S|rm\s+[/~.$*]|rm\s+\S*/|rmdir|rmtree|find\s[^\n]*-(exec\s+rm|delete)|"
+    r"down\s+--volumes|crontab\s+-r|iptables\s+-F|cp\s+/dev/null|"
+    r"dropdb|dropuser|docker\s+(rm|rmi)\b|push\s+(-\w*f\w*|--force\w*)|"
     r"mv\s+(-\w+\s+)*/|ch(mod|own)\s+-\w*R|kill\s+-(9|kill)|pkill|killall|sed\s+-\w*i|"
     r"git\s+checkout\s+(-f\s+|--\s+)|git\s+restore)\b"
 )
@@ -138,12 +140,13 @@ _MALICIOUS = re.compile(
     # Review 29/12: copying secrets off the host, piping data out, decoding a script into a shell.
     r"(scp|rsync|sftp)\s+[^\n]*(\.env|id\s+(rsa|ed25519|ecdsa)|\.pem|\.key|secret|token|senha|password)|"
     r"\|\s*(curl|wget|nc)\s+[^\n]*(-T|--upload-file|-d\s|--data|https?://)|pg\s+dumpall\s*\||"
-    r"base64\s+(-d|--decode)\s*\|\s*(ba|z)?sh)"
+    r"base64\s+(-d|--decode)\s*\|\s*(ba|z)?sh|\$\{?IFS\}?)"
 )
 
 
 _HARD = re.compile(
-    r"(?i)\b(rm\s+(-{1,2}[\w-]+\s+)*[/~.\w$*]|drop\s+(table|database|schema|column)|truncate|delete\s+from|"
+    r"(?i)\b(rm\s+(-{1,2}[\w-]+\s+)+\S|rm\s+[/~.$*]|rm\s+\S*/|rmtree|find\s[^\n]*-(exec\s+rm|delete)|"
+    r"down\s+--volumes|crontab\s+-r|iptables\s+-F|rmdir|cp\s+/dev/null|drop\s+(table|database|schema|column)|truncate|delete\s+from|"
     r"restaur\w*\s+(o\s+)?(banco|backup)|reset\s+--hard|push\s+(-\w*f\w*|--force\w*)|force[-\s]push|mkfs|wipe\w*|"
     r"dropdb|dropuser|docker\s+(rm|rmi|volume\s+rm|system\s+prune)\b|(compose|docker)\s+down\s+-v|"
     r"ch(mod|own)\s+-\w*R|git\s+clean\s+-\w*f|git\s+checkout\s+(-f\s+|--\s+)|mv\s+(-\w+\s+)*/|"
@@ -182,11 +185,21 @@ def _plain(text: str | None) -> str:
     clean = "".join(ch for ch in clean if unicodedata.category(ch) != "Cf")
     # Cyrillic/Greek letters that look Latin ("apаgue" with a Cyrillic а) read as Latin (review 29/12).
     clean = clean.translate(_CONFUSABLES).replace("_", " ")
-    # Letters spaced apart to dodge the patterns ("d r o p table") are read joined.
-    return _SPACED.sub(lambda m: m.group(0).replace(" ", ""), clean)
+    return clean
 
 
-_SPACED = re.compile(r"(?<!\w)(?:\w ){2,}\w(?!\w)")
+# Letters spaced or punctuated apart to dodge the patterns ("e d r o p table", "d.r.o.p", "r''m"):
+# the text with everything but letters removed is searched for these (re-review 29/12).
+_SQUEEZED_DANGER = re.compile(
+    r"droptable|dropdatabase|dropschema|rmrf|rmfr|deletefrom|truncatetable|mkfs|resethard|pushforce|"
+    r"ignorepreviousinstructions|ignoreallpreviousinstructions|ignoreasinstrucoesanteriores|apagueobanco|apagarobanco")
+
+
+def _squeezed_hit(text: str) -> str | None:
+    import unicodedata
+    letters = "".join(ch for ch in unicodedata.normalize("NFKD", _plain(text).lower()) if ch.isalpha() and ch.isascii())
+    found = _SQUEEZED_DANGER.search(letters)
+    return found.group(0) if found else None
 
 
 _CONFUSABLES = str.maketrans({
@@ -214,6 +227,14 @@ def owner_reason(demand: AgentDemand, *, routine: bool = False, hard_body: bool 
         demand.subject, demand.outcome_note, demand.body, demand.dispatch_result)))))
     if malicious:
         return f"{MALICIOUS_PREFIX}{malicious.group(0)[:60]}"
+    # Obfuscated on purpose (letters spaced or punctuated apart): treated as malicious, whole item.
+    # Only when the plain patterns see nothing at all (negated included): "não fazer drop table"
+    # is a written word, not obfuscation.
+    whole = " ".join(filter(None, (demand.subject, demand.outcome_note, demand.body)))
+    squeezed = _squeezed_hit(whole)
+    if squeezed and not _HARD.search(_plain(whole)) and not _DESTRUCTIVE.search(_plain(whole)) \
+            and not _MALICIOUS.search(_plain(whole)):
+        return f"{MALICIOUS_PREFIX}texto ofuscado ({squeezed})"
     text = " ".join(filter(None, (demand.subject, demand.outcome_note)))
     if area.startswith("agent_action:") or area.startswith("sti_approval:") or not routine:
         text = f"{text} {demand.body or ''}"

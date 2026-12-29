@@ -87,15 +87,15 @@ def _refuse(request: Request, agent: Agent, claimed: object) -> HTTPException:
 async def _refuse_inactive(db: AsyncSession, claimed: str | None, claimed_id: uuid.UUID | None) -> None:
     """A bridge-token-only call naming an inactive agent is refused too (MSG-082, review 29/12):
     blocking an agent must not leave it a door without its credential."""
-    conditions = []
+    inactive = False
     if claimed_id is not None:
-        conditions.append(Agent.id == claimed_id)
-    if claimed:
-        conditions += [Agent.profile_slug == claimed, Agent.name == claimed]
-    if not conditions:
-        return
-    rows = (await db.execute(select(Agent.is_active).where(or_(*conditions)))).scalars().all()
-    if rows and not any(rows):
+        # The id wins when the demand is created, so its row decides (re-review 29/12).
+        inactive = await db.scalar(select(Agent.is_active).where(Agent.id == claimed_id)) is False
+    if not inactive and claimed:
+        by_slug = (await db.execute(select(Agent.is_active).where(Agent.profile_slug == claimed))).scalars().all()
+        rows = by_slug or (await db.execute(select(Agent.is_active).where(Agent.name == claimed))).scalars().all()
+        inactive = bool(rows) and not any(rows)
+    if inactive:
         raise HTTPException(status_code=403, detail={
             "code": "AGENT_INACTIVE", "message": "This agent is inactive (blocked or retired)."})
 

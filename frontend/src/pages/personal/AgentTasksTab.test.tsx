@@ -555,11 +555,11 @@ describe("operator deliberation", () => {
     expect(screen.getByLabelText("Agente responsável")).toBeInTheDocument();
     expect(screen.getByLabelText("Criadas a partir de")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar página" }));
-    fireEvent.click(screen.getByRole("button", { name: "Arquivar selecionadas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Arquivar selecionadas (1)" }));
     const dialog = within(screen.getByRole("dialog"));
-    expect(dialog.getByRole("button", { name: "Arquivar selecionadas" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Arquivar selecionadas (1)" })).toBeDisabled();
     fireEvent.change(dialog.getByRole("textbox"), { target: { value: "Obsoletas" } });
-    fireEvent.click(dialog.getByRole("button", { name: "Arquivar selecionadas" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Arquivar selecionadas (1)" }));
     await screen.findByText(/Execution active/);
     expect(mocks.post).toHaveBeenCalledWith("/api/v1/demands/agent-work/bulk", expect.objectContaining({ action: "archive", reason: "Obsoletas", items: [{ id: "work-1", updated_at: "2026-10-20T00:00:00Z" }] }));
   });
@@ -651,3 +651,21 @@ describe("Respostas: one analysis for everything, selection and bulk archive (20
     expect(screen.getByRole("button", { name: "Arquivar selecionadas (2)" })).toBeInTheDocument();
   });
 });
+
+describe("Decisões: the row opens under itself and bulk follows each task's buttons (29/12/2026)", () => {
+  it("toggles the task under its row and offers only the actions every selected task allows", async () => {
+    mocks.demands.mockReturnValue({ data: { items: [item({ allowed_actions: ["approve", "reject", "archive"] })], total: 1, page: 1, page_size: 25, counts: {}, contexts: [] }, isLoading: false, isError: false });
+    open();
+    expect(screen.queryByText("Ver detalhes")).not.toBeInTheDocument();
+    const row = screen.getAllByRole("row")[1];
+    fireEvent.click(row);
+    expect(await screen.findByLabelText("Detalhes da tarefa")).toBeInTheDocument();
+    fireEvent.click(row);
+    await waitFor(() => expect(screen.queryByLabelText("Detalhes da tarefa")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar página" }));
+    expect(screen.getByRole("button", { name: "Aprovar selecionadas (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Recusar selecionadas (1)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restaurar selecionadas (1)" })).not.toBeInTheDocument();
+  });
+});
+

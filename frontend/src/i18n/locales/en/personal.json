@@ -865,6 +865,14 @@
         "RESPONDER": "Answer"
       },
       "confirmList": "Items to be applied"
+    },
+    "bulk": {
+      "approve": "Approve selected ({{count}})",
+      "reject": "Reject selected ({{count}})",
+      "archive": "Archive selected ({{count}})",
+      "restore": "Restore selected ({{count}})",
+      "none": "The selected tasks have no action in common.",
+      "rejectReason": "Reason for rejecting (recorded on each task)"
     }
   },
   "location": {

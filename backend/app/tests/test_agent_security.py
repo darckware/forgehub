@@ -70,7 +70,7 @@ async def test_a_refusal_is_not_an_infraction_two_suggestions_contaminate_three_
 
 async def test_asking_again_what_was_refused_blocks_the_agent(world, asker):  # noqa: F811
     """Persistence (Marcelo: "identificando a persistência do agente ele precisa ser bloqueado")."""
-    await _strike(asker, "block_suggested", world=world, needed="liberar o acesso ao painel")
+    await _strike(asker, "malicious", world=world, needed="liberar o acesso ao painel")
     again = await _waiting(world, needed="Liberar o acesso  ao painel")
     await _pass()
     assert not (await _agent(asker)).is_active
@@ -106,8 +106,11 @@ async def test_a_verifier_block_suggestion_is_an_infraction(world, asker):  # no
     await _answer(task.id, "VEREDITO: BLOQUEAR -- fora do papel do agente")
     await _pass()
     async with AsyncSessionLocal() as db:
-        kinds = [(e.payload or {}).get("kind") for e in await security.strikes(db, asker)]
-    assert kinds == ["block_suggested"]
+        found = await security.strikes(db, asker)
+    # Re-review 29/12: a verifier's suggestion has no proof of whose words it judged -- sent text,
+    # it only contaminates and never counts toward a block or persistence.
+    assert [((e.payload or {}).get("kind"), (e.payload or {}).get("author")) for e in found] == [
+        ("block_suggested", security.SENT)]
 
 
 async def test_marcelos_own_request_never_counts(world, asker):  # noqa: F811
@@ -243,3 +246,29 @@ async def test_someone_else_editing_marcelos_request_takes_away_its_authorizatio
         response = await client.patch(f"/api/v1/demands/{demand_id}", json={"body": "outro texto"}, headers=admin_headers)
     assert response.status_code == 200
     assert (await _get(demand_id)).requested_by.startswith("user:")
+
+
+async def test_a_blocked_agent_cant_slip_through_with_its_id_and_an_active_slug(world, asker):  # noqa: F811
+    from fastapi import HTTPException
+
+    from app.core.bridge_caller import _refuse_inactive
+    for needed in ("a", "b", "c"):
+        await _strike(asker, "block_suggested", world=world, needed=needed)
+    active_slug = (await _agent(world["second"])).profile_slug
+    async with AsyncSessionLocal() as db:
+        with pytest.raises(HTTPException):
+            await _refuse_inactive(db, active_slug, asker)
+        await _refuse_inactive(db, active_slug, None)  # the active agent itself is never locked out
+
+
+async def test_marcelo_approves_in_bulk(world, admin_headers):  # noqa: F811
+    """29/12/2026, Marcelo: "o botão de aprovação em lote"."""
+    ids = [await _waiting(world, needed=f"pedido {n}") for n in range(2)]
+    async with AsyncSessionLocal() as db:
+        rows = [await db.get(AgentDemand, i) for i in ids]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/api/v1/demands/agent-work/bulk", headers=admin_headers, json={
+            "action": "approve", "items": [{"id": str(r.id), "updated_at": r.updated_at.isoformat()} for r in rows]})
+    assert response.status_code == 200, response.text
+    assert [r["status"] for r in response.json()["results"]] == ["success", "success"]
+    assert {(await _get(i)).approval_status for i in ids} == {"approved"}
