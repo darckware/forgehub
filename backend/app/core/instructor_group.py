@@ -413,7 +413,7 @@ def approval_requests(result: str | None) -> list[str]:
 
 
 def sti_approval_body(origin_number: int, operation: str) -> str:
-    return f"""Pedido do grupo SEMED STI ADM (origem #{origin_number}), aprovado pelo Marcelo nesta tarefa.
+    return f"""Pedido do grupo SEMED STI ADM (origem #{origin_number}); só roda depois de aprovado (pelo Marcelo ou pela verificação entre agentes).
 
 Execute exatamente a operação de gravação ou destrutiva abaixo, uma única vez, sem mudar parâmetros e sem nenhuma outra escrita. Antes, confira com uma leitura que o alvo existe e que a operação ainda faz sentido. Se não puder ser feita como descrita, não improvise: relate o motivo. Nunca use execute_procedure.
 
