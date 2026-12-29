@@ -167,6 +167,7 @@ async def test_with_the_batch_on_what_agents_handle_leaves_marcelos_digest(agent
     left = await _demand(agent, dispatch_status="failed", age_days=FAILED_IDLE_REMIND_DAYS + 1)
     agents_work = await _demand(agent, dispatch_status="failed", age_days=FAILED_IDLE_REMIND_DAYS + 1)
     never = await _demand(agent, dispatch_status="failed", age_days=FAILED_IDLE_REMIND_DAYS + 1)
+    unanswered = await _demand(agent, dispatch_status="failed", age_days=FAILED_IDLE_REMIND_DAYS + 1)
     today = f"failed-idle-digest:{datetime.now(timezone.utc).date().isoformat()}"
     async with AsyncSessionLocal() as session:
         await session.execute(delete(Notification).where(Notification.event_key == today))
@@ -174,9 +175,11 @@ async def test_with_the_batch_on_what_agents_handle_leaves_marcelos_digest(agent
                                event_type="demand_batch_resolution", payload={"step": "owner"}))
         session.add(AuditEvent(entity_type="agent_demand", entity_id=agents_work, actor="system:test",
                                event_type="demand_batch_resolution", payload={"step": "applied"}))
+        session.add(AuditEvent(entity_type="agent_demand", entity_id=unanswered, actor="system:test",
+                               event_type="demand_batch_resolution", payload={"step": "unanswered"}))
         await session.commit()
         numbers = dict((await session.execute(select(AgentDemand.id, AgentDemand.number)
-                                              .where(AgentDemand.id.in_([left, agents_work, never])))).all())
+                                              .where(AgentDemand.id.in_([left, agents_work, never, unanswered])))).all())
     async with AsyncSessionLocal() as db:
         await run_failed_idle_sweep(db)
     async with AsyncSessionLocal() as session:
@@ -186,3 +189,4 @@ async def test_with_the_batch_on_what_agents_handle_leaves_marcelos_digest(agent
     assert notice is not None and f"#{numbers[left]} " in notice.message
     assert f"#{numbers[agents_work]} " not in notice.message
     assert f"#{numbers[never]} " in notice.message
+    assert f"#{numbers[unanswered]} " in notice.message

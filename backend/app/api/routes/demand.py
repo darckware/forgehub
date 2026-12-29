@@ -2306,7 +2306,9 @@ async def _handled_by_agents(db: AsyncSession, idle: list[AgentDemand], now: dat
                      AuditEvent.entity_id.in_([demand.id for demand in idle]),
                      AuditEvent.created_at >= now - timedelta(days=2))
               .subquery())
-    rows = await db.execute(select(latest.c.entity_id).where(latest.c.rank == 1, latest.c.step != "owner"))
+    # Only "sent" (in a live batch) or "applied" is agents' work; owner, not_analysed and unanswered
+    # stay in his digest (review 29/12).
+    rows = await db.execute(select(latest.c.entity_id).where(latest.c.rank == 1, latest.c.step.in_(("sent", "applied"))))
     return set(rows.scalars().all())
 
 
