@@ -221,6 +221,31 @@ SELECT json_build_object('enabled',(SELECT count(*) FROM company.agent_routines 
 FROM company.agent_routine_runs x JOIN company.agent_routines r ON r.id=x.routine_id
 """
 
+# ECO-075 (29/12/2026): the Messages controls Marcelo relies on -- an agent's authorization is
+# verified by another agent (MSG-077/078) and pending work is batch-resolved (MSG-080). Production
+# runs both (deploy/production-flags.env), so disabled is a failure, not a policy.
+MESSAGE_CONTROLS_QUERY = """
+WITH expected(name, seconds) AS (VALUES ('authorization-review-poll',60),('batch-resolution-poll',60)),
+ observed AS (SELECT w.*, e.seconds FROM expected e
+ JOIN company.operational_worker_observations w ON w.worker_name=e.name)
+SELECT json_build_object('registered', count(*), 'disabled', count(*) FILTER (WHERE NOT enabled),
+ 'unhealthy', count(*) FILTER (WHERE enabled AND (interval_seconds <> seconds OR
+ last_status NOT IN ('ok','running') OR last_success_at IS NULL OR
+ last_success_at < now()-make_interval(secs => greatest(seconds*2+120,180)) OR
+ (last_status='running' AND last_started_at < now()-make_interval(secs => greatest(seconds*2+120,180))))))
+FROM observed
+"""
+
+# ECO-076 (29/12/2026): no routine occurrence waits on a Messages task that was archived before
+# it ran -- it would never run and read as overdue forever (the sync pass now cancels them).
+ROUTINE_ARCHIVED_QUERY = """
+SELECT json_build_object('open_runs', count(*),
+ 'archived_task', count(*) FILTER (WHERE d.status='archived'
+ AND coalesce(d.dispatch_status,'') NOT IN ('dispatched','running','completed','failed','waiting_quota')))
+FROM company.agent_routine_runs x LEFT JOIN company.agent_demands d ON d.id=x.demand_id
+WHERE x.status IN ('scheduled','running') AND x.audit_batch_id IS NULL
+"""
+
 CHECKS = {
  'workers': ModuleCheck(WORKER_QUERY, ('registered','disabled','unhealthy'), ('unhealthy',), 5),
  'mission': ModuleCheck(MISSION_QUERY, ('total','invalid','missing_routine','cycle_unverified'), ('invalid','missing_routine','cycle_unverified')),
@@ -228,4 +253,6 @@ CHECKS = {
  'remote': ModuleCheck(REMOTE_QUERY, ('enabled_machines','unobserved','source_unavailable','stale_executions','missing_task'), ('unobserved','source_unavailable','stale_executions','missing_task')),
  'sessions': ModuleCheck(SESSION_QUERY, ('total','invalid','post_expiry_activity'), ('invalid','post_expiry_activity')),
  'routines': ModuleCheck(ROUTINE_QUERY, ('enabled','overdue','missing_demand','missing_evidence','failed_audit'), ('overdue','missing_demand','missing_evidence','failed_audit')),
+ 'message_controls': ModuleCheck(MESSAGE_CONTROLS_QUERY, ('registered','disabled','unhealthy'), ('disabled','unhealthy'), 2),
+ 'routine_archived': ModuleCheck(ROUTINE_ARCHIVED_QUERY, ('open_runs','archived_task'), ('archived_task',)),
 }

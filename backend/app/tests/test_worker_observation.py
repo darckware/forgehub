@@ -76,6 +76,19 @@ async def test_disabled_feature_is_explicit_and_not_reported_as_working():
 
 
 @pytest.mark.asyncio
+async def test_messages_controls_follow_their_switches(monkeypatch):
+    """ECO-075 (29/12/2026): the two Messages control loops are observed, enabled by their flags."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "MESSAGE_AUTH_REVIEW_ENABLED", True)
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_ENABLED", False)
+    await initialize_worker_observations(background_enabled=True, mission_enabled=False)
+    assert (await row('authorization-review-poll')).enabled is True
+    off = await row('batch-resolution-poll')
+    assert off.enabled is False and off.last_status == 'disabled'
+
+
+@pytest.mark.asyncio
 async def test_observer_failure_cannot_interrupt_operational_work(monkeypatch):
     import app.core.worker_observation as observer
 

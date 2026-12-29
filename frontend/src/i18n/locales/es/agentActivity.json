@@ -402,7 +402,8 @@
         "done": "Ejecutada",
         "failed": "Falló",
         "missed": "Perdida",
-        "skipped": "Omitida (presupuesto)"
+        "skipped": "Omitida (presupuesto)",
+        "cancelled": "Cancelada (tarea archivada)"
       },
       "count": {
         "done_one": "{{count}} ejecutada",

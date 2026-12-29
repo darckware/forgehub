@@ -575,7 +575,7 @@ class TimelineRoutineOccurrenceOut(BaseModel):
     timezone: str
     occurrence_at: datetime
     deadline_at: datetime
-    outcome: Literal["scheduled", "pending", "running", "done", "failed", "missed", "skipped"]
+    outcome: Literal["scheduled", "pending", "running", "done", "failed", "missed", "skipped", "cancelled"]
     recorded: bool = False
     run_id: uuid.UUID | None = None
     detail: str | None = None

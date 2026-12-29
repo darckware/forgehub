@@ -1402,6 +1402,27 @@ def check_agent_profile_files() -> Result:
 # the transport profile's ``allow_admin_from`` (DM) / ``group_allow_admin_from`` (group) is set; with no
 # list every contact is an admin. The accepted setting is a single admin id no contact can have.
 WHATSAPP_NO_COMMANDS_ADMIN = "whatsapp-sem-comandos"
+# Marcelo, 2026-12-04: in Maia's DM only his own phone (the number of her WhatsApp session, which is
+# his) may run commands, as on Telegram. The DM admin list may hold only that session's own ids; no
+# contact can have them. Groups and every other profile keep the no-commands rule.
+WHATSAPP_OWNER_COMMAND_PROFILES = frozenset({"maia"})
+
+
+def _whatsapp_session_own_ids(session: str) -> set[str]:
+    """The linked account's own ids (``me.id``/``me.lid`` in creds.json), as Hermes sees the sender."""
+    import json
+    import re
+
+    try:
+        me = json.loads((Path(session) / "creds.json").read_text(encoding="utf-8")).get("me") or {}
+    except (OSError, ValueError, AttributeError):
+        return set()
+    ids = set()
+    for raw, suffix in ((me.get("id"), "@s.whatsapp.net"), (me.get("lid"), "@lid")):
+        digits = re.sub(r"\D", "", str(raw or "").split(":")[0].split("@")[0])
+        if digits:
+            ids.add(digits + suffix)
+    return ids
 
 
 def _whatsapp_list(raw) -> set[str]:
@@ -1447,7 +1468,17 @@ def whatsapp_command_findings(configs: dict[str, Path] | None = None) -> list[st
             admins = _whatsapp_list(merged.get(key))
             if not admins:
                 findings.append(f"{label}: WhatsApp on with no whatsapp.{key} — every {scope} contact can run every slash command")
-            elif admins != {WHATSAPP_NO_COMMANDS_ADMIN}:
+            elif admins == {WHATSAPP_NO_COMMANDS_ADMIN}:
+                continue
+            elif key == "allow_admin_from" and label in WHATSAPP_OWNER_COMMAND_PROFILES:
+                own = _whatsapp_session_own_ids(str(merged.get("session_path") or ""))
+                if not own:
+                    findings.append(f"{label}: whatsapp.allow_admin_from lists admins but the session's own ids "
+                                    "could not be read to confirm they are the owner's")
+                elif not admins <= own:
+                    findings.append(f"{label}: whatsapp.allow_admin_from lists {len(admins - own)} id(s) that are not "
+                                    "the session owner's; only the owner's own phone may run commands")
+            else:
                 findings.append(f"{label}: whatsapp.{key} lists {len(admins - {WHATSAPP_NO_COMMANDS_ADMIN})} admin(s); "
                                 f"no one may run commands over WhatsApp (use only {WHATSAPP_NO_COMMANDS_ADMIN})")
         for key in ("user_allowed_commands", "group_user_allowed_commands"):
@@ -1470,7 +1501,7 @@ def check_whatsapp_no_commands() -> Result:
         findings = whatsapp_command_findings()
     except Exception as exc:
         return fail(f"WhatsApp command lock not verified: {type(exc).__name__}")
-    return _findings_result(findings, "No WhatsApp entry accepts commands; one adapter per WhatsApp session")
+    return _findings_result(findings, "No WhatsApp entry accepts commands (only the owner in Maia's DM); one adapter per WhatsApp session")
 
 
 
@@ -1927,6 +1958,8 @@ CHECKS = {
     "ECO-072": check_versioned_runtime_sources,
     "ECO-073": check_external_agents_limited,
     "ECO-074": check_hermes_agents_repo,
+    "ECO-075": lambda: check_module_health("message_controls"),
+    "ECO-076": lambda: check_module_health("routine_archived"),
 }
 
 

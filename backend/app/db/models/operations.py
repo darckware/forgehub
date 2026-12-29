@@ -50,8 +50,10 @@ CHARTER_ESCALATIONS = ("telegram_direct", "via_athos")
 # Messages task; the batch is the run's evidence (core/audit_routines.py).
 ROUTINE_KINDS = ("monitoring", "maintenance", "improvement", "report", "coordination", "audit")
 AUDIT_ROUTINE_FREQUENCIES = ("daily", "weekly", "monthly", "quarterly")
-ROUTINE_RUN_STATUSES = ("scheduled", "running", "completed", "failed", "missed", "skipped_budget")
-ROUTINE_RUN_TERMINAL_STATUSES = ("completed", "failed", "missed", "skipped_budget")
+# "cancelled" (29/12/2026, auditoria): its Messages task was archived before it ran, so it
+# will never run; it is neither a failure nor a miss (ECO-066/ECO-076).
+ROUTINE_RUN_STATUSES = ("scheduled", "running", "completed", "failed", "missed", "skipped_budget", "cancelled")
+ROUTINE_RUN_TERMINAL_STATUSES = ("completed", "failed", "missed", "skipped_budget", "cancelled")
 QUESTION_STATUSES = ("pending", "answered", "cancelled")
 QUESTION_ANSWER_CHANNELS = ("telegram", "screen")
 OPERATIONS_CHANGE_LEVELS = ("A0", "A1", "A2")

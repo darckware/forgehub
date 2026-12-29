@@ -340,10 +340,15 @@ async def _sync_check_incident(db: AsyncSession, check: AuditCheck, run: AuditCh
         return False
 
     if active:
-        if demand.status == "archived":
-            demand.status = "new"
-        if demand.dispatch_status in ("completed", "failed"):
-            event_key = f"audit-escalation:{demand.id}"
+        # An archived Restore task stays archived: someone (Marcelo, the batch) decided on it.
+        # Reopening it on every failing run is what kept 31 "Restore ECO" tasks open (auditoria
+        # de 29/12/2026). The escalation below still tells the operator the check is red.
+        archived = demand.status == "archived" and demand.dispatch_status not in ("completed", "failed")
+        if demand.dispatch_status in ("completed", "failed") or archived:
+            # Archived, nobody is working on it: remind once per ISO week while it stays red,
+            # so a red check is never left silent for weeks (independent review, 29/12/2026).
+            week = "%d-W%02d" % datetime.now(timezone.utc).isocalendar()[:2]
+            event_key = f"audit-escalation:{demand.id}" + (f":{week}" if archived else "")
             already_escalated = (await db.execute(
                 select(Notification.id).where(Notification.event_key == event_key)
             )).scalar_one_or_none()
@@ -352,7 +357,8 @@ async def _sync_check_incident(db: AsyncSession, check: AuditCheck, run: AuditCh
                     source="system", severity="error",
                     title=f"Audit still failing: {check.name}"[:255],
                     message=(
-                        f"The owner's Task #{demand.number} ended ({demand.dispatch_status}), "
+                        (f"The owner's Task #{demand.number} was archived without a fix, " if archived else
+                         f"The owner's Task #{demand.number} ended ({demand.dispatch_status}), ")+
                         f"but the check remains {run.status}. Escalate the correction.\n"
                         f"Verification: {check.command}\nEvidence: {run.output or 'No output recorded.'}"
                     ),

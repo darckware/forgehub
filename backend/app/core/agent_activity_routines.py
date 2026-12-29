@@ -42,6 +42,7 @@ _RUN_OUTCOME = {
     "failed": "failed",
     "missed": "missed",
     "skipped_budget": "skipped",
+    "cancelled": "cancelled",
     "running": "running",
 }
 _DISPATCH_OUTCOME = {"dispatched": "running", "running": "running", "completed": "done", "failed": "failed"}

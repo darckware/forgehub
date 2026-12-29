@@ -79,7 +79,7 @@ export const timelineEventSchema = z.object({
 });
 export type TimelineEvent = z.infer<typeof timelineEventSchema>;
 
-export const routineOutcomeSchema = z.enum(["scheduled", "pending", "running", "done", "failed", "missed", "skipped"]);
+export const routineOutcomeSchema = z.enum(["scheduled", "pending", "running", "done", "failed", "missed", "skipped", "cancelled"]);
 export type RoutineOutcome = z.infer<typeof routineOutcomeSchema>;
 
 /**

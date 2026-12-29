@@ -23,7 +23,24 @@ WORKER_INTERVALS = {
     'routine-poll': 60,
     'mission-cycle-poll': 60,
     'machine-status-poll': 900,
+    # Messages controls (ECO-075, 29/12/2026): an agent's authorization is verified by
+    # another agent and pending work is batch-resolved only while these two loops run.
+    'authorization-review-poll': 60,
+    'batch-resolution-poll': 60,
 }
+# Worker -> the setting that turns it on; absent = on whenever background workers are.
+WORKER_SWITCHES = {
+    'mission-cycle-poll': 'MISSION_CYCLE_ENABLED',
+    'authorization-review-poll': 'MESSAGE_AUTH_REVIEW_ENABLED',
+    'batch-resolution-poll': 'MESSAGE_BATCH_RESOLUTION_ENABLED',
+}
+
+
+def worker_enabled(name: str) -> bool:
+    from app.core.config import settings
+
+    switch = WORKER_SWITCHES.get(name)
+    return bool(getattr(settings, switch, False)) if switch else True
 
 
 async def _start(name: str, enabled: bool, *, starting: bool = False) -> uuid.UUID:
@@ -53,7 +70,8 @@ async def initialize_worker_observations(*, background_enabled: bool, mission_en
     if not background_enabled:
         return
     for name in WORKER_INTERVALS:
-        await _start(name, background_enabled and (name != 'mission-cycle-poll' or mission_enabled), starting=True)
+        enabled = mission_enabled if name == 'mission-cycle-poll' else worker_enabled(name)
+        await _start(name, background_enabled and enabled, starting=True)
 
 
 @dataclass

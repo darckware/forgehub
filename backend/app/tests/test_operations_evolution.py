@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from app.core.operations_evolution import execution_signals, suggest_routine_change
 
 
@@ -15,6 +17,21 @@ def test_execution_signals_keep_unknown_cost_separate_from_zero():
     assert signals.cost_usd is None
     assert signals.evidence_received is True
     assert signals.no_action is True
+
+
+@pytest.mark.parametrize("result, expected", [
+    ("Feito.\n\n**Evidência**\n- containers ok", True),
+    ("Feito.\n*Evidências: listagem de tarefas pendentes.*", True),
+    ("Feito.\n### Evidências\nCheck verde.", True),
+    ("Feito.\nEvidência: disco em 82%.", True),
+    ("Feito.\n**Evidência:** \n", False),
+    ("Sem seção de prova; a evidência ficou para amanhã.", False),
+    ("Evidência ficou para amanhã.", False),
+    ("- Evidência: snapshot 42 ok", True),
+])
+def test_evidence_heading_as_agents_write_it(result, expected):
+    demand = SimpleNamespace(dispatched_at=None, task_execution_at=None, dispatch_result=result)
+    assert execution_signals(demand).evidence_received is expected
 
 
 def test_three_consecutive_failures_propose_a0_pause():

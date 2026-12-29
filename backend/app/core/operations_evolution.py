@@ -28,7 +28,12 @@ class RoutineChangeProposal:
     new_state: dict[str, Any]
 
 
-_EVIDENCE_HEADER = re.compile(r"(?:^|\n)\s*(?:#{1,4}\s*)?evid[eê]ncia\s*:?[ \t]*\n?", re.IGNORECASE)
+# Headings as agents actually write them (29/12/2026): "## Evidência", "**Evidência**",
+# "*Evidências:*", "Evidência:" -- bold/italic markers and the plural were read as no evidence.
+_EVIDENCE_HEADER = re.compile(
+    r"(?:^|\n)[ \t]*(?:[-•][ \t]*)?(?:#{1,4}[ \t]*)?[*_]{0,2}[ \t]*evid[eê]ncias?[ \t]*"
+    r"(?::|[*_]{1,2}|(?=\n|$))[ \t]*[*_]{0,2}[ \t]*:?[ \t]*\n?",
+    re.IGNORECASE)
 _NO_ACTION = re.compile(r"\bnada a fazer\b|\bsem (?:ação|acao|alterações|alteracoes)\b", re.IGNORECASE)
 _EVIDENCE_INSTRUCTION = "\n\nAo concluir, inclua uma seção 'Evidência' com o que foi verificado e o resultado concreto."
 

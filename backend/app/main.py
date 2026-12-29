@@ -759,10 +759,13 @@ async def _authorization_review_poll_loop() -> None:
     from app.core.authorization_review import run_authorization_review
     from app.db.base import AsyncSessionLocal
 
+    from app.core.worker_observation import worker_enabled
+
     while True:
         try:
-            async with AsyncSessionLocal() as db:
-                await run_authorization_review(db)
+            async with observe_worker_pass('authorization-review-poll', enabled=worker_enabled('authorization-review-poll')):
+                async with AsyncSessionLocal() as db:
+                    await run_authorization_review(db)
         except Exception:
             logger.exception("Authorization review poll failed")
         await asyncio.sleep(MOODLE_APPROVAL_FOLLOWUP_POLL_INTERVAL_SECONDS)
@@ -774,10 +777,13 @@ async def _batch_resolution_poll_loop() -> None:
     from app.core.batch_resolution import run_batch_resolution
     from app.db.base import AsyncSessionLocal
 
+    from app.core.worker_observation import worker_enabled
+
     while True:
         try:
-            async with AsyncSessionLocal() as db:
-                await run_batch_resolution(db)
+            async with observe_worker_pass('batch-resolution-poll', enabled=worker_enabled('batch-resolution-poll')):
+                async with AsyncSessionLocal() as db:
+                    await run_batch_resolution(db)
         except Exception:
             logger.exception("Batch resolution poll failed")
         await asyncio.sleep(MOODLE_APPROVAL_FOLLOWUP_POLL_INTERVAL_SECONDS)

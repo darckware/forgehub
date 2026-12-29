@@ -94,7 +94,7 @@ router = APIRouter(prefix="/api/v1/operations", tags=["operations"])
 
 COORDINATOR_SLUG = "athos"
 # Runs that never executed don't consume the agent's daily budget.
-_NON_BUDGET_STATUSES = ("missed", "skipped_budget")
+_NON_BUDGET_STATUSES = ("missed", "skipped_budget", "cancelled")
 # At most this many past-due occurrences are recorded as "missed" per pass
 # (an hourly routine after a day of downtime), so a long outage can't write
 # an unbounded batch in one transaction.
@@ -333,6 +333,10 @@ async def run_routine_sync_pass(db: AsyncSession) -> int:
     for run, demand in rows:
         if demand is None:
             new_status, detail = "failed", "the routine's message was deleted"
+        elif demand.status == "archived" and demand.dispatch_status not in (*_DISPATCH_TO_RUN, "waiting_quota"):
+            # Archived before it ran: it never will. Left "scheduled" it read as overdue
+            # forever (ECO-066, auditoria de 29/12/2026).
+            new_status, detail = "cancelled", "a tarefa da rotina foi arquivada antes de executar"
         else:
             new_status = _DISPATCH_TO_RUN.get(demand.dispatch_status or "", "scheduled")
             detail = demand.dispatch_error if new_status == "failed" else run.detail

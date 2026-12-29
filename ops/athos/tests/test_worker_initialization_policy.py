@@ -21,7 +21,8 @@ def initializer(rows):
     namespace = {'_start': start, 'WORKER_INTERVALS': {
         'scheduled-dispatch-poll':30, 'feedback-poll':120, 'routine-poll':60,
         'mission-cycle-poll':60, 'machine-status-poll':900,
-    }}
+        'authorization-review-poll':60, 'batch-resolution-poll':60,
+    }, 'worker_enabled': lambda name: name != 'batch-resolution-poll'}
     exec(compile(ast.Module(body=[function], type_ignores=[]), str(SOURCE), 'exec'), namespace)
     return namespace['initialize_worker_observations']
 
@@ -42,6 +43,9 @@ def test_non_owner_does_not_create_disabled_rows_when_evidence_is_missing():
 def test_owner_registers_all_workers_and_explicitly_disabled_mission_feature():
     rows = {}
     asyncio.run(initializer(rows)(background_enabled=True, mission_enabled=False))
-    assert len(rows) == 5
+    assert len(rows) == 7
     assert rows['mission-cycle-poll'] == {'enabled':False, 'status':'disabled'}
+    # ECO-075 (29/12/2026): each Messages control follows its own switch.
+    assert rows['authorization-review-poll'] == {'enabled':True, 'status':'starting'}
+    assert rows['batch-resolution-poll'] == {'enabled':False, 'status':'disabled'}
     assert rows['feedback-poll'] == {'enabled':True, 'status':'starting'}

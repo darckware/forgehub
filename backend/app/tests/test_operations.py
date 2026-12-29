@@ -226,6 +226,25 @@ async def test_sync_copies_messages_outcome_onto_run(agent, far_future_tasks):
     assert run.no_action is True
 
 
+async def test_sync_cancels_a_run_whose_task_was_archived_before_running(agent, far_future_tasks):
+    """Auditoria 29/12/2026: left "scheduled" it read as overdue forever (ECO-066/ECO-076)."""
+    now = datetime.now(UTC).replace(minute=5, second=0, microsecond=0)
+    routine = await _routine(agent, last_occurrence_at=now - timedelta(minutes=10))
+    async with AsyncSessionLocal() as db:
+        await ops.run_routine_generation_pass(db, now=now)
+    run = (await _runs(routine.id))[0]
+    async with AsyncSessionLocal() as db:
+        demand = await db.get(AgentDemand, run.demand_id)
+        demand.status, demand.dispatch_status = "archived", None
+        await db.commit()
+    async with AsyncSessionLocal() as db:
+        assert await ops.run_routine_sync_pass(db) >= 1
+    run = (await _runs(routine.id))[0]
+    assert run.status == "cancelled"
+    assert run.finished_at is not None
+    assert "arquivada" in run.detail
+
+
 def test_compose_routine_message_includes_charter_and_policy():
     agent = Agent(name="Hephaestus")
     routine = AgentRoutine(

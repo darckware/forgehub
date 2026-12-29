@@ -391,3 +391,43 @@ async def test_slow_batch_does_not_redate_failure_after_manual_recovery(client, 
             await db.execute(delete(AuditCheckRun).where(AuditCheckRun.output == f"test batch {suffix}"))
             await db.execute(delete(AuditCheck).where(AuditCheck.id.in_([first.id, slow.id])))
             await db.commit()
+
+
+async def test_an_archived_restore_task_is_not_reopened(client, monkeypatch, athos_agent, test_suite_agent):
+    """Auditoria 29/12/2026: reopening an archived Restore task on every red run kept 31 of them
+    open. It stays archived; the operator is told once instead."""
+    check = AuditCheck(name=f"test-incident-{uuid.uuid4().hex[:10]}", command="verify-test-control",
+                       agent_profile="test-suite", enabled=True, timeout_seconds=10)
+    async with AsyncSessionLocal() as db:
+        db.add(check)
+        await db.commit()
+        await db.refresh(check)
+
+    async def fake_execute(current: AuditCheck, requested_by: str) -> AuditCheckRun:
+        return AuditCheckRun(check_id=current.id, status="fail", exit_code=1, output="still red",
+                             duration_ms=1, requested_by=requested_by)
+
+    monkeypatch.setattr(audit_routes, "_execute_check", fake_execute)
+    monkeypatch.setattr("app.core.dispatch_signal.wake_scheduled_dispatch", lambda: None)
+    prefix = f"[Auditor:{check.id}]"
+    try:
+        assert (await client.post(f"/api/v1/audit/checks/{check.id}/run")).status_code == 200
+        async with AsyncSessionLocal() as db:
+            demand = (await db.execute(select(AgentDemand).where(AgentDemand.subject.startswith(prefix)))).scalar_one()
+            demand.status = "archived"
+            await db.commit()
+        for _ in range(2):
+            assert (await client.post(f"/api/v1/audit/checks/{check.id}/run")).status_code == 200
+        async with AsyncSessionLocal() as db:
+            demands = list((await db.execute(select(AgentDemand).where(AgentDemand.subject.startswith(prefix)))).scalars())
+            assert [d.status for d in demands] == ["archived"]
+            notes = list((await db.execute(select(Notification).where(
+                Notification.event_key.like(f"audit-escalation:{demands[0].id}:%")))).scalars())
+            assert len(notes) == 1  # once per ISO week, not once per red run
+            assert "archived without a fix" in notes[0].message
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(Notification).where(Notification.event_key.like("audit-escalation:%"), Notification.title.contains(check.name)))
+            await db.execute(delete(AgentDemand).where(AgentDemand.subject.startswith(prefix)))
+            await db.execute(delete(AuditCheck).where(AuditCheck.id == check.id))
+            await db.commit()

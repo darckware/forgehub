@@ -154,7 +154,8 @@
     "completed": "Completada",
     "failed": "Fallida",
     "missed": "Perdida",
-    "skipped_budget": "Presupuesto agotado"
+    "skipped_budget": "Presupuesto agotado",
+    "cancelled": "Cancelada (tarea archivada)"
   },
   "questionStatus": {
     "pending": "Pendiente",

@@ -7,6 +7,7 @@ export const ROUTINE_MARK: Record<RoutineOutcome, { glyph: string; tone: string 
   failed: { glyph: "✕", tone: "border-destructive bg-destructive text-destructive-foreground" },
   missed: { glyph: "!", tone: "border-amber-700 bg-amber-400 text-amber-950" },
   skipped: { glyph: "–", tone: "border-slate-500 bg-slate-300 text-slate-900" },
+  cancelled: { glyph: "×", tone: "border-slate-400 bg-slate-100 text-slate-700" },
   running: { glyph: "…", tone: "border-sky-600 bg-sky-500 text-white" },
   pending: { glyph: "…", tone: "border-sky-600 bg-background text-sky-700 dark:text-sky-300" },
   scheduled: { glyph: "○", tone: "border-border bg-background text-muted-foreground" },

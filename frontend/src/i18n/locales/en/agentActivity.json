@@ -402,7 +402,8 @@
         "done": "Done",
         "failed": "Failed",
         "missed": "Missed",
-        "skipped": "Skipped (budget)"
+        "skipped": "Skipped (budget)",
+        "cancelled": "Cancelled (task archived)"
       },
       "count": {
         "done_one": "{{count}} done",

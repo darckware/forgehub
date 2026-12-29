@@ -12,12 +12,14 @@ sys.modules[spec.name] = m
 spec.loader.exec_module(m)
 
 
-@pytest.mark.parametrize('name', ['workers','mission','factory','remote','sessions','routines'])
+@pytest.mark.parametrize('name', ['workers','mission','factory','remote','sessions','routines','message_controls','routine_archived'])
 def test_all_checks_fail_closed_and_only_emit_counts(name):
     check = m.CHECKS[name]
     data = {key: 0 for key in check.fields}
     if name == 'workers':
         data['registered'] = 5
+    if name == 'message_controls':
+        data['registered'] = 2
     assert check.evaluate(data)[0]
     for field in check.violations:
         bad = dict(data, **{field: 1})
@@ -33,6 +35,14 @@ def test_workers_require_all_five_observations():
     check = m.CHECKS['workers']
     assert not check.evaluate(dict(registered=4, disabled=0, unhealthy=0))[0]
     assert check.evaluate(dict(registered=5, disabled=5, unhealthy=0)) == (True, 'registered=5; disabled=5; unhealthy=0')
+
+
+def test_message_controls_must_both_run_enabled():
+    # ECO-075 (29/12/2026): production runs both loops, so a disabled one is a failure.
+    check = m.CHECKS['message_controls']
+    assert check.evaluate(dict(registered=2, disabled=0, unhealthy=0))[0]
+    assert not check.evaluate(dict(registered=1, disabled=0, unhealthy=0))[0]
+    assert not check.evaluate(dict(registered=2, disabled=1, unhealthy=0))[0]
 
 
 def test_installed_verifier_routes_module_checks_without_exposing_failures(monkeypatch):
