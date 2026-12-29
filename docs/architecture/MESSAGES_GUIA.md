@@ -11,7 +11,7 @@ das tarefas dos agentes.
 
 ---
 
-> **Desde 28/12/2026 (Marcelo: "colocar o módulo tarefas dos agentes dentro da tela de mensagens dando duas visões"):** Tarefas dos agentes é a segunda visão de **Mensagens** (seletor "Caixa | Tarefas dos agentes" no topo, `/demands?tab=agent-work`), não mais uma aba de Rotina & Atendimento; o link antigo `/personal?tab=agent-work&...` redireciona com todos os parâmetros. Onde este guia diz "Pessoal → Tarefas dos agentes", leia "Mensagens → Decisões das tarefas" (a visão foi renomeada em 28/12/2026). No topo da visão, o painel **Resolução em lote** (MSG-080) manda todas as pendências e perguntas a um agente especializado (Porthus, Aramis ou Dartan) numa única análise: o que não é crítico é aplicado sozinho; o crítico e as perguntas ficam ali como proposta, aplicados com um clique. A aba **Fila de execução** mostra o que roda agora e a fila na ordem real do despachante (`GET /demands/dispatch-queue`, calculada pelo mesmo `_plan_dispatch` da passada agendada), com o motivo de cada espera: agente ocupado, outra tarefa do mesmo agente na frente, sem vaga, sem cota, bloqueada ou agendada para depois.
+> **Desde 28/12/2026 (Marcelo: "colocar o módulo tarefas dos agentes dentro da tela de mensagens dando duas visões"):** Tarefas dos agentes é a segunda visão de **Mensagens** (seletor "Caixa | Tarefas dos agentes" no topo, `/demands?tab=agent-work`), não mais uma aba de Rotina & Atendimento; o link antigo `/personal?tab=agent-work&...` redireciona com todos os parâmetros. Onde este guia diz "Mensagens → Decisões das tarefas", leia "Mensagens → Decisões das tarefas" (a visão foi renomeada em 28/12/2026). No topo da visão, o painel **Resolução em lote** (MSG-080) manda todas as pendências e perguntas a um agente especializado (Porthus, Aramis ou Dartan) numa única análise: o que não é crítico é aplicado sozinho; o crítico e as perguntas ficam ali como proposta, aplicados com um clique. A aba **Fila de execução** mostra o que roda agora e a fila na ordem real do despachante (`GET /demands/dispatch-queue`, calculada pelo mesmo `_plan_dispatch` da passada agendada), com o motivo de cada espera: agente ocupado, outra tarefa do mesmo agente na frente, sem vaga, sem cota, bloqueada ou agendada para depois.
 
 ## 1. O que é o Messages
 
@@ -21,7 +21,7 @@ de projeto, missões, rotinas, checagens de falha e pedidos de manutenção.
 
 - **Mensagens** (`/demands`) mostra o tráfego: o que chegou, o que saiu, o que está rodando, o que
   falhou e o que terminou.
-- **Pessoal → Tarefas dos agentes** é onde o operador **decide**: aprova, reconcilia, reprocessa,
+- **Mensagens → Decisões das tarefas** é onde o operador **decide**: aprova, reconcilia, reprocessa,
   arquiva e responde.
 
 Tabela principal: `company.agent_demands` (modelo `AgentDemand`, `db/models/demand.py`).
@@ -147,7 +147,7 @@ O runner não confirmou o fim: prazo estourado, run sem resposta, ou erro com "u
 - O agente pode parar pedindo autorização (`STATUS: BLOCKED | AUTORIZAÇÃO: …`); a mesma mensagem
   volta para Aprovação e, aprovada, roda de novo dizendo o que foi autorizado.
 - Moodle, missões e pedidos do grupo STI têm fluxo próprio de aprovação, todos em
-  Pessoal → Tarefas dos agentes.
+  Mensagens → Decisões das tarefas.
 
 ## 9. Arquivar e limpar: uma regra para as duas telas
 
@@ -176,7 +176,7 @@ terminou, com autor e motivo. Os botões "Excluir" saíram de Mensagens e de Tar
 sem alteração há 15 dias (`DEMAND_RETENTION_DAYS`). Falhas, Entrada, Saída, Execução e Incubação
 nunca são tocadas pela retenção (`MSG-010`).
 
-## 11. Pessoal → Tarefas dos agentes (Fases 1 a 3, 2026-11-19)
+## 11. Mensagens → Decisões das tarefas (Fases 1 a 3, 2026-11-19)
 
 Lê `GET /api/v1/demands/agent-work` (`core/demand_management.py`). Para cada item o backend
 calcula `allowed_actions`, `blocked_actions` (com o motivo) e `stuck` (por que está travado e desde
@@ -287,7 +287,7 @@ pede o motivo (MSG-060).
 ### 12.1 Lacunas de controle identificadas (auditoria 2026-11-30, caso `#42473`)
 
 Em 30/11/2026, a mensagem `#42473` (*Moodle: solicitação de aprovação*) apareceu em **Mensagens → Execução**
-com o rótulo **"Aguardando sua autorização"** e link para **Pessoal → Tarefas dos agentes → Aprovações**,
+com o rótulo **"Aguardando sua autorização"** e link para **Mensagens → Decisões das tarefas → Aprovações**,
 enquanto a tela **Tarefas dos agentes** exibia **Aprovações: 0** e **Travadas: 0**.
 
 **Causa raiz confirmada no banco e no código:**
@@ -316,12 +316,12 @@ enquanto a tela **Tarefas dos agentes** exibia **Aprovações: 0** e **Travadas:
   `Execução`, divergindo da separação documentada entre `Execução` e `Falhas` (`MSG-050`).
 - **Invariante obrigatória para próximas correções:** toda regra de classificação, fila ou bloqueio de ação
   deve garantir que (a) nenhum item ativo fique sem saída e (b) todo `operator_decision`/`operator_destination`
-  em `Mensagens` corresponda a um item visível e acionável na aba de destino em `Tarefas dos agentes`.
+  em `Mensagens` corresponda a um item visível e acionável na aba de destino em `Decisões das tarefas`.
 
 ## 13. Direção decidida (2026-11-19, Marcelo)
 
 Princípio: **o controle das tarefas dos agentes precisa ser coeso**. Mensagens mostra o tráfego;
-Pessoal → Tarefas dos agentes é o único lugar de decisão, e mostra **só o que está travado**.
+Mensagens → Decisões das tarefas é o único lugar de decisão, e mostra **só o que está travado**.
 Tarefas encerradas não aparecem nessa tela (continuam em Mensagens → Arquivadas e no histórico).
 
 ### 13.1 Os sete motivos de travamento (entrada única em Decisões)
@@ -346,7 +346,7 @@ retenção), grava quem e por quê.
 
 ### 13.3 Botão Analisar por tarefa
 
-Unificação decidida: há **um analisador**, em Pessoal → Tarefas dos agentes.
+Unificação decidida: há **um analisador**, em Mensagens → Decisões das tarefas.
 
 - **Analisar** em cada tarefa travada, com cinco seções:
   1. do que se trata; 2. por que está travada; 3. o que já aconteceu;
@@ -357,7 +357,7 @@ Unificação decidida: há **um analisador**, em Pessoal → Tarefas dos agentes
   usa o modelo; se ele falhar, a tela diz "assistente indisponível" e o resto continua.
 - A análise roda no clique (contexto atual, sem custo à toa) e fica guardada na tarefa até ela
   mudar.
-- Na tela Mensagens, o item ganha só o atalho **"Ver em Tarefas dos agentes"**.
+- Na tela Mensagens, o item ganha só o atalho **"Ver em Decisões das tarefas"**.
 
 Encaminhamentos, agora com o que acontece:
 
@@ -393,7 +393,7 @@ As fases 1 e 2 mudam o fluxo dos agentes e passam por revisão independente ante
 | Rotas (criar, editar, excluir, despachar, reprocessar, pendentes) | `backend/app/api/routes/demand.py` |
 | Reserva e capacidade | `backend/app/core/demand_dispatch_guard.py` |
 | Decisões do operador e incerteza | `backend/app/core/demand_workflow.py` |
-| Tarefas dos agentes (estados, ações, bloqueios) | `backend/app/core/demand_management.py` |
+| Decisões das tarefas (estados, ações, bloqueios) | `backend/app/core/demand_management.py` |
 | Etiquetas | `backend/app/core/message_classification.py` |
 | Analisador | `backend/app/core/message_triage.py`, `message_triage_context.py`, `api/routes/message_triage.py` |
 | Checagem de falha | `backend/app/core/demand_failure_check.py` |
@@ -401,7 +401,7 @@ As fases 1 e 2 mudam o fluxo dos agentes e passam por revisão independente ante
 | Relatório final | `backend/app/core/completion_report.py` |
 | Retorno ao canal | `backend/app/core/feedback.py` |
 | Tela Mensagens | `frontend/src/pages/demands/index.tsx`, `frontend/src/hooks/useDemands.ts` |
-| Tela Tarefas dos agentes | `frontend/src/pages/personal/AgentTasksTab.tsx`, `TaskBriefPanel.tsx`, `frontend/src/hooks/useAgentTasksViewModel.ts` |
+| Tela Decisões das tarefas | `frontend/src/pages/personal/AgentTasksTab.tsx`, `TaskBriefPanel.tsx`, `frontend/src/hooks/useAgentTasksViewModel.ts` |
 | Analisar (por tarefa) | `backend/app/core/demand_brief.py`, `GET /api/v1/demands/{id}/brief` |
 | Fio e desfechos (Fase 2) | `backend/app/core/demand_continuity.py`; colunas `continues_id`, `done_by_id` |
 | Feito em outro lugar (Fase 3) | `backend/app/core/demand_elsewhere.py`, tabela `message_elsewhere_checks`, `POST /api/v1/demands/{id}/brief/elsewhere` |
