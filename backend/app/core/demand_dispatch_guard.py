@@ -72,6 +72,11 @@ async def reserve_dispatch(db, demand, target_agent_id, command_text):
         raise WorkflowBlocked("Reconcile the previous run before retrying")
     if current.dispatch_status == "failed" and effective_dispatch_attempts(current) >= (current.retry_limit or DISPATCH_MAX_ATTEMPTS):
         raise WorkflowBlocked("Attempt limit reached; investigate the failure before another execution")
+    # An inactive agent never runs, from any path -- the scheduled pass, a click, a reprocess
+    # (MSG-082: a blocked agent is inactive; review 29/12).
+    from app.db.models.agent import Agent
+    if await db.scalar(select(Agent.is_active).where(Agent.id == target_agent_id)) is False:
+        raise WorkflowBlocked("Target agent is inactive (blocked or retired); keep this task queued")
     if await _dispatch_slots(db) <= 0 or target_agent_id in await _agents_already_running(db):
         raise WorkflowBlocked("Execution capacity is occupied; keep this task queued")
     # M0.8 (cycle spec §3.3): an executor out of quota is busy until its reset.

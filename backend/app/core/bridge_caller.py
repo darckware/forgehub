@@ -84,6 +84,22 @@ def _refuse(request: Request, agent: Agent, claimed: object) -> HTTPException:
     })
 
 
+async def _refuse_inactive(db: AsyncSession, claimed: str | None, claimed_id: uuid.UUID | None) -> None:
+    """A bridge-token-only call naming an inactive agent is refused too (MSG-082, review 29/12):
+    blocking an agent must not leave it a door without its credential."""
+    conditions = []
+    if claimed_id is not None:
+        conditions.append(Agent.id == claimed_id)
+    if claimed:
+        conditions += [Agent.profile_slug == claimed, Agent.name == claimed]
+    if not conditions:
+        return
+    rows = (await db.execute(select(Agent.is_active).where(or_(*conditions)))).scalars().all()
+    if rows and not any(rows):
+        raise HTTPException(status_code=403, detail={
+            "code": "AGENT_INACTIVE", "message": "This agent is inactive (blocked or retired)."})
+
+
 async def assert_acts_as(request: Request | None, db: AsyncSession, claimed: str | None,
                          claimed_id: uuid.UUID | None = None) -> Agent | None:
     """Refuse a request that names an agent other than the authenticated one, by slug and,
@@ -94,6 +110,7 @@ async def assert_acts_as(request: Request | None, db: AsyncSession, claimed: str
     if agent is None:
         if request is not None:
             log_bridge_only_call(request)
+        await _refuse_inactive(db, claimed, claimed_id)
         return None
     if not _same_agent(agent, claimed):
         raise _refuse(request, agent, claimed)

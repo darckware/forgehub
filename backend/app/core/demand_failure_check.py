@@ -81,8 +81,11 @@ def batch_handles_failures() -> bool:
 
 def _critical(source: AgentDemand) -> bool:
     """Destructive or malicious by code (MSG-073): the failure check still goes, for knowledge."""
-    from app.core.authorization_review import owner_reason
-    return owner_reason(source, routine=True, hard_body=True) is not None
+    from app.core.authorization_review import _HARD, _first_unnegated, _plain, owner_reason
+    if owner_reason(source, routine=True, hard_body=True) is not None:
+        return True
+    # A run that failed after doing something irreversible says so in its own output (review 29/12).
+    return _first_unnegated(_HARD, _plain(source.dispatch_result)) is not None
 
 
 async def ensure_failure_check(db: AsyncSession, source_id: UUID) -> AgentDemand | None:

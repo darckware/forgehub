@@ -1075,7 +1075,8 @@ async def apply_batch_resolution(task_id: uuid.UUID, payload: BatchApplyIn, db: 
 
 
 @router.get("/dispatch-queue")
-async def dispatch_queue(limit: int = Query(100, ge=1, le=300), db: AsyncSession = Depends(get_db)):
+async def dispatch_queue(limit: int = Query(100, ge=1, le=300), db: AsyncSession = Depends(get_db),
+                         user: User = Depends(get_current_user)):
     """Fila de execução (2026-12-28, Marcelo: "colocar uma fila de execução,
     para ver a ordem de execução das tarefas"). Read-only: what runs now, then
     every queued task in the order the scheduled pass would take it, with why
@@ -1102,8 +1103,15 @@ async def dispatch_queue(limit: int = Query(100, ge=1, le=300), db: AsyncSession
     project_ids = {d.project_id for d in running + due + later if d.project_id}
     projects = dict((await db.execute(select(Project.id, Project.name).where(Project.id.in_(project_ids)))).all()) if project_ids else {}
 
+    from app.core.demand_continuity import PRIVATE_AREA_PREFIXES, PRIVATE_CHANNELS
+
     def summary(d: AgentDemand) -> str | None:
         # Basic data for the queue (29/12/2026, Marcelo: "status, descrição"): the first lines of the body.
+        # Admins only, and never for a restricted flow (a group's request, an action): those bodies
+        # can name people (security review 29/12).
+        if not getattr(user, "is_admin", False) or d.channel in PRIVATE_CHANNELS \
+                or (d.context_area or "").startswith(PRIVATE_AREA_PREFIXES):
+            return None
         text = " ".join((d.body or "").split())
         return (text[:237] + "...") if len(text) > 240 else (text or None)
 
@@ -1275,6 +1283,14 @@ async def update_demand(
         raise refuse("RECONCILIATION_REQUIRED", "The outcome of the last run is unknown; reconcile it before archiving")
     data = payload.model_dump(exclude_unset=True)
     data.pop("archive_reason", None)
+    # Marcelo's request is his authorization only for the text he asked (MSG-077): anyone else
+    # rewriting what is asked or who does it makes it theirs (security review 29/12).
+    if {"subject", "body", "target_agent_id", "target_agent"} & data.keys() \
+            and (demand.requested_by or "").startswith("owner:"):
+        editor = await db.scalar(select(User).where(User.username == username))
+        is_owner = editor is not None and editor.is_admin and str(editor.id) == settings.MOODLE_APPROVAL_OWNER_ID
+        if not is_owner:
+            demand.requested_by = f"user:{username}"[:120]
     if "group_id" in data:
         if data["group_id"] is not None:
             await _get_group_or_404(db, data["group_id"])

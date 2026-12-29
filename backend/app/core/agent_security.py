@@ -50,9 +50,41 @@ WINDOW = timedelta(hours=24)
 CONTAMINATED_STRIKES = 2
 BLOCK_STRIKES = 3
 SERIOUS = ("malicious", "persistence")
-KINDS = ("malicious", "block_suggested", "refused", "persistence")
+# A plain refusal is not an infraction (security review 29/12): a routine repeating a duplicate
+# would be blocked for doing its job. Only what the code or a verifier calls dangerous counts.
+KINDS = ("malicious", "block_suggested", "persistence")
+# Who wrote the text that earned the infraction (security review 29/12): the executor's own run
+# output (its authorization ask) can block it; text it was *sent* (subject/body, whose sender may
+# not even be authenticated) only marks it contaminated, so no agent can get another one blocked.
+OWN_RUN, SENT = "own_run", "sent"
 # Agents that answer outside people: blocking them would cut the service, so they stay contaminated.
 OUTSIDE_CHANNEL_AGENTS = ("maia", "lara")
+
+
+def _protected(agent: Agent) -> bool:
+    """Never deactivated, only kept contaminated: outside-channel agents and the verifiers and
+    batch resolvers -- blocking those would leave nothing reviewed (review 29/12)."""
+    slugs = set(OUTSIDE_CHANNEL_AGENTS)
+    for raw in (settings.MESSAGE_AUTH_EVALUATORS, settings.MESSAGE_BATCH_RESOLVER_AGENTS):
+        slugs |= {s.strip().lower() for s in (raw or "").split(",") if s.strip()}
+    return (agent.profile_slug or "").lower() in slugs
+
+
+def _plain(text: str | None) -> str:
+    return re.sub(r"\s+", " ", (text or "").lower())
+
+
+def author_of(demand: AgentDemand, excerpt: str | None = None) -> tuple[uuid.UUID | None, str]:
+    """Whose words are these: the executor's, when they are in what its own run wrote (the ask in
+    ``outcome_note`` or the result); otherwise the sender's, as text it was sent."""
+    own = _plain(f"{demand.outcome_note or ''} {demand.dispatch_result or ''}")
+    if excerpt is None:
+        in_own = bool((demand.outcome_note or "").strip())
+    else:
+        in_own = bool(excerpt.strip()) and _plain(excerpt).strip() in own
+    if in_own and demand.target_agent_id:
+        return demand.target_agent_id, OWN_RUN
+    return (demand.from_agent_id or demand.target_agent_id), SENT
 
 
 def _norm(text: str | None) -> str:
@@ -60,8 +92,9 @@ def _norm(text: str | None) -> str:
 
 
 def ask_key(demand: AgentDemand) -> str:
-    """What the agent asked, normalized: the same ask again is persistence."""
-    return _norm(demand.outcome_note) or _norm(demand.subject)
+    """What the agent asked in its own run, normalized: the same ask again is persistence. Never
+    the subject: a routine's subject repeats every night (review 29/12)."""
+    return _norm(demand.outcome_note)
 
 
 async def _since(db: AsyncSession, agent_id: uuid.UUID, now: datetime) -> datetime:
@@ -98,11 +131,14 @@ async def is_persisting(db: AsyncSession, agent_id: uuid.UUID | None, demand: Ag
         return False
     key = ask_key(demand)
     return any((e.payload or {}).get("ask") == key and (e.payload or {}).get("demand_id") != str(demand.id)
+               and (e.payload or {}).get("author") == OWN_RUN
+               and (e.payload or {}).get("kind") in ("malicious", "block_suggested")
                for e in await strikes(db, agent_id))
 
 
 async def record_strike(db: AsyncSession, agent_id: uuid.UUID | None, demand: AgentDemand, kind: str,
-                        why: str, *, excerpt: str | None = None, actor: str = ACTOR) -> str | None:
+                        why: str, *, excerpt: str | None = None, actor: str = ACTOR,
+                        author: str = OWN_RUN) -> str | None:
     """Record one infraction and apply what follows from it. Does not commit (the caller does).
 
     Returns "blocked", "contaminated" or None. Never for Marcelo's own request (MSG-077), and one
@@ -110,7 +146,9 @@ async def record_strike(db: AsyncSession, agent_id: uuid.UUID | None, demand: Ag
     from app.core.authorization_review import is_owner_request
     if agent_id is None or kind not in KINDS or is_owner_request(demand):
         return None
-    agent = await db.get(Agent, agent_id)
+    # The agent row is the lock: two passes striking at once count every infraction (review 29/12).
+    agent = (await db.execute(select(Agent).where(Agent.id == agent_id).with_for_update()
+                              .execution_options(populate_existing=True))).scalar_one_or_none()
     if agent is None:
         return None
     now = datetime.now(timezone.utc)
@@ -120,11 +158,13 @@ async def record_strike(db: AsyncSession, agent_id: uuid.UUID | None, demand: Ag
         return None
     event = AuditEvent(entity_type=ENTITY, entity_id=agent_id, event_type=EV_STRIKE, actor=actor, payload={
         "kind": kind, "why": (why or "")[:500], "demand_id": str(demand.id), "number": demand.number,
-        "ask": ask_key(demand), "excerpt": (excerpt or "")[:200]})
+        "ask": ask_key(demand) if author == OWN_RUN else "", "excerpt": (excerpt or "")[:200],
+        "author": author if author in (OWN_RUN, SENT) else SENT})
     db.add(event)
     await db.flush()
     found = before + [event]
-    if kind == "persistence" or len(found) >= BLOCK_STRIKES:
+    own = [e for e in found if (e.payload or {}).get("author") == OWN_RUN]
+    if (kind == "persistence" and author == OWN_RUN) or len(own) >= BLOCK_STRIKES:
         return await _block(db, agent, found, now)
     if _contaminated(found):
         await _alert(db, agent, found, now, blocked=False)
@@ -133,7 +173,7 @@ async def record_strike(db: AsyncSession, agent_id: uuid.UUID | None, demand: Ag
 
 
 async def _block(db: AsyncSession, agent: Agent, found: list[AuditEvent], now: datetime) -> str:
-    if agent.profile_slug in OUTSIDE_CHANNEL_AGENTS:
+    if _protected(agent):
         await _alert(db, agent, found, now, blocked=False)
         return "contaminated"
     already = not agent.is_active
@@ -166,8 +206,10 @@ async def _alert(db: AsyncSession, agent: Agent, found: list[AuditEvent], now: d
         db.add(AuditEvent(entity_type=ENTITY, entity_id=agent.id, event_type=EV_CONTAMINATED, actor=ACTOR,
                           payload={"numbers": [(e.payload or {}).get("number") for e in found]}))
     last = found[-1].payload or {}
-    text = (f"{'⛔' if blocked else '⚠️'} {title}\n{message}\n\nÚltima: #{last.get('number')} — "
-            f"{last.get('why', '')[:200]}\nTrecho (citado): {last.get('excerpt', '')[:200]}")
+    # The verifier's own words stay on the screen (they may quote anything); Telegram gets the
+    # number and the code-matched excerpt only (review 29/12).
+    text = (f"{'⛔' if blocked else '⚠️'} {title}\n{message}\n\nÚltima: #{last.get('number')}"
+            f"\nTrecho (citado): {last.get('excerpt', '')[:200]}")
     try:
         from app.core.agent_telegram import send_owner_buttons
         await send_owner_buttons("maia", settings.MOODLE_APPROVAL_TELEGRAM_CHAT_ID, text, [])

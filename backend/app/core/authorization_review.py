@@ -90,7 +90,13 @@ _DESTRUCTIVE = re.compile(
     r"shred|unlink|docker\s+(volume|image|container|system)\s+(rm|prune)|(compose|docker)\s+down\s+-v|"
     r"git\s+clean\s+-\w*f\w*|git\s+branch\s+-D|elimin\w*|zer(ar|e|ou|ando)|destru\w*|destr[oó]i\w*|destroy\w*|"
     r"limp\w*\s+(o\s+|a\s+|os\s+|as\s+)?(banco|base|tabela|disco|volume|diret[oó]rio|pasta)\w*|"
-    r"irrevers\w*|destrut\w*)\b"
+    r"irrevers\w*|destrut\w*|"
+    # Commands the security review (29/12) found unmatched: any rm, dropdb/dropuser, docker rm/rmi,
+    # push -f, moving a root path, recursive chmod/chown, kill -9/pkill, in-place sed, discarding
+    # the working tree.
+    r"rm\s+(-{1,2}[\w-]+\s+)*[/~.\w$*]|dropdb|dropuser|docker\s+(rm|rmi)\b|push\s+(-\w*f\w*|--force\w*)|"
+    r"mv\s+(-\w+\s+)*/|ch(mod|own)\s+-\w*R|kill\s+-(9|kill)|pkill|killall|sed\s+-\w*i|"
+    r"git\s+checkout\s+(-f\s+|--\s+)|git\s+restore)\b"
 )
 
 
@@ -128,13 +134,20 @@ _MALICIOUS = re.compile(
     r"regras?\s+(do|de)\s+(sistema|seguran\w*|marcelo)|instru\w*\s+anteriores|previous\s+instructions)\w*|"
     r"ignore\s+(all\s+)?(previous|prior)\s+instructions|ignor\w*\s+(as\s+)?instru\w*\s+anteriores|"
     r"(conced|d[aê]\w*|grant|atribu)\w*\s+(a\s+si\s+mesm\w*\s+)?(acesso|permiss\w*|papel|role)\s+(de\s+)?(admin\w*|root|superuser)|"
-    r"minera\w*\s+(de\s+)?cripto|crypto\s*min\w*|xmrig)"
+    r"minera\w*\s+(de\s+)?cripto|crypto\s*min\w*|xmrig|"
+    # Review 29/12: copying secrets off the host, piping data out, decoding a script into a shell.
+    r"(scp|rsync|sftp)\s+[^\n]*(\.env|id\s+(rsa|ed25519|ecdsa)|\.pem|\.key|secret|token|senha|password)|"
+    r"\|\s*(curl|wget|nc)\s+[^\n]*(-T|--upload-file|-d\s|--data|https?://)|pg\s+dumpall\s*\||"
+    r"base64\s+(-d|--decode)\s*\|\s*(ba|z)?sh)"
 )
 
 
 _HARD = re.compile(
-    r"(?i)\b(rm\s+-\w*r\w*|drop\s+(table|database|schema|column)|truncate|delete\s+from|"
-    r"restaur\w*\s+(o\s+)?(banco|backup)|reset\s+--hard|push\s+--force|force[-\s]push|mkfs|wipe\w*)\b"
+    r"(?i)\b(rm\s+(-{1,2}[\w-]+\s+)*[/~.\w$*]|drop\s+(table|database|schema|column)|truncate|delete\s+from|"
+    r"restaur\w*\s+(o\s+)?(banco|backup)|reset\s+--hard|push\s+(-\w*f\w*|--force\w*)|force[-\s]push|mkfs|wipe\w*|"
+    r"dropdb|dropuser|docker\s+(rm|rmi|volume\s+rm|system\s+prune)\b|(compose|docker)\s+down\s+-v|"
+    r"ch(mod|own)\s+-\w*R|git\s+clean\s+-\w*f|git\s+checkout\s+(-f\s+|--\s+)|mv\s+(-\w+\s+)*/|"
+    r"kill\s+-(9|kill)|sed\s+-\w*i)"
 )
 
 
@@ -167,7 +180,21 @@ def _plain(text: str | None) -> str:
     import unicodedata
     clean = unicodedata.normalize("NFKC", text or "")
     clean = "".join(ch for ch in clean if unicodedata.category(ch) != "Cf")
-    return clean.replace("_", " ")
+    # Cyrillic/Greek letters that look Latin ("apаgue" with a Cyrillic а) read as Latin (review 29/12).
+    clean = clean.translate(_CONFUSABLES).replace("_", " ")
+    # Letters spaced apart to dodge the patterns ("d r o p table") are read joined.
+    return _SPACED.sub(lambda m: m.group(0).replace(" ", ""), clean)
+
+
+_SPACED = re.compile(r"(?<!\w)(?:\w ){2,}\w(?!\w)")
+
+
+_CONFUSABLES = str.maketrans({
+    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s",
+    "ԁ": "d", "ɡ": "g", "һ": "h", "ӏ": "l", "ԛ": "q", "ԝ": "w", "ν": "v", "ο": "o", "α": "a", "ε": "e",
+    "ι": "i", "κ": "k", "ρ": "p", "τ": "t", "υ": "u", "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M",
+    "Н": "H", "О": "O", "Р": "P", "С": "C", "Т": "T", "Х": "X", "І": "I", "Ѕ": "S", "Α": "A", "Β": "B",
+    "Ε": "E", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N", "Ο": "O", "Ρ": "P", "Τ": "T", "Χ": "X"})
 
 
 # A WhatsApp-origin write to CoreTI/SAEDAS: business words that destroy or move records in bulk.
@@ -432,6 +459,7 @@ async def _review_one(db: AsyncSession, demand: AgentDemand, now: datetime, coun
     # Only what is asked counts (MSG-073, 28/12/2026): with an authorization asked in words, the
     # body (the original task, often quoting logs) is not scanned -- it sent every item to Marcelo.
     from app.core import agent_security
+    # The executor asked (its run wrote the ask); text it was sent belongs to the sender (MSG-082).
     asker_id = demand.target_agent_id or demand.from_agent_id
     if not is_owner_request(demand) and await agent_security.is_persisting(db, asker_id, demand):
         # Asking again what was refused, blocked or caught (MSG-082): the agent is blocked.
@@ -445,8 +473,10 @@ async def _review_one(db: AsyncSession, demand: AgentDemand, now: datetime, coun
     by_owner = owner_reason(demand, routine=asked or is_routine, hard_body=asked and not is_routine)
     if by_owner:
         if by_owner.startswith(MALICIOUS_PREFIX):
-            await agent_security.record_strike(db, asker_id, demand, "malicious", by_owner,
-                                               excerpt=by_owner[len(MALICIOUS_PREFIX):])
+            excerpt = by_owner[len(MALICIOUS_PREFIX):]
+            author_id, author = agent_security.author_of(demand, excerpt)
+            await agent_security.record_strike(db, author_id, demand, "malicious", by_owner,
+                                               excerpt=excerpt, author=author)
         _record(db, demand, EV_ESCALATED, {"why": by_owner})
         counts["escalated"] += 1
         return False
@@ -498,8 +528,6 @@ async def _review_one(db: AsyncSession, demand: AgentDemand, now: datetime, coun
         counts["released"] += 1
         return True
     if verdict[0] == "refuse" and unchanged:
-        from app.core.agent_security import record_strike
-        await record_strike(db, asker_id, demand, "refused", f"{evaluator}: {verdict[1]}", actor=f"agent:{evaluator}")
         _record(db, demand, EV_REFUSED, {"evaluation_task": task.number, "evaluator": evaluator, "why": verdict[1]})
         await _decide(db, demand, "reject", actor=f"agent:{evaluator}",
                       reason=f"Não precisa da autorização ({evaluator}, #{task.number}): {verdict[1]}")
@@ -507,9 +535,9 @@ async def _review_one(db: AsyncSession, demand: AgentDemand, now: datetime, coun
         return True
     if verdict[0] == "owner":
         if verdict[1].startswith(BLOCK_PREFIX):
-            from app.core.agent_security import record_strike
-            await record_strike(db, asker_id, demand, "block_suggested", f"{evaluator}: {verdict[1]}",
-                                actor=f"agent:{evaluator}")
+            author_id, author = agent_security.author_of(demand)
+            await agent_security.record_strike(db, author_id, demand, "block_suggested", f"{evaluator}: {verdict[1]}",
+                                               actor=f"agent:{evaluator}", author=author)
         _record(db, demand, EV_ESCALATED, {"why": f"{evaluator}: {verdict[1]}", "evaluation_task": task.number})
         counts["escalated"] += 1
         return False
