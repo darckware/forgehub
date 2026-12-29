@@ -297,6 +297,8 @@ class Settings(BaseSettings):
     # resolver with quota; it waits while none has. Not stopped by the failure brake.
     MESSAGE_BATCH_RESOLUTION_DAILY_ENABLED: bool = False
     MESSAGE_BATCH_RESOLUTION_DAILY_HOUR: int = 7
+    # A failed daily batch is sent again, at most this many times a day, 30 min apart (review 29/12).
+    MESSAGE_BATCH_RESOLUTION_DAILY_MAX_ATTEMPTS: int = 3
     MESSAGE_BATCH_RESOLUTION_MAX_ITEMS: int = 120
     # Telegram messages with buttons per day (Brasília); past it, one summary without buttons.
     MESSAGE_AUTH_TELEGRAM_DAILY_CAP: int = 8

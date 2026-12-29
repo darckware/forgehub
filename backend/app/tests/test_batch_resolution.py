@@ -434,3 +434,28 @@ async def test_the_daily_routine_sends_everything_once_a_day_to_a_resolver_with_
     async with AsyncSessionLocal() as db:
         await batch.run_batch_resolution(db)  # settles today's batch
         assert not await batch._daily_due(db)  # once a day
+
+
+async def test_a_failed_daily_batch_is_retried_only_a_few_times(world, only_these, monkeypatch):
+    """Review 29/12: a failing daily batch must not become a paid run on every pass."""
+    demand = await _waiting(world, "atualizar a matriz de governança")
+    only_these["items"] = [demand.id]
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_DAILY_ENABLED", True)
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_DAILY_HOUR", 0)
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_DAILY_MAX_ATTEMPTS", 2)
+    monkeypatch.setattr(batch, "DAILY_RETRY_GAP", timedelta(0))
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(AuditEvent).where(AuditEvent.entity_type == batch.ENTITY, or_(
+            AuditEvent.event_type == batch.EV_DAILY_EMPTY, AuditEvent.payload["daily"].astext == "true")))
+        await db.commit()
+    started = 0
+    for _ in range(4):
+        async with AsyncSessionLocal() as db:
+            result = await batch.run_batch_resolution(db)
+            started += result.get("daily", 0)
+            task = await batch.running_batch(db)
+            if task is not None:
+                task.dispatch_status, task.dispatch_error = "failed", "o runner caiu"
+                await db.commit()
+            started += (await batch.run_batch_resolution(db)).get("daily", 0)  # settles it (and may retry)
+    assert started == 2

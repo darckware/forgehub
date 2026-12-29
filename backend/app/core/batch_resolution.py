@@ -739,6 +739,7 @@ async def _daily_due(db: AsyncSession) -> bool:
     if await db.scalar(select(AuditEvent.id).where(AuditEvent.entity_type == ENTITY, AuditEvent.event_type == EV_DAILY_EMPTY,
                                                    AuditEvent.payload["local_date"].astext == today).limit(1)):
         return False
+    attempts, last_attempt = 0, None
     for request in (await db.scalars(select(AuditEvent).where(AuditEvent.entity_type == ENTITY,
             AuditEvent.event_type == EV_REQUESTED, AuditEvent.created_at >= since))).all():
         payload = request.payload or {}
@@ -747,7 +748,15 @@ async def _daily_due(db: AsyncSession) -> bool:
         settled = await _event(db, request.entity_id, EV_SETTLED)
         if settled is None or (settled.payload or {}).get("status") == "completed":
             return False  # running, or done today
-    return True
+        attempts += 1
+        last_attempt = max(last_attempt or request.created_at, request.created_at)
+    # A failed daily batch is retried, but bounded: never a paid run on every pass (review 29/12).
+    if attempts >= settings.MESSAGE_BATCH_RESOLUTION_DAILY_MAX_ATTEMPTS:
+        return False
+    return last_attempt is None or now_utc() - last_attempt >= DAILY_RETRY_GAP
+
+
+DAILY_RETRY_GAP = timedelta(minutes=30)
 
 
 async def _mark_daily_empty(db: AsyncSession) -> None:

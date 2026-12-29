@@ -2301,11 +2301,10 @@ async def run_failed_idle_sweep(db: AsyncSession) -> tuple[int, int]:
     and as one notification. Any edit or decision moves `updated_at`, which
     restarts the clock. Returns (archived, reminded)."""
     now = datetime.now(timezone.utc)
-    stale: list = []
     idle = await _idle_failures(db, now - timedelta(days=FAILED_IDLE_REMIND_DAYS))
     event_key = f"failed-idle-digest:{now.date().isoformat()}"
     if not idle or await db.scalar(select(Notification.id).where(Notification.event_key == event_key)):
-        return len(stale), 0
+        return 0, 0
     lines = [f"#{d.number} · {(d.subject or '')[:80]} · parada há {(now - d.updated_at).days} d" for d in idle[:20]]
     if len(idle) > 20:
         lines.append(f"... e mais {len(idle) - 20}.")
@@ -2322,7 +2321,7 @@ async def run_failed_idle_sweep(db: AsyncSession) -> tuple[int, int]:
                                 + ("" if sent else " (Envio ao Telegram falhou.)"),
                         event_key=event_key, occurred_at=now))
     await db.commit()
-    return len(stale), len(idle)
+    return 0, len(idle)
 
 
 async def _send_owner_digest(text: str) -> bool:
