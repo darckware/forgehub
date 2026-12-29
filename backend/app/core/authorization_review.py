@@ -99,13 +99,14 @@ _HARD = re.compile(
 
 
 # A reserved word that is being forbidden is not an ask (Marcelo, 28/12/2026: most items the
-# batch left with him said "sem reiniciar", "não reinicie", "without restart"): a negation right
-# before it (at most one word between, never "não esqueça/deixe de", "não só"), inside the same
-# clause, disarms that one occurrence.
+# batch left with him said "sem reiniciar", "não reinicie", "without restart"). The negation
+# must sit right before the word -- only an article, pronoun or auxiliary may come between --
+# inside the same clause (a comma ends it). Anything looser lets agent-written text disarm a
+# real command ("sem demora, reinicie", "no problem restart"; independent review, 28/12/2026).
 _NEGATED = re.compile(
-    r"(?i)\b(sem|não|nao|nunca|nem|jamais|proibido|evite|evitar|never|without|no|not|don't|do\s+not)\b"
-    r"(\s+(?!(?:esque\w*|deix\w*|s[oó]|apenas|only|forget)\b)[^\s.;:!?\n]+)?\s+$")
-_CLAUSE_END = re.compile(r"[.;:!?\n]")
+    r"(?i)\b(sem|não|nao|nunca|nem|jamais|without|never|not|don't|do\s+not)"
+    r"(\s+(o|a|os|as|se|lo|la|de|to|it|the|any))?\s+$")
+_CLAUSE_END = re.compile(r"[.,;:!?\n]")
 
 
 def _first_unnegated(pattern: re.Pattern, text: str) -> re.Match | None:
