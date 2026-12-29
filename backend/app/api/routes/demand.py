@@ -2290,6 +2290,17 @@ async def _idle_failures(db: AsyncSession, older_than: datetime) -> list[AgentDe
     return [row for row in rows if not requires_reconciliation(row)]
 
 
+async def _left_with_owner(db: AsyncSession, demand: AgentDemand) -> bool:
+    """The last batch that analysed this item left it with Marcelo (step "owner")."""
+    from app.db.models.governance import AuditEvent
+    step = await db.scalar(select(AuditEvent.payload["step"].astext).where(
+        AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == demand.id,
+        AuditEvent.event_type == "demand_batch_resolution",
+        AuditEvent.payload["step"].astext.in_(("owner", "applied", "unanswered")))
+        .order_by(AuditEvent.created_at.desc()).limit(1))
+    return step == "owner"
+
+
 async def run_failed_idle_sweep(db: AsyncSession) -> tuple[int, int]:
     """No failure sits in Execução forever (2026-12-11, Marcelo: "preciso ver uma
     forma de limpar as mensagens e não deixar as tarefas travadas").
@@ -2302,6 +2313,10 @@ async def run_failed_idle_sweep(db: AsyncSession) -> tuple[int, int]:
     restarts the clock. Returns (archived, reminded)."""
     now = datetime.now(timezone.utc)
     idle = await _idle_failures(db, now - timedelta(days=FAILED_IDLE_REMIND_DAYS))
+    if settings.MESSAGE_BATCH_RESOLUTION_ENABLED:
+        # Only what the batch resolver left with Marcelo reaches him (29/12/2026): the rest is
+        # the agents' work, sent to them by the daily routine (MSG-080).
+        idle = [demand for demand in idle if await _left_with_owner(db, demand)]
     event_key = f"failed-idle-digest:{now.date().isoformat()}"
     if not idle or await db.scalar(select(Notification.id).where(Notification.event_key == event_key)):
         return 0, 0
@@ -2394,7 +2409,10 @@ async def run_incubation_maturation_pass(db: AsyncSession) -> int:
     for demand in matured:
         try:
             async with db.begin_nested():
-                tasks += await _send_incubation_decision_task(db, demand, now)
+                # With the MSG-080 batch on, the resolver decides the incubation; the owner's decision
+                # Task kept failing and duplicated it (29/12/2026, MSG-069).
+                if not settings.MESSAGE_BATCH_RESOLUTION_ENABLED:
+                    tasks += await _send_incubation_decision_task(db, demand, now)
         except Exception:
             # One thought that can't get a Task must not stop the others maturing.
             logger.exception("Incubation #%s: decision Task not created; pull queue and notification still apply", demand.number)

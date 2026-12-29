@@ -185,3 +185,13 @@ async def test_owner_that_cannot_run_keeps_only_the_pull_queue(owner):
         await run_incubation_maturation_pass(session)
         assert (await session.get(AgentDemand, demand_id)).incubation_state == "decision_pending"
     assert await _decision_tasks(owner) == []
+
+
+async def test_with_the_batch_on_the_resolver_decides_and_no_task_is_sent(owner, monkeypatch):
+    """29/12/2026 (MSG-069): the MSG-080 resolver decides; the owner's Task kept failing."""
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_ENABLED", True)
+    demand_id = await _incubate(owner, matures_in=timedelta(minutes=-1))
+    async with AsyncSessionLocal() as session:
+        await run_incubation_maturation_pass(session)
+        assert (await session.get(AgentDemand, demand_id)).incubation_state == "decision_pending"
+    assert await _decision_tasks(owner) == []

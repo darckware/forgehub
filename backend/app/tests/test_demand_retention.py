@@ -157,3 +157,27 @@ async def test_failure_with_an_open_check_is_left_alone(agent):
         await run_failed_idle_sweep(db)
     async with AsyncSessionLocal() as session:
         assert (await session.get(AgentDemand, source)).status != "archived"
+
+
+async def test_with_the_batch_on_only_what_it_left_with_marcelo_reaches_him(agent, monkeypatch):
+    """29/12/2026: the rest is the agents' work, sent by the daily routine (MSG-080)."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_ENABLED", True)
+    left = await _demand(agent, dispatch_status="failed", age_days=FAILED_IDLE_REMIND_DAYS + 1)
+    agents_work = await _demand(agent, dispatch_status="failed", age_days=FAILED_IDLE_REMIND_DAYS + 1)
+    today = f"failed-idle-digest:{datetime.now(timezone.utc).date().isoformat()}"
+    async with AsyncSessionLocal() as session:
+        await session.execute(delete(Notification).where(Notification.event_key == today))
+        session.add(AuditEvent(entity_type="agent_demand", entity_id=left, actor="system:test",
+                               event_type="demand_batch_resolution", payload={"step": "owner"}))
+        await session.commit()
+        numbers = dict((await session.execute(select(AgentDemand.id, AgentDemand.number)
+                                              .where(AgentDemand.id.in_([left, agents_work])))).all())
+    async with AsyncSessionLocal() as db:
+        await run_failed_idle_sweep(db)
+    async with AsyncSessionLocal() as session:
+        notice = await session.scalar(select(Notification).where(Notification.event_key == today))
+        await session.execute(delete(Notification).where(Notification.event_key == today))
+        await session.commit()
+    assert notice is not None and f"#{numbers[left]} " in notice.message
+    assert f"#{numbers[agents_work]} " not in notice.message

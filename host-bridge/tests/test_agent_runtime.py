@@ -198,14 +198,15 @@ def test_claude_prompt_is_not_read_as_an_mcp_config(monkeypatch, tmp_path) -> No
 
 
 @pytest.mark.parametrize("runtime", ["claude", "codex", "agy"])
-def test_plan_mode_stays_read_only_even_when_autonomous(monkeypatch, tmp_path, runtime) -> None:
+def test_plan_mode_is_never_used(monkeypatch, tmp_path, runtime) -> None:
+    """2026-12-29, Marcelo: never plan mode, the bridge included; "plan" runs as execute."""
     command, _env = _command_for(monkeypatch, tmp_path, runtime, autonomous=True, mode="plan")
 
-    assert _AUTONOMY_FLAGS[runtime] not in command
-    assert "plan" in command or "read-only" in command
+    assert _AUTONOMY_FLAGS[runtime] in command
+    assert "plan" not in command and "read-only" not in command
 
 
-@pytest.mark.parametrize('mode,expected_sandbox',[('plan','read-only'),('execute','workspace-write')])
+@pytest.mark.parametrize('mode,expected_sandbox',[('plan','workspace-write'),('execute','workspace-write')])  # never plan (2026-12-29)
 def test_codex_exec_accepts_explicit_workspace_without_git_without_broadening_permissions(tmp_path,monkeypatch,mode,expected_sandbox):
     monkeypatch.setenv('FORGEHUB_BRIDGE_TOKEN','test-token')
     monkeypatch.setenv('FORGEHUB_RUN_STATE_DIR',str(tmp_path/'run-state'))

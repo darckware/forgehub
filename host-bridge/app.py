@@ -1407,6 +1407,11 @@ def _agent_run_command(req: AgentRunRequest, project_dir: Path, credential_path:
         raise HTTPException(status_code=400, detail="max_seconds must be between 30 and 7200")
     if len(req.prompt) > 100_000:
         raise HTTPException(status_code=400, detail="prompt is too large")
+    # Never plan mode (Marcelo, 2026-12-28: "não pode ser utilizado como mode de planejamento";
+    # 2026-12-29: remove it from the bridge too). "plan" is still accepted so an older caller isn't
+    # refused, but every run executes: agy's plan mode denied every command and MCP call (#43028).
+    if req.mode != "execute":
+        req = req.model_copy(update={"mode": "execute"})
 
     if req.restricted_toolsets and req.runtime_type != "hermes":
         raise HTTPException(status_code=400, detail="restricted_toolsets is only for hermes")
