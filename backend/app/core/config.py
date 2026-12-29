@@ -291,6 +291,12 @@ class Settings(BaseSettings):
     MESSAGE_BATCH_RESOLUTION_BOT_ENABLED: bool = False
     # The bot stops after this many failed batches in a row (a paid failure every 30 min otherwise).
     MESSAGE_BATCH_RESOLUTION_MAX_FAILURES: int = 2
+    # Daily routine (2026-12-29, Marcelo: "preciso de uma rotina para que a tarefa seja enviada para os
+    # três agentes, o que estiver com limite para resolver ... uma rotina diária"): once a local day
+    # from this hour, EVERYTHING pending goes in one batch (not only what changed), to the first
+    # resolver with quota; it waits while none has. Not stopped by the failure brake.
+    MESSAGE_BATCH_RESOLUTION_DAILY_ENABLED: bool = False
+    MESSAGE_BATCH_RESOLUTION_DAILY_HOUR: int = 7
     MESSAGE_BATCH_RESOLUTION_MAX_ITEMS: int = 120
     # Telegram messages with buttons per day (Brasília); past it, one summary without buttons.
     MESSAGE_AUTH_TELEGRAM_DAILY_CAP: int = 8

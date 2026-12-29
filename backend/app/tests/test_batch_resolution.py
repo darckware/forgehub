@@ -402,3 +402,35 @@ async def test_items_never_run_are_collected(world):
         found = (await db.scalars(select(AgentDemand.id).where(
             AgentDemand.id.in_((incubation.id, waiting.id)), batch._not_excluded()))).all()
     assert set(found) == {incubation.id, waiting.id}
+
+
+async def test_the_daily_routine_sends_everything_once_a_day_to_a_resolver_with_quota(world, only_these, monkeypatch):
+    """29/12/2026, Marcelo: "uma rotina diária" to the three agents, "o que estiver com limite"."""
+    demand = await _waiting(world, "atualizar a matriz de governança")
+    only_these["items"] = [demand.id]
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_DAILY_ENABLED", True)
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_DAILY_HOUR", 0)
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_BOT_ENABLED", False)
+    monkeypatch.setattr(settings, "MESSAGE_BATCH_RESOLUTION_MAX_FAILURES", 0)  # the brake doesn't stop it
+
+    async def no_quota(db):
+        return {world["hermes"], world["resolver"]}
+    import app.core.agent_availability as availability
+    monkeypatch.setattr(availability, "unavailable_agents", no_quota)
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(AuditEvent).where(AuditEvent.entity_type == batch.ENTITY, or_(
+            AuditEvent.event_type == batch.EV_DAILY_EMPTY, AuditEvent.payload["daily"].astext == "true")))
+        await db.commit()
+        assert (await batch.run_batch_resolution(db))["started"] == 0  # nobody has quota: it waits
+
+    async def resolver_free(db):
+        return {world["hermes"]}
+    monkeypatch.setattr(availability, "unavailable_agents", resolver_free)
+    async with AsyncSessionLocal() as db:
+        assert (await batch.run_batch_resolution(db)).get("daily") == 1
+        task = await batch.running_batch(db)
+        assert task.target_agent_id == world["resolver"]
+    await _finish(task.id, f"#{demand.number}: MARCELO -- é dele")
+    async with AsyncSessionLocal() as db:
+        await batch.run_batch_resolution(db)  # settles today's batch
+        assert not await batch._daily_due(db)  # once a day

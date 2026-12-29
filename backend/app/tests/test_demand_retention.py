@@ -16,7 +16,7 @@ from sqlalchemy import delete, select, update
 from app.api.routes.demand import run_demand_retention_sweep, run_failed_idle_sweep
 from app.db.base import AsyncSessionLocal
 from app.db.models.agent import Agent
-from app.db.models.demand import DEMAND_RETENTION_DAYS, FAILED_IDLE_ARCHIVE_DAYS, FAILED_IDLE_REMIND_DAYS, AgentDemand
+from app.db.models.demand import DEMAND_RETENTION_DAYS, FAILED_IDLE_REMIND_DAYS, AgentDemand
 from app.db.models.governance import AuditEvent
 from app.db.models.notification import Notification
 
@@ -115,9 +115,10 @@ async def test_never_touches_active_mail_no_matter_how_old(agent):
     assert status != "archived"
 
 
-async def test_idle_failure_is_reminded_then_archived_with_reason(agent):
-    """2026-12-11: a failure nobody touches leaves Execução (digest at 3 d, archive at 14 d)."""
-    old = await _demand(agent, dispatch_status="failed", age_days=FAILED_IDLE_ARCHIVE_DAYS + 1)
+async def test_idle_failure_is_reminded_and_never_archived_for_age(agent):
+    """Digest at 3 d; never archived for age since 2026-12-29 (Marcelo: "Isso não pode acontecer"):
+    the daily batch routine sends it to the agents instead."""
+    old = await _demand(agent, dispatch_status="failed", age_days=40)
     idle = await _demand(agent, dispatch_status="failed", age_days=FAILED_IDLE_REMIND_DAYS + 1)
     fresh = await _demand(agent, dispatch_status="failed", age_days=1)
     today = f"failed-idle-digest:{datetime.now(timezone.utc).date().isoformat()}"
@@ -127,16 +128,16 @@ async def test_idle_failure_is_reminded_then_archived_with_reason(agent):
 
     async with AsyncSessionLocal() as db:
         archived, reminded = await run_failed_idle_sweep(db)
-    assert archived >= 1 and reminded >= 1
+    assert archived == 0 and reminded >= 1
 
     async with AsyncSessionLocal() as session:
         status = dict((await session.execute(select(AgentDemand.id, AgentDemand.status)
             .where(AgentDemand.id.in_([old, idle, fresh])))).all())
         notice = await session.scalar(select(Notification).where(Notification.event_key == today))
         audit = (await session.scalars(select(AuditEvent).where(AuditEvent.entity_id == old))).all()
-    assert status[old] == "archived" and status[idle] != "archived" and status[fresh] != "archived"
-    assert notice is not None
-    assert any((e.payload or {}).get("source") == "failure_retention" for e in audit)
+    assert "archived" not in (status[old], status[idle], status[fresh])
+    assert notice is not None and "nenhuma é arquivada por tempo" in notice.message
+    assert not any((e.payload or {}).get("source") == "failure_retention" for e in audit)
 
     # Once a day only.
     async with AsyncSessionLocal() as db:
@@ -147,7 +148,7 @@ async def test_idle_failure_is_reminded_then_archived_with_reason(agent):
 
 
 async def test_failure_with_an_open_check_is_left_alone(agent):
-    source = await _demand(agent, dispatch_status="failed", age_days=FAILED_IDLE_ARCHIVE_DAYS + 5)
+    source = await _demand(agent, dispatch_status="failed", age_days=40)
     async with AsyncSessionLocal() as session:
         session.add(AgentDemand(from_agent="tester", from_agent_id=agent, target_agent_id=agent,
             subject="checagem", body="b", origin_type="task", failure_check_source_id=source))

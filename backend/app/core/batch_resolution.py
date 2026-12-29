@@ -175,7 +175,7 @@ async def resolvers(db: AsyncSession) -> list[Agent]:
     return agents
 
 
-async def _pick_resolver(db: AsyncSession, chosen: str | None) -> Agent:
+async def _pick_resolver(db: AsyncSession, chosen: str | None, *, require_quota: bool = False) -> Agent:
     from app.api.routes.demand import _in_flight_dispatch_filter
     from app.core.agent_availability import unavailable_agents
     chain = await resolvers(db)
@@ -191,6 +191,8 @@ async def _pick_resolver(db: AsyncSession, chosen: str | None) -> Agent:
         if agent.id not in unavailable and agent.id not in busy:
             return agent
     free = [a for a in chain if a.id not in unavailable]
+    if require_quota and not free:
+        raise ValueError("NO_RESOLVER_WITH_QUOTA")  # the bot waits for one to have a limit again
     return (free or chain)[0]
 
 
@@ -300,7 +302,7 @@ def resolution_body(blocks: list[str], nonce: str) -> str:
 
 
 async def start_batch(db: AsyncSession, *, actor: str, chosen: str | None = None,
-                      only_new: bool = False) -> AgentDemand | None:
+                      only_new: bool = False, daily: bool = False) -> AgentDemand | None:
     """Create the batch Task. None when there is nothing to send; ValueError on a refusal."""
     from sqlalchemy import text
     # The bot and a click can't both pass the check below (review 28/12).
@@ -310,7 +312,7 @@ async def start_batch(db: AsyncSession, *, actor: str, chosen: str | None = None
     items, questions = await collect(db, only_new=only_new)
     if not items and not questions:
         return None
-    resolver = await _pick_resolver(db, chosen)
+    resolver = await _pick_resolver(db, chosen, require_quota=actor == ACTOR)
     ids = {d.target_agent_id for _, d in items} | {d.from_agent_id for _, d in items} | {q.agent_id for q in questions}
     names = dict((await db.execute(select(Agent.id, Agent.name).where(Agent.id.in_([i for i in ids if i])))).all())
     blocks, kept, size = [], [], 0
@@ -336,6 +338,7 @@ async def start_batch(db: AsyncSession, *, actor: str, chosen: str | None = None
     await db.flush()
     db.add(AuditEvent(entity_type=ENTITY, entity_id=task.id, event_type=EV_REQUESTED, actor=actor, payload={
         "batch_id": str(batch_id), "task_number": task.number, "resolver": resolver.profile_slug, "nonce": nonce,
+        "daily": daily, "local_date": _local_today().isoformat(),
         "items": [{"id": str(d.id), "number": d.number, "kind": kind, "fingerprint": fingerprint(d)} for kind, d in items],
         "questions": [{"id": str(q.id), "number": q.number} for q in questions]}))
     for kind, demand in items:
@@ -716,6 +719,43 @@ async def _notify_stopped(db: AsyncSession) -> None:
     await db.commit()
 
 
+EV_DAILY_EMPTY = "batch_resolution_daily_empty"
+
+
+def _local_today():
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo(settings.TIMEZONE)).date()
+
+
+async def _daily_due(db: AsyncSession) -> bool:
+    """Past the daily hour (local time) and today's full batch neither sent nor found nothing.
+    A daily batch that failed doesn't count: the routine sends again on the next pass."""
+    from zoneinfo import ZoneInfo
+    now_local = datetime.now(ZoneInfo(settings.TIMEZONE))
+    if now_local.hour < settings.MESSAGE_BATCH_RESOLUTION_DAILY_HOUR:
+        return False
+    today = now_local.date().isoformat()
+    since = now_utc() - timedelta(hours=30)
+    if await db.scalar(select(AuditEvent.id).where(AuditEvent.entity_type == ENTITY, AuditEvent.event_type == EV_DAILY_EMPTY,
+                                                   AuditEvent.payload["local_date"].astext == today).limit(1)):
+        return False
+    for request in (await db.scalars(select(AuditEvent).where(AuditEvent.entity_type == ENTITY,
+            AuditEvent.event_type == EV_REQUESTED, AuditEvent.created_at >= since))).all():
+        payload = request.payload or {}
+        if not payload.get("daily") or payload.get("local_date") != today:
+            continue
+        settled = await _event(db, request.entity_id, EV_SETTLED)
+        if settled is None or (settled.payload or {}).get("status") == "completed":
+            return False  # running, or done today
+    return True
+
+
+async def _mark_daily_empty(db: AsyncSession) -> None:
+    db.add(AuditEvent(entity_type=ENTITY, entity_id=uuid.uuid5(uuid.NAMESPACE_URL, "forgehub:batch-daily"),
+                      event_type=EV_DAILY_EMPTY, actor=ACTOR, payload={"local_date": _local_today().isoformat()}))
+    await db.commit()
+
+
 async def run_batch_resolution(db: AsyncSession) -> dict:
     """The bot: settle finished batches; start one when there is something new and none runs."""
     counts = {"settled": 0, "started": 0}
@@ -735,6 +775,18 @@ async def run_batch_resolution(db: AsyncSession) -> dict:
             continue
         await settle(db, task, request)
         counts["settled"] += 1
+    if settings.MESSAGE_BATCH_RESOLUTION_DAILY_ENABLED and await _daily_due(db):
+        try:
+            if await start_batch(db, actor=ACTOR, daily=True) is not None:
+                counts["started"] += 1
+                counts["daily"] = 1
+            else:
+                await _mark_daily_empty(db)
+        except ValueError as exc:  # a batch running or no resolver with quota: try again next pass
+            await db.rollback()
+            if str(exc) != "BATCH_RUNNING":
+                logger.info("Daily batch resolution waiting: %s", exc)
+        return counts
     if not settings.MESSAGE_BATCH_RESOLUTION_BOT_ENABLED:
         return counts
     if await _failures_in_a_row(db) >= settings.MESSAGE_BATCH_RESOLUTION_MAX_FAILURES:

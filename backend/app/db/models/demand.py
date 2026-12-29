@@ -119,10 +119,9 @@ DISPATCH_TRANSIENT_RETRY_DELAYS_SECONDS = (60, 300)
 DEMAND_RETENTION_DAYS = 15
 # 2026-12-11 (Marcelo): 60 -> 15 days for completed mail, and a failure nobody
 # touches is no longer kept forever: a daily Telegram digest from
-# FAILED_IDLE_REMIND_DAYS, archived (with reason, restorable) at
-# FAILED_IDLE_ARCHIVE_DAYS. See demand.py's run_failed_idle_sweep.
+# FAILED_IDLE_REMIND_DAYS. It was archived at 14 days until 2026-12-29 (Marcelo: "Isso não pode
+# acontecer"): now the daily batch routine sends it to the agents. See run_failed_idle_sweep.
 FAILED_IDLE_REMIND_DAYS = 3
-FAILED_IDLE_ARCHIVE_DAYS = 14
 
 # --- Meio de comunicação (2026-08-13) ---
 # Where the request came in through, and therefore where its outcome has to

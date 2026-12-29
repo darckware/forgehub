@@ -69,7 +69,6 @@ from app.db.models.demand import (
     DEMAND_LINKED_ORIGIN_TYPES,
     DEMAND_ORIGIN_TYPES,
     DEMAND_RETENTION_DAYS,
-    FAILED_IDLE_ARCHIVE_DAYS,
     FAILED_IDLE_REMIND_DAYS,
     DEMAND_STATUSES,
     DISPATCH_MAX_ATTEMPTS,
@@ -2295,23 +2294,14 @@ async def run_failed_idle_sweep(db: AsyncSession) -> tuple[int, int]:
     """No failure sits in Execução forever (2026-12-11, Marcelo: "preciso ver uma
     forma de limpar as mensagens e não deixar as tarefas travadas").
 
-    A failure untouched for FAILED_IDLE_ARCHIVE_DAYS is archived with its reason
-    (restorable from Arquivadas). Those untouched for FAILED_IDLE_REMIND_DAYS go,
+    Nothing is archived for age any more (2026-12-29, Marcelo: "Isso não pode acontecer"): the
+    daily batch routine (MSG-080) sends every failure to Porthus, Aramis or Dartan to resolve.
+    Those untouched for FAILED_IDLE_REMIND_DAYS go,
     once a day, in one digest to Marcelo's Telegram (Athos' bot, home channel)
     and as one notification. Any edit or decision moves `updated_at`, which
     restarts the clock. Returns (archived, reminded)."""
-    from app.core.demand_workflow import archive_with_reason
-
     now = datetime.now(timezone.utc)
-    stale = await _idle_failures(db, now - timedelta(days=FAILED_IDLE_ARCHIVE_DAYS))
-    for demand in stale:
-        archive_with_reason(db, demand, actor="system:failure-retention", source="failure_retention",
-            reason=(f"Falha sem nenhuma ação há {FAILED_IDLE_ARCHIVE_DAYS} dias; arquivada pela regra de saída. "
-                    f"Restaure em Arquivadas se o trabalho ainda for necessário. Erro: {(demand.dispatch_error or '-')[:300]}"))
-    if stale:
-        await db.commit()
-        logger.info("Failure retention: archived %d idle failure(s)", len(stale))
-
+    stale: list = []
     idle = await _idle_failures(db, now - timedelta(days=FAILED_IDLE_REMIND_DAYS))
     event_key = f"failed-idle-digest:{now.date().isoformat()}"
     if not idle or await db.scalar(select(Notification.id).where(Notification.event_key == event_key)):
@@ -2321,13 +2311,14 @@ async def run_failed_idle_sweep(db: AsyncSession) -> tuple[int, int]:
         lines.append(f"... e mais {len(idle) - 20}.")
     text = (f"⚠️ {len(idle)} falha(s) sem ação há {FAILED_IDLE_REMIND_DAYS}+ dias em Mensagens.\n"
             + "\n".join(lines)
-            + f"\n\nDecida em Mensagens → Decisões das tarefas. Sem ação, cada uma é arquivada aos {FAILED_IDLE_ARCHIVE_DAYS} dias.")
+            + "\n\nA rotina diária de resolução em lote as envia ao Porthus, Aramis ou Dartan (quem tiver cota); "
+              "nenhuma é arquivada por tempo. O que for seu aparece em Mensagens → Decisões das tarefas.")
     sent = await _send_owner_digest(text)
     # The bell is seen by every user: numbers and age only, no subject (it can name a student or client).
     summary = ", ".join(f"#{d.number} ({(now - d.updated_at).days} d)" for d in idle[:40])
     db.add(Notification(source="system", severity="warning", title=f"{len(idle)} falha(s) parada(s) em Mensagens",
-                        message=(f"Sem ação há {FAILED_IDLE_REMIND_DAYS}+ dias: {summary}. Decida em Mensagens → Decisões das tarefas; "
-                                 f"sem ação, cada uma é arquivada aos {FAILED_IDLE_ARCHIVE_DAYS} dias.")
+                        message=(f"Sem ação há {FAILED_IDLE_REMIND_DAYS}+ dias: {summary}. A rotina diária de resolução em lote "
+                                 "as envia aos agentes; nenhuma é arquivada por tempo.")
                                 + ("" if sent else " (Envio ao Telegram falhou.)"),
                         event_key=event_key, occurred_at=now))
     await db.commit()
