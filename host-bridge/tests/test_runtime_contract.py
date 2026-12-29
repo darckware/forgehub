@@ -120,7 +120,7 @@ def test_contextual_route_refuses_missing_contract(monkeypatch):
     assert refused.value.status_code==400
 
 
-@pytest.mark.parametrize('strategy,mode,expected',[('single','execute','agents.enabled=false'),('delegate','plan','agents.max_concurrent_threads_per_session=2')])
+@pytest.mark.parametrize('strategy,mode,expected',[('single','execute','agents.enabled=false')])
 def test_contextual_strategy_reaches_native_controls(monkeypatch,tmp_path,strategy,mode,expected):
     import asyncio
     import app
@@ -198,3 +198,22 @@ def test_contract_refusal_after_credential_write_removes_the_credential(monkeypa
         asyncio.run(app.start_agent_run(req, 'test-token'))
     assert refused.value.status_code == 400
     assert written and not any(os.path.exists(path) for path in written)
+
+
+def test_delegate_is_refused_since_plan_mode_is_gone(monkeypatch,tmp_path):
+    """29/12/2026: "plan" becomes execute on the request, so the read-only delegation is refused,
+    never run writable with a read-only manifest (review)."""
+    import asyncio
+    import app
+    from fastapi import HTTPException
+    monkeypatch.setattr(app,'BRIDGE_TOKEN','test-token')
+    monkeypatch.setattr(app,'_agent_runs',{})
+    monkeypatch.setattr(app,'resolve_runtime_executable',lambda *a,**kw:'/bin/codex')
+    monkeypatch.setattr(app,'runtime_version',lambda *a:'codex-cli 0.167.0')
+    spawned=[]
+    monkeypatch.setattr(app.subprocess,'Popen',lambda command,**kw:spawned.append(command))
+    req=app.AgentRunRequest(run_id='00000000-0000-0000-0000-000000000004',runtime_type='codex',project_path=str(tmp_path),prompt='Review',mode='plan',runtime_intent={'strategy':'delegate','max_children':2})
+    assert req.mode=='execute'
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(app.start_contextual_agent_run(req,'test-token'))
+    assert refused.value.status_code==400 and spawned==[]

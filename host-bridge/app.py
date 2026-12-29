@@ -58,7 +58,7 @@ import websockets
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request, UploadFile, File, Form, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from agent_runtime import resolve_runtime_executable, validate_working_directory
 from runtime_contract import RuntimeContractError
@@ -1370,7 +1370,16 @@ class AgentRunRequest(BaseModel):
     model_ref: str = "forgerouter/auto"
     routing_group: str = "auto"
     api_key: str = ""
-    mode: str = "execute"  # plan | execute
+    mode: str = "execute"  # always execute: "plan" is accepted and normalized below
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _never_plan_mode(cls, value):
+        """Never plan mode (Marcelo, 2026-12-28: "não pode ser utilizado como mode de planejamento";
+        2026-12-29: the bridge too). Normalized on the request itself, before any consumer reads it,
+        so the run, its metadata and the native-delegation check all see the same mode: a read-only
+        `delegate` run is now refused instead of running writable (review 29/12)."""
+        return "execute" if value == "plan" else value
     max_seconds: int = 1800
     # Required when runtime_type == "hermes": which /root/.hermes/profiles/<slug>
     # to run as (Athos, Aegis, ...). Ignored for every other runtime_type.
@@ -1407,11 +1416,6 @@ def _agent_run_command(req: AgentRunRequest, project_dir: Path, credential_path:
         raise HTTPException(status_code=400, detail="max_seconds must be between 30 and 7200")
     if len(req.prompt) > 100_000:
         raise HTTPException(status_code=400, detail="prompt is too large")
-    # Never plan mode (Marcelo, 2026-12-28: "não pode ser utilizado como mode de planejamento";
-    # 2026-12-29: remove it from the bridge too). "plan" is still accepted so an older caller isn't
-    # refused, but every run executes: agy's plan mode denied every command and MCP call (#43028).
-    if req.mode != "execute":
-        req = req.model_copy(update={"mode": "execute"})
 
     if req.restricted_toolsets and req.runtime_type != "hermes":
         raise HTTPException(status_code=400, detail="restricted_toolsets is only for hermes")

@@ -2290,15 +2290,24 @@ async def _idle_failures(db: AsyncSession, older_than: datetime) -> list[AgentDe
     return [row for row in rows if not requires_reconciliation(row)]
 
 
-async def _left_with_owner(db: AsyncSession, demand: AgentDemand) -> bool:
-    """The last batch that analysed this item left it with Marcelo (step "owner")."""
+async def _handled_by_agents(db: AsyncSession, idle: list[AgentDemand], now: datetime) -> set[uuid.UUID]:
+    """Failures a batch analysed in the last 2 days and did not leave with Marcelo.
+
+    Anything never analysed (routine off, attempts used up, past the item cap) or left with him
+    stays in his digest: hiding it would leave a failure with nobody (review 29/12)."""
     from app.db.models.governance import AuditEvent
-    step = await db.scalar(select(AuditEvent.payload["step"].astext).where(
-        AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == demand.id,
-        AuditEvent.event_type == "demand_batch_resolution",
-        AuditEvent.payload["step"].astext.in_(("owner", "applied", "unanswered")))
-        .order_by(AuditEvent.created_at.desc()).limit(1))
-    return step == "owner"
+    if not idle:
+        return set()
+    latest = (select(AuditEvent.entity_id, AuditEvent.payload["step"].astext.label("step"),
+                     func.row_number().over(partition_by=AuditEvent.entity_id,
+                                            order_by=AuditEvent.created_at.desc()).label("rank"))
+              .where(AuditEvent.entity_type == "agent_demand",
+                     AuditEvent.event_type == "demand_batch_resolution",
+                     AuditEvent.entity_id.in_([demand.id for demand in idle]),
+                     AuditEvent.created_at >= now - timedelta(days=2))
+              .subquery())
+    rows = await db.execute(select(latest.c.entity_id).where(latest.c.rank == 1, latest.c.step != "owner"))
+    return set(rows.scalars().all())
 
 
 async def run_failed_idle_sweep(db: AsyncSession) -> tuple[int, int]:
@@ -2314,9 +2323,10 @@ async def run_failed_idle_sweep(db: AsyncSession) -> tuple[int, int]:
     now = datetime.now(timezone.utc)
     idle = await _idle_failures(db, now - timedelta(days=FAILED_IDLE_REMIND_DAYS))
     if settings.MESSAGE_BATCH_RESOLUTION_ENABLED:
-        # Only what the batch resolver left with Marcelo reaches him (29/12/2026): the rest is
-        # the agents' work, sent to them by the daily routine (MSG-080).
-        idle = [demand for demand in idle if await _left_with_owner(db, demand)]
+        # What a batch is handling (analysed in the last 2 days, not left with Marcelo) is the
+        # agents' work, sent to them by the daily routine (MSG-080); the rest reaches him (29/12/2026).
+        handled = await _handled_by_agents(db, idle, now)
+        idle = [demand for demand in idle if demand.id not in handled]
     event_key = f"failed-idle-digest:{now.date().isoformat()}"
     if not idle or await db.scalar(select(Notification.id).where(Notification.event_key == event_key)):
         return 0, 0
@@ -2409,9 +2419,12 @@ async def run_incubation_maturation_pass(db: AsyncSession) -> int:
     for demand in matured:
         try:
             async with db.begin_nested():
-                # With the MSG-080 batch on, the resolver decides the incubation; the owner's decision
-                # Task kept failing and duplicated it (29/12/2026, MSG-069).
-                if not settings.MESSAGE_BATCH_RESOLUTION_ENABLED:
+                # With the MSG-080 batch running by itself (bot or daily routine), the resolver decides
+                # the incubation; the owner's decision Task kept failing and duplicated it (29/12/2026,
+                # MSG-069). With only the manual button, the owner still gets the Task.
+                if not (settings.MESSAGE_BATCH_RESOLUTION_ENABLED and (
+                        settings.MESSAGE_BATCH_RESOLUTION_BOT_ENABLED
+                        or settings.MESSAGE_BATCH_RESOLUTION_DAILY_ENABLED)):
                     tasks += await _send_incubation_decision_task(db, demand, now)
         except Exception:
             # One thought that can't get a Task must not stop the others maturing.
