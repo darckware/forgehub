@@ -5,6 +5,7 @@ import "@/i18n";
 import { MessagesViewSwitch, isAgentWorkView } from "./MessagesViewSwitch";
 
 // The badge is everything waiting on a decision (2026-12-29): stuck + approvals + questions.
+vi.mock("@/hooks/useDemands", () => ({ useDispatchQueue: () => ({ data: { running: [{}], queue: [{}, {}] } }) }));
 vi.mock("@/hooks/useDecisionsTotal", () => ({
   useDecisionsTotal: () => ({ stuck: 2, approvals: 1, questions: 0, incubations: 9, total: 3 }),
 }));

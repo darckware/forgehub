@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useAgentSecurity } from "@/hooks/useAgentSecurity";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Boxes, History, LayoutGrid, Loader2, Network, Radio, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ActivityEventTable } from "@/components/agent-activity/ActivityEventTable";
@@ -81,6 +82,8 @@ function ReservedMainState({ state }: { state: "loading" | "error" }) {
 
 export default function AgentActivityPage() {
   const { t, i18n } = useTranslation("agentActivity");
+  const security = useAgentSecurity();
+  const securityByAgent = useMemo(() => new Map((security.data?.agents ?? []).map(agent => [agent.agent_id, agent.state] as const)), [security.data]);
   const stream = useAgentActivityStreamViewModel();
   const userId = useAuthStore((state) => state.user?.id ?? "local");
   const [initial] = useState(() => readOperationsLocation(userId, readMainView() === "central"));
@@ -349,6 +352,7 @@ export default function AgentActivityPage() {
               agents={agents}
               snapshotByAgent={snapshotByAgent}
               channelBadgesByAgent={board.channelBadgesByAgent}
+              securityByAgent={securityByAgent}
               selectedAgentId={effectiveSelectedAgentId}
               onSelectAgent={setSelectedAgentId}
               now={now}

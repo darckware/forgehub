@@ -385,6 +385,19 @@ async def _decide(db, demand, action, reason, actor, **extra):
                         expected_updated_at=demand.updated_at, **extra), actor=actor)
 
 
+async def _strike(db: AsyncSession, demand_id: str, kind: str, why: str, actor: str) -> None:
+    """An infraction for the item's agent (MSG-082); never stops the batch from settling."""
+    from app.core.agent_security import record_strike
+    try:
+        demand = await db.get(AgentDemand, uuid.UUID(demand_id), populate_existing=True)
+        if demand is not None:
+            await record_strike(db, demand.target_agent_id or demand.from_agent_id, demand, kind, why, actor=actor)
+            await db.commit()
+    except Exception:
+        await db.rollback()
+        logger.exception("Batch resolution: infraction for %s not recorded", demand_id)
+
+
 async def _apply(db: AsyncSession, demand: AgentDemand, verb: str, why: str, *, actor: str,
                  task_number: int, allow_critical: bool) -> tuple[str, str]:
     """('applied'|'owner', detail). decide_demand commits on success."""
@@ -606,6 +619,9 @@ async def settle(db: AsyncSession, task: AgentDemand, request: AuditEvent) -> di
                     logger.exception("Batch resolution: history of #%s not recorded", number)
                     current = None
                 outcome[step].append({**row, "detail": detail, "fingerprint": current})
+                if verb == "BLOQUEAR" or (verb == "RECUSAR" and result == "applied"):
+                    await _strike(db, entry["id"], "block_suggested" if verb == "BLOQUEAR" else "refused",
+                                  f"lote #{task_number} ({resolver}): {why}", f"agent:{resolver}")
                 continue
             except Exception as exc:  # one item never stops the batch from settling
                 await db.rollback()

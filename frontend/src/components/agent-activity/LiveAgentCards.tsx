@@ -4,6 +4,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import type { ActivityAgent, AgentLiveSnapshotItem } from "@/hooks/useAgentActivity";
 import type { ChannelBadge } from "@/hooks/useAgentBoardViewModel";
 import { cn } from "@/lib/utils";
+import { AgentSecurityMarker } from "@/components/agentSecurity/AgentSecurityPanel";
 import { ActivitySparkline } from "./ActivitySparkline";
 import { LIVE_AVATAR_RING, LIVE_STATE_TONE, describeLiveState, isLiveStateActive } from "./liveState";
 
@@ -61,6 +62,7 @@ export function LiveAgentCards({
   agents,
   snapshotByAgent,
   channelBadgesByAgent,
+  securityByAgent = new Map(),
   selectedAgentId,
   onSelectAgent,
   now,
@@ -68,6 +70,8 @@ export function LiveAgentCards({
   agents: ActivityAgent[];
   snapshotByAgent: Map<string, AgentLiveSnapshotItem>;
   channelBadgesByAgent?: Map<string, ChannelBadge[]>;
+  /** MSG-082: contaminated agents get a marker (a blocked one is inactive, so off the board). */
+  securityByAgent?: Map<string, "blocked" | "contaminated">;
   selectedAgentId: string | null;
   onSelectAgent: (agentId: string) => void;
   now: number;
@@ -123,6 +127,7 @@ export function LiveAgentCards({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-sm font-semibold">{agent.name}</span>
+                    {securityByAgent.get(agent.id) && <AgentSecurityMarker state={securityByAgent.get(agent.id)!} />}
                     <span className="shrink-0 rounded border border-border px-1 font-mono text-[9px] uppercase text-muted-foreground">
                       {agent.runtime_type}
                     </span>

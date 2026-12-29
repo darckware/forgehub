@@ -72,6 +72,19 @@ async def failure_check_eligible(db: AsyncSession, source: AgentDemand) -> bool:
     return not await _is_mission_task(db, source)
 
 
+def batch_handles_failures() -> bool:
+    """The MSG-080 batch runs by itself (bot or daily routine), so it takes ordinary failures."""
+    from app.core.config import settings
+    return settings.MESSAGE_BATCH_RESOLUTION_ENABLED and (
+        settings.MESSAGE_BATCH_RESOLUTION_BOT_ENABLED or settings.MESSAGE_BATCH_RESOLUTION_DAILY_ENABLED)
+
+
+def _critical(source: AgentDemand) -> bool:
+    """Destructive or malicious by code (MSG-073): the failure check still goes, for knowledge."""
+    from app.core.authorization_review import owner_reason
+    return owner_reason(source, routine=True, hard_body=True) is not None
+
+
 async def ensure_failure_check(db: AsyncSession, source_id: UUID) -> AgentDemand | None:
     """Caller commits. Lock, child insert and source annotation are atomic.
 
@@ -87,8 +100,14 @@ async def ensure_failure_check(db: AsyncSession, source_id: UUID) -> AgentDemand
         return existing
     if not await failure_check_eligible(db, source):
         return None
-    owner_id = source.from_agent_id or source.target_agent_id
     now = datetime.now(timezone.utc)
+    if batch_handles_failures() and quota_reset_at(source.dispatch_result or "", source.task_execution_at or now) is None \
+            and not _critical(source):
+        # The MSG-080 batch decides ordinary failures (Marcelo, 29/12/2026: "o Athos recebe várias mensagem
+        # de tarefas ... não precisa enviar essa enxurada ... Somente as críticas para conhecimento").
+        # A quota continuation still goes: it resumes the same work after the reset.
+        return None
+    owner_id = source.from_agent_id or source.target_agent_id
     reset = quota_reset_at(source.dispatch_result or "", source.task_execution_at or now)
     target_id = owner_id
     scheduled_at = now

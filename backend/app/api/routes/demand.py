@@ -1096,14 +1096,25 @@ async def dispatch_queue(limit: int = Query(100, ge=1, le=300), db: AsyncSession
     later = list((await db.scalars(select(AgentDemand).where(*queued_filter, AgentDemand.scheduled_at > now)
         .order_by(AgentDemand.scheduled_at, AgentDemand.number).limit(limit + 1))).all())
     plan, slots = await _plan_dispatch(db, due)
-    agent_ids = {d.target_agent_id for d in running + due + later}
+    agent_ids = {d.target_agent_id for d in running + due + later} | {
+        d.from_agent_id for d in running + due + later if d.from_agent_id}
     names = dict((await db.execute(select(Agent.id, Agent.name).where(Agent.id.in_(agent_ids)))).all()) if agent_ids else {}
+    project_ids = {d.project_id for d in running + due + later if d.project_id}
+    projects = dict((await db.execute(select(Project.id, Project.name).where(Project.id.in_(project_ids)))).all()) if project_ids else {}
+
+    def summary(d: AgentDemand) -> str | None:
+        # Basic data for the queue (29/12/2026, Marcelo: "status, descrição"): the first lines of the body.
+        text = " ".join((d.body or "").split())
+        return (text[:237] + "...") if len(text) > 240 else (text or None)
 
     def row(d: AgentDemand, **extra):
         return {"id": str(d.id), "number": d.number, "subject": d.subject, "agent_id": str(d.target_agent_id),
                 "agent_name": names.get(d.target_agent_id), "project_id": str(d.project_id) if d.project_id else None,
                 "context_area": d.context_area, "scheduled_at": d.scheduled_at, "dispatch_attempts": d.dispatch_attempts or 0,
-                "is_review": (d.context_area or "").startswith((EVAL_AREA_PREFIX, "batch_resolution:")), **extra}
+                "is_review": (d.context_area or "").startswith((EVAL_AREA_PREFIX, "batch_resolution:")),
+                "created_at": d.created_at, "from_agent_name": names.get(d.from_agent_id) or d.from_agent,
+                "requested_by": d.requested_by, "project_name": projects.get(d.project_id),
+                "description": summary(d), **extra}
     shown = [row(r.demand, position=i + 1, state=r.state, reason=r.reason, until=r.until) for i, r in enumerate(plan)]
     shown += [row(d, position=len(plan) + i + 1, state="scheduled", reason=None, until=d.scheduled_at) for i, d in enumerate(later)]
     running_rows = [row(d, dispatched_at=d.dispatched_at, deadline_at=d.dispatch_deadline_at,
@@ -1113,7 +1124,8 @@ async def dispatch_queue(limit: int = Query(100, ge=1, le=300), db: AsyncSession
     await db.rollback()
     return {
         "generated_at": now,
-        "max_concurrent": max(1, min(settings.MAX_CONCURRENT_DISPATCHES, settings.MAX_CONCURRENT_DISPATCHES_CEILING)),
+        "max_concurrent": dispatch_limit(),
+        "night_sequential": night_sequential(),
         "free_slots": slots,
         "running": running_rows,
         "queue": shown[:limit],
@@ -2030,6 +2042,23 @@ def _in_flight_dispatch_filter():
     )
 
 
+def night_sequential(now: datetime | None = None) -> bool:
+    """Inside the night window, when it is on: one run at a time (29/12/2026)."""
+    if not settings.NIGHT_SEQUENTIAL_DISPATCH_ENABLED:
+        return False
+    from zoneinfo import ZoneInfo
+    hour = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(settings.TIMEZONE)).hour
+    start, end = settings.NIGHT_SEQUENTIAL_START_HOUR % 24, settings.NIGHT_SEQUENTIAL_END_HOUR % 24
+    return (start <= hour or hour < end) if start > end else (start <= hour < end)
+
+
+def dispatch_limit(now: datetime | None = None) -> int:
+    """Runs allowed at once: the configured cap, or 1 at night (sequential queue)."""
+    if night_sequential(now):
+        return 1
+    return max(1, min(settings.MAX_CONCURRENT_DISPATCHES, settings.MAX_CONCURRENT_DISPATCHES_CEILING))
+
+
 async def _dispatch_slots(db: AsyncSession) -> int:
     """How many more dispatches may start right now.
 
@@ -2042,7 +2071,7 @@ async def _dispatch_slots(db: AsyncSession) -> int:
     forgehub.config is operator-editable and can hold any number, and this
     is the point where a typo stops being able to swamp the machine.
     """
-    limit = max(1, min(settings.MAX_CONCURRENT_DISPATCHES, settings.MAX_CONCURRENT_DISPATCHES_CEILING))
+    limit = dispatch_limit()
     in_flight = (
         await db.execute(
             select(func.count())
@@ -2558,6 +2587,8 @@ async def _plan_dispatch(db: AsyncSession, due: list[AgentDemand]) -> tuple[list
     running = await _agents_already_running(db)
     # An executor out of quota (§3.3) is skipped like a busy one.
     unavailable = await unavailable_agents(db)
+    # An agent blocked for persistence (MSG-082) gets nothing until Marcelo reactivates it.
+    inactive = set((await db.scalars(select(Agent.id).where(Agent.is_active.is_(False)))).all())
     unknown_quota = set((await db.scalars(select(AgentDemand.target_agent_id).where(
         AgentDemand.dispatch_status == "waiting_quota", AgentDemand.quota_reset_at.is_(None),
         AgentDemand.status != "archived", AgentDemand.target_agent_id.isnot(None)))).all())
@@ -2569,6 +2600,9 @@ async def _plan_dispatch(db: AsyncSession, due: list[AgentDemand]) -> tuple[list
         if full or len(picked) >= slots:
             full = True
             plan.append(DispatchPlanRow(demand, "waiting_slot"))
+            continue
+        if agent in inactive:
+            plan.append(DispatchPlanRow(demand, "blocked", reason="agente bloqueado ou inativo (Segurança dos agentes)"))
             continue
         if agent in running:
             plan.append(DispatchPlanRow(demand, "agent_running"))

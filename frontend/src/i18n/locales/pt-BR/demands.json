@@ -408,6 +408,8 @@
     "label": "Visões de Mensagens",
     "mailbox": "Caixa",
     "agentWork": "Decisões das tarefas",
-    "pendingTitle": "{{count}} aguardando sua decisão: travadas, aprovações e perguntas"
+    "pendingTitle": "{{count}} aguardando sua decisão: travadas, aprovações e perguntas",
+    "queue": "Fila de execução",
+    "queueTitle": "{{running}} em execução, {{waiting}} na fila"
   }
 }

@@ -297,6 +297,12 @@ class Settings(BaseSettings):
     # resolver with quota; it waits while none has. Not stopped by the failure brake.
     MESSAGE_BATCH_RESOLUTION_DAILY_ENABLED: bool = False
     MESSAGE_BATCH_RESOLUTION_DAILY_HOUR: int = 7
+    # Night runs one at a time, in queue order (Marcelo, 29/12/2026: "as tarefas noturnas para não
+    # sobrecarregar o servidor envie a execução em fila. execução sequencial"). Local hours (TIMEZONE),
+    # from START until END; off = MAX_CONCURRENT_DISPATCHES all day, as before.
+    NIGHT_SEQUENTIAL_DISPATCH_ENABLED: bool = False
+    NIGHT_SEQUENTIAL_START_HOUR: int = 19
+    NIGHT_SEQUENTIAL_END_HOUR: int = 7
     # A failed daily batch is sent again, at most this many times a day, 30 min apart (review 29/12).
     MESSAGE_BATCH_RESOLUTION_DAILY_MAX_ATTEMPTS: int = 3
     MESSAGE_BATCH_RESOLUTION_MAX_ITEMS: int = 120

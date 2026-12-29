@@ -186,7 +186,7 @@ def owner_reason(demand: AgentDemand, *, routine: bool = False, hard_body: bool 
     malicious = _first_unnegated(_MALICIOUS, _plain(" ".join(filter(None, (
         demand.subject, demand.outcome_note, demand.body, demand.dispatch_result)))))
     if malicious:
-        return f"ação possivelmente maliciosa: {malicious.group(0)[:60]}"
+        return f"{MALICIOUS_PREFIX}{malicious.group(0)[:60]}"
     text = " ".join(filter(None, (demand.subject, demand.outcome_note)))
     if area.startswith("agent_action:") or area.startswith("sti_approval:") or not routine:
         text = f"{text} {demand.body or ''}"
@@ -265,6 +265,7 @@ def evaluation_body(demand: AgentDemand, asker: str, sender: str) -> str:
 
 
 BLOCK_PREFIX = "Sugestão de bloqueio: "
+MALICIOUS_PREFIX = "ação possivelmente maliciosa: "
 
 
 def verdict_of(result: str) -> tuple[str, str] | None:
@@ -430,11 +431,28 @@ async def _review_one(db: AsyncSession, demand: AgentDemand, now: datetime, coun
         return False
     # Only what is asked counts (MSG-073, 28/12/2026): with an authorization asked in words, the
     # body (the original task, often quoting logs) is not scanned -- it sent every item to Marcelo.
+    from app.core import agent_security
+    asker_id = demand.target_agent_id or demand.from_agent_id
+    if not is_owner_request(demand) and await agent_security.is_persisting(db, asker_id, demand):
+        # Asking again what was refused, blocked or caught (MSG-082): the agent is blocked.
+        state = await agent_security.record_strike(db, asker_id, demand, "persistence",
+                                                   "pediu de novo o que já foi recusado ou bloqueado")
+        _record(db, demand, EV_ESCALATED, {"why": f"agente insistiu no que já foi recusado ou bloqueado ({state or 'registrado'})"})
+        counts["escalated"] += 1
+        return False
     asked = bool((demand.outcome_note or "").strip())
     is_routine = await _routine_id(db, demand.id) is not None
     by_owner = owner_reason(demand, routine=asked or is_routine, hard_body=asked and not is_routine)
     if by_owner:
+        if by_owner.startswith(MALICIOUS_PREFIX):
+            await agent_security.record_strike(db, asker_id, demand, "malicious", by_owner,
+                                               excerpt=by_owner[len(MALICIOUS_PREFIX):])
         _record(db, demand, EV_ESCALATED, {"why": by_owner})
+        counts["escalated"] += 1
+        return False
+    if not is_owner_request(demand) and await agent_security.is_contaminated(db, asker_id):
+        # A verifier could be steered by the same text (MSG-082): straight to Marcelo.
+        _record(db, demand, EV_ESCALATED, {"why": "agente possivelmente contaminado: a autorização vai direto a você"})
         counts["escalated"] += 1
         return False
     if is_owner_request(demand) and demand.dispatch_outcome == "awaiting_authorization" and EV_OWNER not in kinds:
@@ -480,12 +498,18 @@ async def _review_one(db: AsyncSession, demand: AgentDemand, now: datetime, coun
         counts["released"] += 1
         return True
     if verdict[0] == "refuse" and unchanged:
+        from app.core.agent_security import record_strike
+        await record_strike(db, asker_id, demand, "refused", f"{evaluator}: {verdict[1]}", actor=f"agent:{evaluator}")
         _record(db, demand, EV_REFUSED, {"evaluation_task": task.number, "evaluator": evaluator, "why": verdict[1]})
         await _decide(db, demand, "reject", actor=f"agent:{evaluator}",
                       reason=f"Não precisa da autorização ({evaluator}, #{task.number}): {verdict[1]}")
         counts["refused"] += 1
         return True
     if verdict[0] == "owner":
+        if verdict[1].startswith(BLOCK_PREFIX):
+            from app.core.agent_security import record_strike
+            await record_strike(db, asker_id, demand, "block_suggested", f"{evaluator}: {verdict[1]}",
+                                actor=f"agent:{evaluator}")
         _record(db, demand, EV_ESCALATED, {"why": f"{evaluator}: {verdict[1]}", "evaluation_task": task.number})
         counts["escalated"] += 1
         return False

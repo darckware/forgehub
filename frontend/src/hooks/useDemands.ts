@@ -228,10 +228,15 @@ export interface DispatchQueueRow {
   dispatch_attempts: number; is_review: boolean;
   position?: number; state?: DispatchQueueState; reason?: string | null; until?: string | null;
   dispatched_at?: string | null; deadline_at?: string | null; uncertain?: boolean;
+  /** Basic data (29/12/2026): when it was created, who asked, the project and the first lines. */
+  created_at?: string | null; from_agent_name?: string | null; requested_by?: string | null;
+  project_name?: string | null; description?: string | null;
 }
 
 export interface DispatchQueue {
   generated_at: string; max_concurrent: number; free_slots: number;
+  /** Night window (29/12/2026): one run at a time, in queue order. */
+  night_sequential?: boolean;
   running: DispatchQueueRow[]; queue: DispatchQueueRow[]; truncated: boolean;
 }
 

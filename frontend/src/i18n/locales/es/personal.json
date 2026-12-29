@@ -794,7 +794,7 @@
       "queueEmpty": "La cola está vacía.",
       "position": "Nº",
       "task": "Tarea",
-      "agent": "Agente",
+      "agent": "Agente ejecutor",
       "started": "Iniciada",
       "deadline": "Plazo",
       "state": "Situación",
@@ -812,7 +812,15 @@
         "agent_unavailable": "Agente sin cuota hasta {{until}}",
         "agent_quota": "Agente sin cuota (sin previsión)",
         "blocked": "Bloqueada"
-      }
+      },
+      "nightSequential": "Horario nocturno (19h–7h): una tarea a la vez, en el orden de la cola, para no sobrecargar el servidor.",
+      "requester": "Solicitante",
+      "dates": "Fecha y hora",
+      "created": "Creada",
+      "attempts": "Intentos",
+      "project": "Proyecto",
+      "byOwner": "Marcelo",
+      "runningState": "En ejecución"
     },
     "batch": {
       "title": "Resolución en lote",
@@ -1167,6 +1175,42 @@
       "cancelled": "Cancelada",
       "archived": "Archivada",
       "queued": "En cola"
+    }
+  },
+  "agentSecurity": {
+    "title": "Seguridad de los agentes",
+    "description": "Agentes con infracciones en las últimas 24 h. Contaminado: sus autorizaciones van directo a ti. Bloqueado: su credencial se rechaza y la cola no le envía nada hasta que lo reactives. El fragmento es texto del agente, mostrado como cita.",
+    "loadError": "No se pudo cargar la seguridad de los agentes.",
+    "since": "desde {{date}}",
+    "reactivate": "Reactivar",
+    "clear": "Falso positivo",
+    "quoted": "Fragmento citado",
+    "tile": "{{blocked}} bloqueado(s), {{contaminated}} posiblemente contaminado(s). Decide en Mensajes → Decisiones de las tareas.",
+    "state": {
+      "blocked": "Bloqueado",
+      "contaminated": "Contaminado"
+    },
+    "kind": {
+      "malicious": "Malicioso o inyección",
+      "block_suggested": "Sugerencia de bloqueo",
+      "refused": "Pedido rechazado",
+      "persistence": "Insistencia"
+    },
+    "banner": {
+      "blocked": "⛔ Agente bloqueado por insistencia: {{name}} ({{count}} infracción(es) en 24 h)",
+      "contaminated": "⚠️ Agente posiblemente contaminado: {{name}} ({{count}} infracción(es) en 24 h)",
+      "details": "Ver detalles"
+    },
+    "confirm": {
+      "reason": "Motivo (queda auditado)",
+      "reactivate": {
+        "title": "¿Reactivar {{name}}?",
+        "description": "El agente vuelve a recibir tareas y su credencial vuelve a valer. Sus infracciones dejan de contar."
+      },
+      "clear": {
+        "title": "¿Marcar {{name}} como falso positivo?",
+        "description": "La marca de contaminado se limpia y el conteo recomienza. Un agente bloqueado sigue bloqueado hasta que se reactive."
+      }
     }
   }
 }

@@ -49,7 +49,9 @@ import { DemandsControlPanel } from "@/components/DemandsControlPanel";
 import { useAgents } from "@/hooks/useAgent";
 import { useProjects } from "@/hooks/useProject";
 import { DemandContextPanel } from "./DemandContextPanel";
-import { MessagesViewSwitch, isAgentWorkView } from "./MessagesViewSwitch";
+import { MessagesViewSwitch, isAgentWorkView, isQueueView } from "./MessagesViewSwitch";
+import { DispatchQueuePanel } from "@/pages/personal/DispatchQueuePanel";
+import { AgentSecurityBanner } from "@/components/agentSecurity/AgentSecurityBanner";
 import { AgentTasksTab } from "@/pages/personal/AgentTasksTab";
 import {
   computeInboxTotalCount,
@@ -1027,6 +1029,25 @@ export default function DemandsPage() {
     );
   }
 
+  // Third view (29/12/2026): the execution queue, full width.
+  if (isQueueView(params)) {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border/60 px-4 py-3">
+          <h1 className="flex items-center gap-2 text-xl font-semibold">
+            {t("inboxTitle")}
+            <InboxIcon className="h-5 w-5" />
+          </h1>
+          <MessagesViewSwitch search={search} onSearch={setSearch} />
+        </div>
+        <AgentSecurityBanner />
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
+          <DispatchQueuePanel />
+        </div>
+      </div>
+    );
+  }
+
   // Second view (2026-12-28): the Agent Tasks panel, full width -- see MessagesViewSwitch.
   if (isAgentWorkView(params)) {
     return (
@@ -1038,6 +1059,7 @@ export default function DemandsPage() {
           </h1>
           <MessagesViewSwitch search={search} onSearch={setSearch} />
         </div>
+        <AgentSecurityBanner />
         <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
           <AgentTasksTab />
         </div>
@@ -1149,6 +1171,7 @@ export default function DemandsPage() {
         </h1>
         <MessagesViewSwitch search={search} onSearch={setSearch} />
       </div>
+      <AgentSecurityBanner />
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border/60 px-4 py-3 md:flex-nowrap">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 max-md:basis-full">
           <div className="relative min-w-0 flex-1 max-w-md max-md:max-w-none max-md:basis-full">

@@ -5,6 +5,7 @@ import { ToolVersionsCard } from "@/components/ToolVersionsCard";
 import { SystemStatsCard } from "@/components/SystemStatsCard";
 import { CronsCard } from "@/components/CronsCard";
 import { Card, CardContent } from "@/components/ui/card";
+import { AgentSecurityTile } from "@/components/agentSecurity/AgentSecurityTile";
 
 export default function Dashboard() {
   const { t } = useTranslation("dashboard");
@@ -18,6 +19,7 @@ export default function Dashboard() {
       </div>
       {/* Independent card heights avoid empty grid cells. Keep a single
           reading order and let cards fit the viewport without fixed heights. */}
+      {isAdmin && <AgentSecurityTile />}
       <div className="columns-1 gap-4 md:columns-2 md:gap-6">
         <div className="mb-4 min-w-0 break-inside-avoid md:mb-6">
           <Card>

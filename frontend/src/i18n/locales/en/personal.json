@@ -794,7 +794,7 @@
       "queueEmpty": "The queue is empty.",
       "position": "#",
       "task": "Task",
-      "agent": "Agent",
+      "agent": "Executing agent",
       "started": "Started",
       "deadline": "Deadline",
       "state": "Status",
@@ -812,7 +812,15 @@
         "agent_unavailable": "Agent out of quota until {{until}}",
         "agent_quota": "Agent out of quota (no reset known)",
         "blocked": "Blocked"
-      }
+      },
+      "nightSequential": "Night hours (7 pm–7 am): one task at a time, in queue order, so the server isn't overloaded.",
+      "requester": "Requested by",
+      "dates": "Date and time",
+      "created": "Created",
+      "attempts": "Attempts",
+      "project": "Project",
+      "byOwner": "Marcelo",
+      "runningState": "Running"
     },
     "batch": {
       "title": "Batch resolution",
@@ -1167,6 +1175,42 @@
       "cancelled": "Cancelled",
       "archived": "Archived",
       "queued": "Queued"
+    }
+  },
+  "agentSecurity": {
+    "title": "Agent security",
+    "description": "Agents with infractions in the last 24 h. Contaminated: its authorizations go straight to you. Blocked: its credential is refused and the queue sends it nothing until you reactivate it. The excerpt is the agent's text, shown as a quote.",
+    "loadError": "Could not load agent security.",
+    "since": "since {{date}}",
+    "reactivate": "Reactivate",
+    "clear": "False positive",
+    "quoted": "Quoted excerpt",
+    "tile": "{{blocked}} blocked, {{contaminated}} possibly contaminated. Decide in Messages → Task decisions.",
+    "state": {
+      "blocked": "Blocked",
+      "contaminated": "Contaminated"
+    },
+    "kind": {
+      "malicious": "Malicious or injection",
+      "block_suggested": "Suggested block",
+      "refused": "Refused ask",
+      "persistence": "Persistence"
+    },
+    "banner": {
+      "blocked": "⛔ Agent blocked for persistence: {{name}} ({{count}} infraction(s) in 24 h)",
+      "contaminated": "⚠️ Agent possibly contaminated: {{name}} ({{count}} infraction(s) in 24 h)",
+      "details": "See details"
+    },
+    "confirm": {
+      "reason": "Reason (audited)",
+      "reactivate": {
+        "title": "Reactivate {{name}}?",
+        "description": "The agent gets tasks again and its credential is valid again. Its infractions stop counting."
+      },
+      "clear": {
+        "title": "Mark {{name}} as a false positive?",
+        "description": "The contaminated mark is cleared and counting restarts. A blocked agent stays blocked until reactivated."
+      }
     }
   }
 }

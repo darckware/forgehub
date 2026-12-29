@@ -5,6 +5,7 @@ import { useGovernedApprovalRequests } from "./useGovernance";
 import { usePendingQuestions } from "./useOperationsViewModel";
 import { missionDecisionsKey } from "./useMissions";
 import { useAuthStore } from "@/store/authStore";
+import { useAgentSecurity } from "./useAgentSecurity";
 
 export const MOODLE_APPROVALS_KEY = ["personal", "moodle-approvals"] as const;
 type MoodleApprovalsSummary = { items: unknown[] };
@@ -15,7 +16,9 @@ export interface DecisionsTotal {
   questions: number;
   /** Open incubations (incubating or waiting for a decision). An overdue one is also in `stuck`. */
   incubations: number;
-  /** What waits on a decision: Travadas + Aprovações + Perguntas (each item counted once). */
+  /** Agents marked contaminated or blocked (MSG-082): each is a decision of Marcelo's. */
+  security: number;
+  /** What waits on a decision: Travadas + Aprovações + Perguntas + agents marked (each counted once). */
   total: number;
 }
 
@@ -44,5 +47,6 @@ export function useDecisionsTotal(): DecisionsTotal {
     + (governed.data ?? []).filter(request => request.target_type === "project_task").length;
   const questions = (pendingQuestions.data ?? []).filter(question => question.status === "pending").length;
   const incubations = stuckQueue.data?.counts?.incubation ?? 0;
-  return { stuck, approvals, questions, incubations, total: stuck + approvals + questions };
+  const security = useAgentSecurity().data?.agents.length ?? 0;
+  return { stuck, approvals, questions, incubations, security, total: stuck + approvals + questions + security };
 }

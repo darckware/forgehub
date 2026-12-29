@@ -98,6 +98,7 @@ from app.api.routes import (
     host_group,
     host_script,
     security_cves,
+    agent_security,
     server,
     system_control,
     offsite_backup,
@@ -614,6 +615,7 @@ app.include_router(system_scope.router)
 app.include_router(muse_mcp.router)
 app.include_router(controlled_browser.router)
 app.include_router(security_cves.router)
+app.include_router(agent_security.router)
 # ---------------------------------------------------------------------------
 
 logger = logging.getLogger(__name__)

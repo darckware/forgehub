@@ -3,11 +3,11 @@ import { MoodleApprovalPanel } from "./MoodleApprovalPanel";
 import { MessageLabels } from "../demands/MessageLabels";
 import { MissionDecisionsCard } from "./MissionDecisionsCard";
 import { TaskBriefPanel } from "./TaskBriefPanel";
-import { DispatchQueuePanel } from "./DispatchQueuePanel";
 import { BatchResolutionView } from "./BatchResolutionPanel";
 import { useBatchResolutionViewModel } from "@/hooks/useBatchResolutionViewModel";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { AgentSecurityPanel } from "@/components/agentSecurity/AgentSecurityPanel";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
 import { QUESTION_FILTERS, WORK_TABS, useAgentTasksViewModel, workState, type QuestionFilter, type WorkTab } from "@/hooks/useAgentTasksViewModel";
 import { Badge } from "@/components/ui/badge";
@@ -157,6 +157,7 @@ export function AgentTasksTab() {
   </div>;
 
   return <div className="space-y-4 pt-4">
+    <AgentSecurityPanel />
     {summaryStrip}
     <BatchResolutionView vm={batch} />
     {batch.enabled ? <div className="flex flex-wrap items-center gap-2">{tabStrip}</div> : <div className="space-y-2">
@@ -186,7 +187,6 @@ export function AgentTasksTab() {
     {vm.promotedTask && <Link className="text-sm underline" to={`/demands?message=${vm.promotedTask.id}`}>{t("agentTasks.viewPromotedTask", { number: vm.promotedTask.number })}</Link>}
     <p className="text-sm text-muted-foreground">{t(`agentTasks.tabDescriptions.${vm.tab}`)}</p>
     {vm.tab === "answers" && questionSection}
-    {vm.tab === "queue" && <DispatchQueuePanel />}
     {vm.tab === "approvals" && !approvalsEmpty && vm.queueCount > 0 && <h3 className="font-semibold">{t("agentTasks.approvalSections.queue", { count: vm.queueCount })}</h3>}
     {approvalsEmpty && <p className="text-sm text-muted-foreground">{t("agentTasks.approvalSections.empty")}</p>}
     {listTab && <div className="flex flex-wrap gap-2">

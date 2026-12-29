@@ -72,6 +72,9 @@ async def test_queue_shows_the_dispatch_order_and_why_each_waits(client, world):
     assert state["behind_running"] == "agent_running"
     assert state["later"] == "scheduled"
     assert mine[order.index("review")]["is_review"] is True
+    # Basic data on every row (29/12/2026): created, requester, description.
+    assert all(row["created_at"] and "from_agent_name" in row and "description" in row and "requested_by" in row
+               for row in mine + body["running"])
     positions = [row["position"] for row in body["queue"]]
     assert positions == sorted(positions) and positions[0] == 1
 
