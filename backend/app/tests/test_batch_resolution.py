@@ -392,3 +392,13 @@ async def test_a_completed_batch_supersedes_the_failed_ones(world, only_these):
     assert requires_reconciliation(shown) and shown.status != "archived"
     assert (await _get(AgentDemand, check.id)).status == "archived"
     assert (await _get(AgentDemand, task.id)).status != "archived"
+
+
+async def test_items_never_run_are_collected(world):
+    """A NULL dispatch_status must not drop an item from the batch (29/12/2026)."""
+    incubation = await _incubation(world, "Nunca executada")
+    waiting = await _waiting(world, "atualizar a matriz")
+    async with AsyncSessionLocal() as db:
+        found = (await db.scalars(select(AgentDemand.id).where(
+            AgentDemand.id.in_((incubation.id, waiting.id)), batch._not_excluded()))).all()
+    assert set(found) == {incubation.id, waiting.id}

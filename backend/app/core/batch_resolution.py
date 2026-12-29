@@ -102,7 +102,9 @@ def fingerprint(demand: AgentDemand) -> str:
 
 
 def _busy(demand=AgentDemand):
-    return or_(demand.dispatch_status.in_(("dispatched", "running")),
+    # coalesce: with a NULL status the IN is NULL, and NOT(NULL) dropped every item never run --
+    # incubations and pending approvals -- from the batch (found 29/12/2026).
+    return or_(func.coalesce(demand.dispatch_status, "").in_(("dispatched", "running")),
                and_(demand.dispatch_status.is_(None), demand.agent_run_id.isnot(None)))
 
 
