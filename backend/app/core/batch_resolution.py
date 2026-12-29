@@ -426,15 +426,15 @@ async def _apply_incubation(db: AsyncSession, demand: AgentDemand, verb: str, re
                             task_number: int, allow_critical: bool) -> tuple[str, str]:
     """The resolver decides an incubation (29/12/2026). Receiving makes it a Task, so it passes the
     same critical gate as an approval; discarding and keeping change nothing outside the item."""
-    number = demand.number
+    number, demand_id = demand.number, demand.id
     if verb in ("DESCARTAR", "ARQUIVAR"):
         await _decide(db, demand, "drop", reason, actor)
-        await _close_decision_tasks(db, demand.id, number, task_number, "descartada", actor)
+        await _close_decision_tasks(db, demand_id, number, task_number, "descartada", actor)
         return "applied", "descartada com motivo"
     if verb == "MANTER":
         await _decide(db, demand, "postpone", reason, actor,
                       matures_at=now_utc() + timedelta(days=INCUBATION_KEEP_DAYS))
-        await _close_decision_tasks(db, demand.id, number, task_number, "mantida por mais 7 dias", actor)
+        await _close_decision_tasks(db, demand_id, number, task_number, "mantida por mais 7 dias", actor)
         return "applied", f"mantida em incubação por mais {INCUBATION_KEEP_DAYS} dias"
     if verb not in ("RECEBER", "APROVAR"):
         return "owner", f"{verb} não vale para incubação"
@@ -453,53 +453,72 @@ async def _apply_incubation(db: AsyncSession, demand: AgentDemand, verb: str, re
         demand.working_path = settings.AGENT_RUNTIME_PATHS.get(owner.runtime_type or "") or "/root"
     # No flush: decide_demand commits these with the approval, in one transaction.
     await _decide(db, demand, "approve", reason, actor)
-    await _close_decision_tasks(db, demand.id, number, task_number, "recebida como Task", actor)
+    await _close_decision_tasks(db, demand_id, number, task_number, "recebida como Task", actor)
     return "applied", "recebida: virou Task do dono e está na fila"
 
 
 async def _close_decision_tasks(db: AsyncSession, incubation_id: uuid.UUID, number: int, task_number: int,
                                 outcome: str, actor: str) -> None:
-    """The owner's "Decidir incubação #N" Tasks (and their failure checks) are moot once decided."""
-    from app.api.routes.demand import INCUBATION_DECISION_EVENT
-    ids = [uuid.UUID(p["task_id"]) for p in (await db.scalars(select(AuditEvent.payload).where(
-        AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == incubation_id,
-        AuditEvent.event_type == INCUBATION_DECISION_EVENT))).all() if (p or {}).get("task_id")]
-    if not ids:
+    """The owner's "Decidir incubação #N" Tasks (and their failure checks) are moot once decided.
+    Never raises: the decision is already committed, and a leftover must not report it as skipped."""
+    try:
+        from app.api.routes.demand import INCUBATION_DECISION_EVENT
+        ids = []
+        for p in (await db.scalars(select(AuditEvent.payload).where(
+                AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == incubation_id,
+                AuditEvent.event_type == INCUBATION_DECISION_EVENT))).all():
+            try:
+                ids.append(uuid.UUID((p or {}).get("task_id") or ""))
+            except ValueError:
+                continue
+        if not ids:
+            return
+        targets = (await db.execute(select(AgentDemand.id, AgentDemand.number).where(
+            or_(AgentDemand.id.in_(ids), AgentDemand.failure_check_source_id.in_(ids)),
+            AgentDemand.status != "archived", ~_busy()))).all()
+    except Exception:
+        await db.rollback()
+        logger.exception("Batch resolution: decision tasks of incubation #%s not looked up", number)
         return
-    open_rows = (await db.scalars(select(AgentDemand).where(
-        or_(AgentDemand.id.in_(ids), AgentDemand.failure_check_source_id.in_(ids)),
-        AgentDemand.status != "archived", ~_busy()))).all()
-    for row in open_rows:
+    await _archive_each(db, targets, f"Resolução em lote #{task_number} (MSG-080): incubação #{number} "
+                        f"{outcome}; esta decisão não é mais necessária.", actor)
+
+
+async def _archive_each(db: AsyncSession, targets, reason: str, actor: str) -> list[int]:
+    """Archive rows by (id, number), each re-read: a rollback expires every loaded instance, so
+    nothing loaded before one failure is read after it (independent review, 29/12/2026)."""
+    from app.core.demand_workflow import requires_reconciliation
+    closed = []
+    for row_id, row_number in targets:
         try:
-            await _decide(db, row, "archive",
-                          f"Resolução em lote #{task_number} (MSG-080): incubação #{number} {outcome}; "
-                          "esta decisão não é mais necessária.", actor)
-        except Exception:  # one leftover never undoes the decision already made
+            row = await db.get(AgentDemand, row_id, populate_existing=True)
+            if row is None or row.status == "archived" or requires_reconciliation(row):
+                continue  # an uncertain run waits for its reconciliation, never archived here
+            await _decide(db, row, "archive", reason, actor)
+            closed.append(row_number)
+        except Exception:
             await db.rollback()
-            logger.exception("Batch resolution: decision task #%s not archived", row.number)
+            logger.exception("Batch resolution: #%s not archived", row_number)
+    return closed
 
 
 async def supersede_failed_batches(db: AsyncSession, task_id: uuid.UUID, task_number: int) -> list[int]:
     """A batch that completed supersedes the ones that failed before it, and their failure checks:
     they asked for the same analysis, now done (29/12/2026, they were piling up in Travadas)."""
-    failed = (await db.scalars(select(AgentDemand).where(
-        AgentDemand.context_area.startswith(AREA_PREFIX), AgentDemand.id != task_id,
-        AgentDemand.number < task_number, AgentDemand.status != "archived",
-        AgentDemand.dispatch_status == "failed"))).all()
-    ids = [row.id for row in failed]
-    rows = failed + ((await db.scalars(select(AgentDemand).where(
-        AgentDemand.failure_check_source_id.in_(ids), AgentDemand.status != "archived", ~_busy()))).all()
-        if ids else [])
-    closed = []
-    for row in rows:
-        try:
-            await _decide(db, row, "archive", f"Superada pelo lote #{task_number} (MSG-080), que concluiu a "
-                          "mesma análise.", ACTOR)
-            closed.append(row.number)
-        except Exception:
-            await db.rollback()
-            logger.exception("Batch resolution: failed batch #%s not archived", row.number)
-    return closed
+    try:
+        failed = (await db.execute(select(AgentDemand.id, AgentDemand.number).where(
+            AgentDemand.context_area.startswith(AREA_PREFIX, autoescape=True), AgentDemand.id != task_id,
+            AgentDemand.number < task_number, AgentDemand.status != "archived",
+            AgentDemand.dispatch_status == "failed"))).all()
+        ids = [row_id for row_id, _ in failed]
+        checks = (await db.execute(select(AgentDemand.id, AgentDemand.number).where(
+            AgentDemand.failure_check_source_id.in_(ids), AgentDemand.status != "archived", ~_busy()))).all() if ids else []
+    except Exception:
+        await db.rollback()
+        logger.exception("Batch resolution: failed batches before #%s not looked up", task_number)
+        return []
+    return await _archive_each(db, list(failed) + list(checks),
+                               f"Superada pelo lote #{task_number} (MSG-080), que concluiu a mesma análise.", ACTOR)
 
 
 async def _locked(db: AsyncSession, demand_id: uuid.UUID) -> AgentDemand | None:

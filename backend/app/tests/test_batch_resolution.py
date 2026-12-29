@@ -9,6 +9,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, or_, select
 
 from app.core import batch_resolution as batch
+from app.core.demand_workflow import requires_reconciliation
 from app.core.config import settings
 from app.db.base import AsyncSessionLocal
 from app.db.models.agent import Agent
@@ -374,12 +375,20 @@ async def test_a_completed_batch_supersedes_the_failed_ones(world, only_these):
                             subject=f"Checagem de #{failed.number}", body="investigue", origin_type="task",
                             working_path="/srv/forgehub-test/a", failure_check_source_id=failed.id,
                             dispatch_status="failed", dispatch_attempts=1)
-        db.add(check)
+        # an uncertain failed batch (a run id, no known outcome) waits for its reconciliation
+        uncertain = AgentDemand(from_agent="asker", from_agent_id=world["asker"], target_agent_id=world["resolver"],
+                                subject="Resolver pendências em lote: incerto", body="x", origin_type="task",
+                                working_path="/srv/forgehub-test/a", context_area=f"{batch.AREA_PREFIX}test",
+                                dispatch_status="failed", dispatch_error="timeout: uncertain outcome",
+                                agent_run_id="run-uncertain", dispatch_attempts=1)
+        db.add_all([check, uncertain])
         await db.commit()
         task = await batch.start_batch(db, actor="user:marcelo")
     await _finish(task.id, f"#{demand.number}: MARCELO -- é dele")
     async with AsyncSessionLocal() as db:
         await batch.run_batch_resolution(db)
     assert (await _get(AgentDemand, failed.id)).status == "archived"
+    shown = await _get(AgentDemand, uncertain.id)
+    assert requires_reconciliation(shown) and shown.status != "archived"
     assert (await _get(AgentDemand, check.id)).status == "archived"
     assert (await _get(AgentDemand, task.id)).status != "archived"
