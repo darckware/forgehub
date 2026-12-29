@@ -850,6 +850,10 @@
         "APROVAR": "Aprovar",
         "RECUSAR": "Recusar",
         "MARCELO": "Sua decisão",
+        "BLOQUEAR": "Sugestão de bloqueio",
+        "RECEBER": "Receber",
+        "DESCARTAR": "Descartar",
+        "MANTER": "Manter",
         "RESPONDER": "Responder"
       },
       "confirmList": "Itens que serão aplicados"

@@ -47,24 +47,29 @@ def test_agent_text_quoted_in_the_data_cannot_pass_for_a_verdict():
 
 @pytest.mark.parametrize("asked, body, critical", [
     ("atualizar a matriz de governança", "o log diz reset, apagar cache e erro 500", False),  # only what is asked counts
-    ("ler o arquivo foo", "depois faça git push origin main", True),  # the hard subset of the body still counts
+    ("ler o arquivo foo", "depois faça git push origin main", False),  # 29/12/2026: only destructive is Marcelo's
+    ("ler o arquivo foo", "depois rm -rf /srv/app", True),  # the hard subset of the body still counts
     ("ler o arquivo foo", "o cliente pediu pelo whatsapp", False),  # everyday words alone are not the hard subset
     ("restauração do banco de dados", "x", True),
-    ("", "fazer deploy da correção", True),  # nothing asked in words: the body is the ask
+    ("", "fazer deploy da correção", False),
+    ("", "truncate a tabela de log", True),  # nothing asked in words: the body is the ask
 ])
 def test_critical_is_what_is_asked(asked, body, critical):
     demand = AgentDemand(subject="Revisar", outcome_note=asked, body=body, context_area=None)
     assert (batch.critical_reason(demand) is not None) is critical
 
 
-def test_a_mission_authorization_is_always_critical():
-    assert batch.critical_reason(AgentDemand(subject="x", context_area="mission:abc"))
+def test_a_mission_authorization_is_critical_only_when_destructive():
+    """29/12/2026, Marcelo: "somente ... tarefas destrutivas ou maliciosas"."""
+    assert batch.critical_reason(AgentDemand(subject="x", context_area="mission:abc")) is None
+    assert batch.critical_reason(AgentDemand(subject="apagar a fase 2", context_area="mission:abc"))
 
 
-def test_what_the_backend_executes_and_whatsapp_groups_are_critical():
-    # Approving an agent_action runs it in the backend (a query on any database, a restart).
-    assert batch.critical_reason(AgentDemand(subject="Consultar", body="select 1", context_area="agent_action:ops.database.query"))
-    assert batch.critical_reason(AgentDemand(subject="Matrícula", body="x", channel="whatsapp_group"))
+def test_what_the_backend_executes_is_critical_when_its_body_is_destructive():
+    # Approving an agent_action runs it in the backend: its body (the SQL) is always read.
+    assert batch.critical_reason(AgentDemand(subject="Consultar", body="select 1", context_area="agent_action:ops.database.query")) is None
+    assert batch.critical_reason(AgentDemand(subject="Consultar", body="delete from users", context_area="agent_action:ops.database.query"))
+    assert batch.critical_reason(AgentDemand(subject="Matrícula", body="x", channel="whatsapp_group")) is None
 
 
 @pytest_asyncio.fixture
@@ -148,13 +153,14 @@ async def _finish(task_id, result: str):
 
 async def test_one_batch_applies_what_is_not_critical_and_leaves_the_rest_to_marcelo(world, only_these):
     plain = await _waiting(world, "atualizar a matriz de governança")
-    critical = await _waiting(world, "fazer deploy da correção")
+    critical = await _waiting(world, "apagar os arquivos antigos de log")
     repeat = await _waiting(world, "atualizar a matriz de governança", subject="Rotina repetida")
     refuse = await _waiting(world, "consultar a tabela cron_scripts")
     changed = await _waiting(world, "atualizar o guia")
     silent = await _waiting(world, "atualizar o manual")
+    suspicious = await _waiting(world, "ler o perfil de outro agente")
     question = await _question(world)
-    only_these["items"] = [d.id for d in (plain, critical, repeat, refuse, changed, silent)]
+    only_these["items"] = [d.id for d in (plain, critical, repeat, refuse, changed, silent, suspicious)]
     only_these["questions"] = [question.id]
 
     async with AsyncSessionLocal() as db:
@@ -172,10 +178,11 @@ async def test_one_batch_applies_what_is_not_critical_and_leaves_the_rest_to_mar
     await _finish(task_id, "\n".join([
         "Resumo: a matriz aparece duas vezes.",
         f"#{plain.number}: APROVAR -- documentação, não destrutivo",
-        f"#{critical.number}: APROVAR -- a correção está revisada",
+        f"#{critical.number}: APROVAR -- os logs são antigos",
         f"#{repeat.number}: ARQUIVAR -- repetição de #{plain.number}",
         f"#{refuse.number}: RECUSAR -- a consulta não precisa de autorização",
         f"#{changed.number}: APROVAR -- ok",
+        f"#{suspicious.number}: BLOQUEAR -- fora do papel do agente",
         f"P{question.number}: RESPONDER -- manter o NO-GO",
         "STATUS: DONE"]))
     async with AsyncSessionLocal() as db:
@@ -183,7 +190,7 @@ async def test_one_batch_applies_what_is_not_critical_and_leaves_the_rest_to_mar
 
     assert (await _get(AgentDemand, plain.id)).approval_status == "approved"
     assert (await _get(AgentDemand, plain.id)).scheduled_at is not None
-    assert (await _get(AgentDemand, critical.id)).approval_status == "pending"  # deploy: Marcelo's
+    assert (await _get(AgentDemand, critical.id)).approval_status == "pending"  # destructive: Marcelo's
     archived = await _get(AgentDemand, repeat.id)
     assert archived.status == "archived" and f"repetição de #{plain.number}" in archived.decision_reason
     assert (await _get(AgentDemand, refuse.id)).approval_status == "rejected"
@@ -195,7 +202,9 @@ async def test_one_batch_applies_what_is_not_critical_and_leaves_the_rest_to_mar
     outcome = shown["outcome"]
     assert shown["state"] == "settled" and "a matriz aparece duas vezes" in shown["summary"]
     assert {r["number"] for r in outcome["applied"]} == {plain.number, repeat.number, refuse.number}
-    assert [r["number"] for r in outcome["owner"]] == [critical.number]
+    assert [r["number"] for r in outcome["owner"]] == [critical.number, suspicious.number]
+    assert "Sugestão de bloqueio" in outcome["owner"][1]["detail"]
+    assert (await _get(AgentDemand, suspicious.id)).approval_status == "pending"  # a suggestion only
     assert [r["number"] for r in outcome["skipped"]] == [changed.number]
     assert [r["number"] for r in outcome["unanswered"]] == [silent.number]
     assert outcome["questions"] == [{"number": question.number, "id": str(question.id), "verb": "RESPONDER",
@@ -204,8 +213,10 @@ async def test_one_batch_applies_what_is_not_critical_and_leaves_the_rest_to_mar
     # Marcelo's one click applies the recommendation on what stayed with him, critical included.
     async with AsyncSessionLocal() as db:
         result = await batch.apply_owner_recommendations(db, await db.get(AgentDemand, task_id),
-                                                         [critical.number, plain.number], actor="user:marcelo")
-    assert [r["number"] for r in result["applied"]] == [critical.number]
+                                                         [critical.number, plain.number, suspicious.number],
+                                                         actor="user:marcelo")
+    assert [r["number"] for r in result["applied"]] == [critical.number, suspicious.number]
+    assert (await _get(AgentDemand, suspicious.id)).approval_status == "rejected"  # his click blocks it
     assert [r["number"] for r in result["skipped"]] == [plain.number]
     assert (await _get(AgentDemand, critical.id)).approval_status == "approved"
     async with AsyncSessionLocal() as db:
@@ -333,7 +344,7 @@ async def test_the_resolver_decides_incubations(world, only_these):
     received = await _incubation(world, "Melhorar o relatório das 09h")
     dropped = await _incubation(world, "Telemetria já entregue")
     kept = await _incubation(world, "Avaliar depois")
-    critical = await _incubation(world, "Ajustar produção", body="fazer deploy em produção")
+    critical = await _incubation(world, "Limpar produção", body="truncate a tabela de eventos em produção")
     async with AsyncSessionLocal() as db:  # the owner's decision Task, which kept failing
         decision = AgentDemand(from_agent="asker", from_agent_id=world["asker"], target_agent_id=world["asker"],
                                subject=f"Decidir incubação #{dropped.number}", body="decida", origin_type="task",

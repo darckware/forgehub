@@ -850,6 +850,10 @@
         "APROVAR": "Approve",
         "RECUSAR": "Refuse",
         "MARCELO": "Your decision",
+        "BLOQUEAR": "Suggested block",
+        "RECEBER": "Receive",
+        "DESCARTAR": "Discard",
+        "MANTER": "Keep",
         "RESPONDER": "Answer"
       },
       "confirmList": "Items to be applied"
