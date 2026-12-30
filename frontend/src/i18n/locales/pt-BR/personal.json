@@ -537,20 +537,16 @@
       "incubation": "Incubações",
       "tasks": "Decisões das tarefas"
     },
-    "tabs": {
-      "label": "Abas de Decisões das tarefas",
-      "tasks": "Em andamento",
-      "decisionsCount": "Decisões ({{count}})",
-      "incubation": "Incubações",
-      "approvalsCount": "Aprovações ({{count}})",
-      "answersCount": "Respostas ({{count}})",
-      "queue": "Fila de execução"
+    "progress": {
+      "running": "Executando",
+      "queued": "Na fila",
+      "unscheduled": "Sem data para rodar"
     },
     "tabDescriptions": {
       "tasks": "O que está executando, na fila ou aguardando com data para seguir sozinho. Tarefas encerradas ficam em Mensagens.",
-      "decisions": "Só o que está travado e depende de você, com o motivo. Use Analisar para ver o contexto e o que cada ação faz. Aprovações e perguntas ficam nas abas próprias.",
+      "decisions": "Só o que está travado e depende de você, com o motivo. Use Analisar para ver o contexto e o que cada ação faz. Aprovações e perguntas têm os próprios cartões.",
       "incubation": "Decida quais ideias devem virar tarefas, aguardar uma nova data ou ser descartadas.",
-      "approvals": "Só o que espera a sua autorização: tarefas que pedem aprovação, aprovações Moodle, decisões de missão e conclusões de tarefas de projeto. Falhas de execução ficam em Decisões.",
+      "approvals": "Só o que espera a sua autorização: tarefas que pedem aprovação, aprovações Moodle, decisões de missão e conclusões de tarefas de projeto. Falhas de execução ficam em Travadas.",
       "answers": "Perguntas dos agentes que bloqueiam uma tarefa até você responder.",
       "queue": "A ordem em que as tarefas vão rodar: primeiro o que está executando agora, depois a fila na mesma ordem e com as mesmas regras do despachante (verificações de autorização primeiro, uma tarefa por agente, limite de execuções simultâneas)."
     },
@@ -614,7 +610,7 @@
       "questions_other": "{{total}} perguntas analisadas · {{archive}} sugeridas para arquivar",
       "questionsRunning": "Analisando perguntas…",
       "questionsFailed": "Análise das perguntas indisponível",
-      "disabled": "A análise automática das tarefas está desligada nesta instalação. O botão analisa só as perguntas (aba Respostas); as decisões continuam disponíveis.",
+      "disabled": "A análise automática das tarefas está desligada nesta instalação. O botão analisa só as perguntas (em Perguntas); as decisões continuam disponíveis.",
       "lastRun": "Última análise das tarefas, em {{date}}: {{processed}} de {{total}} verificadas · {{applied}} encaminhadas",
       "nothing": "Nada pendente para analisar neste escopo: nenhuma tarefa, incubação, aprovação ou pergunta."
     },
@@ -738,7 +734,7 @@
         "queue_stuck": "A tarefa está na fila há mais de 30 minutos e não começou.",
         "incubation_overdue": "O dono foi chamado a decidir esta incubação há mais de 3 dias e não decidiu.",
         "approval_pending": "Nada roda até você aprovar ou recusar.",
-        "blocking_question": "O agente fez uma pergunta e a tarefa espera a resposta (aba Respostas)."
+        "blocking_question": "O agente fez uma pergunta e a tarefa espera a resposta (em Perguntas)."
       },
       "consequence": {
         "reconcile": "Pergunta de novo ao executor como terminou a execução. Se ele confirmar, o resultado é registrado e a vaga do agente é liberada.",
@@ -825,6 +821,7 @@
       "runningState": "Em execução"
     },
     "batch": {
+      "result": "Resultado: {{owner}} para você, {{questions}} perguntas, {{applied}} aplicadas sozinhas",
       "title": "Resolução em lote",
       "description": "Porthus, Aramis ou Dartan analisam juntos tudo o que espera você: aprovações, tarefas travadas, incubações e perguntas. O que não é crítico é aplicado sozinho; o crítico e as perguntas ficam aqui como proposta para você confirmar.",
       "pending": "Agora: {{items}} tarefas e {{questions}} perguntas pendentes.",

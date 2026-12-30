@@ -10,7 +10,7 @@ import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentSecurityPanel } from "@/components/agentSecurity/AgentSecurityPanel";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
-import { QUESTION_FILTERS, SITUATIONS, WORK_TABS, useAgentTasksViewModel, workState, type QuestionFilter, type Situation, type WorkTab } from "@/hooks/useAgentTasksViewModel";
+import { QUESTION_FILTERS, SITUATIONS, useAgentTasksViewModel, workState, type QuestionFilter, type Situation, type WorkProgress } from "@/hooks/useAgentTasksViewModel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -19,6 +19,16 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Markdown } from "@/components/Markdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+
+/** "Em andamento" told running and queued work apart only in the Fila de execução tab (2026-12-29). */
+function ProgressCell({ progress, date }: { progress: WorkProgress; date: (value: string | null) => string }) {
+  const { t } = useTranslation("personal");
+  return <div className="min-w-44 space-y-1">
+    <Badge variant={progress.kind === "running" ? "default" : "outline"}>{t(`agentTasks.progress.${progress.kind}`)}</Badge>
+    {progress.kind === "running" && progress.since && <p className="text-xs text-muted-foreground">{t("agentTasks.brief.since", { date: date(progress.since) })}</p>}
+    {progress.kind === "queued" && <p className="text-xs text-muted-foreground">{t(`agentTasks.queue.states.${progress.state}`, { until: date(progress.until) })}</p>}
+  </div>;
+}
 
 export function AgentTasksTab() {
   const { t, i18n } = useTranslation("personal");
@@ -121,16 +131,6 @@ export function AgentTasksTab() {
     </ConfirmDialog>
   );
 
-  const tabLabel = (tab: WorkTab) => tab === "decisions" ? t("agentTasks.tabs.decisionsCount", { count: vm.decisionsCount })
-    : tab === "approvals" ? t("agentTasks.tabs.approvalsCount", { count: vm.approvalsCount })
-    : tab === "answers" ? t("agentTasks.tabs.answersCount", { count: vm.answersCount }) : t(`agentTasks.tabs.${tab}`);
-  // Same scrolling strip as components/ui/tabs.tsx on a phone; sits beside the button from sm up.
-  const tabStrip = <div role="tablist" aria-label={t("agentTasks.tabs.label")}
-    className="flex max-w-full gap-1 overflow-x-auto rounded-md bg-muted p-1 max-sm:w-full">
-    {WORK_TABS.map(tab => <button key={tab} type="button" role="tab" aria-selected={vm.tab === tab}
-      className={`shrink-0 whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 ${vm.tab === tab ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-      onClick={() => vm.setTab(tab)}>{tabLabel(tab)}</button>)}
-  </div>;
   const analysisButton = <Button aria-busy={vm.analysisBusy} disabled={vm.analysisBusy || vm.analysis.loading || vm.nothingToAnalyse || (vm.analysis.unavailable && vm.analysis.enabled !== false)} onClick={vm.runAnalysis}>
     {vm.analysisBusy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}{t("agentTasks.analysis.start")}</Button>;
   // The questions' share of the result, appended to the triage line.
@@ -215,8 +215,8 @@ export function AgentTasksTab() {
     <AgentSecurityPanel />
     {summaryStrip}
     <BatchResolutionView vm={batch} />
-    {batch.enabled ? <div className="flex flex-wrap items-center gap-2">{tabStrip}</div> : <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">{analysisButton}{tabStrip}</div>
+    {!batch.enabled && <div className="space-y-2">
+      {analysisButton}
       <p className="text-xs text-muted-foreground">{t(vm.tab === "answers" ? "agentTasks.analysis.scopeAnswers" : "agentTasks.analysis.scope")}</p>
       <div className="min-h-12 text-sm" aria-live="polite" aria-atomic="true">
         {vm.analysis.loading ? <p role="status">{t("agentTasks.analysis.loading")}</p>
@@ -285,7 +285,8 @@ export function AgentTasksTab() {
       : vm.query.isError ? <div role="alert"><p>{t("agentTasks.loadError")}</p><Button variant="outline" onClick={() => void vm.query.refetch()}>{t("agentTasks.retryLoad")}</Button></div>
       : <>
         <div className="overflow-x-auto rounded-md border">
-          <Table><TableHeader><TableRow>
+          {/* The server pages this list: one pager, and sorting only when every row is here (2026-12-29). */}
+          <Table paginate={false} sortable={vm.total <= vm.items.length}><TableHeader><TableRow>
             <TableHead><input ref={element => { if (element) element.indeterminate = vm.selectedIds.length > 0 && vm.selectedIds.length < shown.length; }} type="checkbox" aria-label={t("agentTasks.selectPage")} checked={shown.length > 0 && vm.selectedIds.length === shown.length} disabled={!shown.length} onChange={vm.togglePage} /></TableHead>
             <TableHead>{t("agentTasks.task")}</TableHead><TableHead>{t("agentTasks.owner")}</TableHead>
             <TableHead>{t("agentTasks.context")}</TableHead><TableHead>{t("agentTasks.state")}</TableHead><TableHead>{t(vm.group === "incubation" ? "agentTasks.deadline" : "agentTasks.nextCheck")}</TableHead><TableHead>{t("agentTasks.rowActions")}</TableHead>
@@ -304,8 +305,8 @@ export function AgentTasksTab() {
               <TableCell className={item.dispatch_status === "waiting_quota" || item.stuck ? "min-w-52" : undefined}>{item.stuck ? <div className="space-y-1">
                 <Badge variant="warning">{t(`agentTasks.stuck.${item.stuck.reason}`)}</Badge>
                 {item.stuck.since && <p className="text-xs text-muted-foreground">{t("agentTasks.brief.since", { date: date(item.stuck.since) })}</p>}
-              </div> : item.dispatch_status === "waiting_quota" ? <MessageLabels demand={item} /> : <Badge variant={["uncertain", "failed", "overdue"].includes(vm.state(item)) ? "warning" : "outline"}>{t(`agentTasks.states.${vm.state(item)}`)}</Badge>}</TableCell>
-              <TableCell className="whitespace-nowrap">{date(vm.group === "incubation" ? item.matures_at : vm.state(item) === "waiting" ? item.scheduled_at : null)}</TableCell>
+              </div> : item.dispatch_status === "waiting_quota" ? <MessageLabels demand={item} /> : vm.progress(item) ? <ProgressCell progress={vm.progress(item)!} date={date} /> : <Badge variant={["uncertain", "failed", "overdue"].includes(vm.state(item)) ? "warning" : "outline"}>{t(`agentTasks.states.${vm.state(item)}`)}</Badge>}</TableCell>
+              <TableCell className="whitespace-nowrap">{date(vm.group === "incubation" ? item.matures_at : vm.state(item) === "waiting" || vm.progress(item)?.kind === "queued" ? item.scheduled_at : null)}</TableCell>
               <TableCell onClick={e => e.stopPropagation()}><div className="flex flex-wrap gap-2">{item.status !== "archived" && <Button size="sm" variant={item.stuck ? "default" : "outline"}
                 aria-label={t("agentTasks.analyzeItem", { number: item.number })} onClick={() => vm.setBriefId(item.id)}><Sparkles className="mr-1 h-3.5 w-3.5" />{t("agentTasks.analyze")}</Button>}
                 <Button size="sm" variant="outline" disabled={!vm.allowed(item, item.status === "archived" ? "restore" : "archive")}

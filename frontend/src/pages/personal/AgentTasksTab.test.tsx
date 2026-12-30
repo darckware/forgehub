@@ -8,8 +8,8 @@ import { apiClient, ApiError } from "@/lib/api";
 import type { Demand } from "@/hooks/useDemands";
 import { AgentTasksTab } from "./AgentTasksTab";
 
-const mocks = vi.hoisted(() => ({ demands: vi.fn(), post: vi.fn(), approvals: vi.fn(), questions: vi.fn(), answerQuestion: vi.fn(), cancelQuestion: vi.fn(), questionAnalysis: vi.fn(), bulkCancel: vi.fn(), refetchAnalysis: vi.fn() }));
-vi.mock("@/hooks/useDemands", async importOriginal => ({ ...await importOriginal<object>(), useAgentWork: mocks.demands }));
+const mocks = vi.hoisted(() => ({ demands: vi.fn(), queue: vi.fn(), post: vi.fn(), approvals: vi.fn(), questions: vi.fn(), answerQuestion: vi.fn(), cancelQuestion: vi.fn(), questionAnalysis: vi.fn(), bulkCancel: vi.fn(), refetchAnalysis: vi.fn() }));
+vi.mock("@/hooks/useDemands", async importOriginal => ({ ...await importOriginal<object>(), useAgentWork: mocks.demands, useDispatchQueue: mocks.queue }));
 vi.mock("@/hooks/useAgent", () => ({ useAgents: () => ({ data: [] }), useStreamTelegramImprovePrompt: () => vi.fn() }));
 vi.mock("@/hooks/useProject", () => ({ useProjects: () => ({ data: [] }) }));
 vi.mock("@/hooks/useTask", () => ({ useTasks: () => ({ data: [] }), useTaskDependencies: () => ({ data: [] }) }));
@@ -35,6 +35,9 @@ function questionRow(id: string, text: string) {
     blocking: true, status: "pending", origin_demand_id: "work-1", created_at: "2026-11-13T00:00:00Z" };
 }
 
+const cards = () => screen.getByRole("group", { name: "Resumo das decisões das tarefas" });
+const card = (name: string) => within(cards()).getByRole("button", { name: new RegExp(`^${name}`) });
+
 function open(entry = "/personal?tab=agent-work") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[entry]}><AgentTasksTab /></MemoryRouter></QueryClientProvider>);
@@ -42,6 +45,7 @@ function open(entry = "/personal?tab=agent-work") {
 
 beforeEach(async () => {
   await i18n.changeLanguage("pt-BR");
+  mocks.queue.mockReturnValue({ data: undefined });
   mocks.approvals.mockReturnValue({ data: [] }); mocks.questions.mockReturnValue({ data: [] });
   mocks.bulkCancel.mockReset(); mocks.refetchAnalysis.mockReset();
   mocks.questionAnalysis.mockImplementation((enabled: boolean) => ({ data: undefined, isFetching: false, isError: false, refetch: mocks.refetchAnalysis, enabled }));
@@ -68,7 +72,7 @@ describe("operator deliberation", () => {
   });
   it("opens incubations on every open one while preserving promotion", () => {
     mocks.demands.mockReturnValue({ data: { items: [item({ origin_type: "incubation" })], total: 1, page: 1, counts: {}, contexts: [] } });
-    open(); fireEvent.click(screen.getByRole("tab", { name: "Incubações" }));
+    open(); fireEvent.click(card("Incubação"));
     expect(mocks.demands).toHaveBeenLastCalledWith(expect.objectContaining({ group: "incubation", view: "incubation" }), true);
     expect((screen.getByRole("combobox", { name: "Situação" }) as HTMLSelectElement).value).toBe("incubations");
     expect((screen.getByRole("combobox", { name: "Etapa da incubação" }) as HTMLSelectElement).value).toBe("incubation");
@@ -250,25 +254,42 @@ describe("operator deliberation", () => {
 
   it("links a promoted task by identity regardless of whether it has already left the queue", async () => {
     mocks.demands.mockReturnValue({ data: { items: [item({ origin_type: "incubation" })], total: 1, page: 1, page_size: 25, counts: {}, contexts: [] } });
-    open(); fireEvent.click(screen.getByRole("tab", { name: "Incubações" }));
+    open(); fireEvent.click(card("Incubação"));
     fireEvent.click(screen.getByRole("button", { name: /Revisar backup/ }));
     fireEvent.click(screen.getByRole("button", { name: "Transformar em tarefa" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Transformar em tarefa" }));
     expect(await screen.findByRole("link", { name: /Ver tarefa #42/ })).toHaveAttribute("href", "/demands?message=work-1");
   });
-  it("separates tasks, decisions, incubations, approvals and answers into peer tabs", async () => {
+  it("tells running from queued work, with why it waits, and keeps one pager", () => {
+    const work = (id: string, number: number, extra: object) => item({ id, number, subject: `Trabalho ${number}`, requires_approval: false, operator_state: "processing", ...extra } as Partial<Demand>);
+    mocks.demands.mockReturnValue({ data: { items: [
+      work("a", 1, { dispatch_status: "running", work_state: "running" }),
+      work("b", 2, { scheduled_at: "2026-12-29T12:00:00Z", work_state: "queued" }),
+      work("c", 3, { scheduled_at: null, work_state: "queued" }),
+      work("d", 4, { dispatch_status: "failed", work_state: "failed" }),
+    ], total: 30, page: 1, page_size: 25, counts: {}, contexts: [] }, isLoading: false, isError: false });
+    mocks.queue.mockReturnValue({ data: { queue: [{ id: "b", state: "agent_running", until: null }], running: [{ id: "a", dispatched_at: "2026-12-29T12:00:00Z" }], truncated: false } });
+    open();
+    const row = (number: number) => screen.getByRole("button", { name: new RegExp(`Trabalho ${number}`) }).closest("tr")!;
+    expect(row(1)).toHaveTextContent(/Executando.*29\/12\/2026/);
+    expect(row(2)).toHaveTextContent("Na filaAguarda o agente terminar a atual");
+    expect(row(3)).toHaveTextContent("Sem data para rodar");
+    expect(row(4)).toHaveTextContent("Em tratamento");
+    expect(screen.queryByText("Linhas por página")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Próxima" })).toBeEnabled();
+  });
+  it("separates tasks, decisions, incubations, approvals and answers, one card each", async () => {
     vi.spyOn(apiClient, "get").mockImplementation(async (url: string) => url === "/api/v1/personal/moodle-approvals" ? { items: [{}, {}], activity: [] } : []);
     mocks.demands.mockReturnValue({ data: { items: [item()], total: 1, page: 1, page_size: 25, counts: { stuck: 4, approvals_queue: 3 }, contexts: [] }, isLoading: false, isError: false });
     mocks.approvals.mockReturnValue({ data: [{ id: "req-1", target_type: "project_task", target_id: "task-1", requested_by_name: "Athos", created_at: "2026-11-13T00:00:00Z" },
       { id: "req-2", target_type: "project_plan", target_id: "plan-1", requested_by_name: "Athos", created_at: "2026-11-13T00:00:00Z" }] });
     mocks.questions.mockReturnValue({ data: [questionRow("question-1", "Which format?")], isLoading: false, isError: false });
     open();
-    expect(screen.queryByRole("tablist", { name: "Grupos de trabalho" })).not.toBeInTheDocument();
-    const strip = screen.getByRole("tablist", { name: "Abas de Decisões das tarefas" });
-    expect(strip.parentElement).toContainElement(screen.getByRole("button", { name: "Analisar todas" }));
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Analisar todas" })).toBeInTheDocument();
     // Aprovações = queue 3 + Moodle 2 + project_task approvals 1 (missions: not admin).
-    await waitFor(() => expect(within(strip).getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Em andamento", "Decisões (4)", "Incubações", "Aprovações (6)", "Respostas (1)"]));
-    expect(within(strip).getByRole("tab", { name: "Em andamento" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(within(cards()).getAllByRole("button").map(entry => entry.textContent)).toEqual(["Travadas4", "Aprovações6", "Perguntas1", "Incubação0", "Em andamento0", "Aguardando0"]));
+    expect(card("Em andamento")).toHaveAttribute("aria-pressed", "true");
     const taskView = screen.getByRole("combobox", { name: "Situação" }) as HTMLSelectElement;
     expect(taskView.value).toBe("running");
     expect(within(taskView).queryByRole("option", { name: /Sua decisão/ })).not.toBeInTheDocument();
@@ -279,12 +300,12 @@ describe("operator deliberation", () => {
     expect(screen.queryByText("Which format?")).not.toBeInTheDocument();
     expect(mocks.demands).toHaveBeenCalledWith({ group: "tasks", view: "approvals_queue", page: 1, page_size: 1 }, true);
 
-    fireEvent.click(within(strip).getByRole("tab", { name: "Decisões (4)" }));
-    expect(within(strip).getByRole("tab", { name: "Decisões (4)" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(card("Travadas"));
+    expect(card("Travadas")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("combobox", { name: "Situação" })).toHaveValue("stuck");
     expect(mocks.demands).toHaveBeenLastCalledWith(expect.objectContaining({ group: "decisions", view: "stuck" }), true);
 
-    fireEvent.click(within(strip).getByRole("tab", { name: "Aprovações (6)" }));
+    fireEvent.click(card("Aprovações"));
     expect(mocks.demands).toHaveBeenLastCalledWith({ group: "tasks", view: "approvals_queue", page: 1, page_size: 25 }, true);
     expect(screen.getByText("Tarefas aguardando sua autorização (3)")).toBeInTheDocument();
     expect(screen.getByRole("table")).toBeInTheDocument();
@@ -293,7 +314,7 @@ describe("operator deliberation", () => {
     expect(screen.getByText(/Aprovação da conclusão da tarefa: /)).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Situação" })).toHaveValue("approvals");
 
-    fireEvent.click(within(strip).getByRole("tab", { name: "Respostas (1)" }));
+    fireEvent.click(card("Perguntas"));
     expect(screen.getByText("Which format?")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
@@ -301,17 +322,16 @@ describe("operator deliberation", () => {
   it.each([
     ["/personal?tab=agent-work", "Em andamento"],
     ["/personal?tab=agent-work&workGroup=moodle", "Aprovações"],
-    ["/personal?tab=agent-work&workGroup=incubation", "Incubações"],
-    ["/personal?tab=agent-work&workView=incubation", "Incubações"],
-    ["/personal?tab=agent-work&workView=decision", "Decisões"],
-    ["/personal?tab=agent-work&workTab=decisions", "Decisões"],
+    ["/personal?tab=agent-work&workGroup=incubation", "Incubação"],
+    ["/personal?tab=agent-work&workView=incubation", "Incubação"],
+    ["/personal?tab=agent-work&workView=decision", "Travadas"],
+    ["/personal?tab=agent-work&workTab=decisions", "Travadas"],
     ["/personal?tab=agent-work&workTab=approvals", "Aprovações"],
-    ["/personal?tab=agent-work&workTab=answers", "Respostas"],
-    ["/personal?tab=agent-work&workGroup=tasks&questionId=question-1", "Respostas"],
-  ])("opens %s on the %s tab", (entry, tab) => {
+    ["/personal?tab=agent-work&workTab=answers", "Perguntas"],
+    ["/personal?tab=agent-work&workGroup=tasks&questionId=question-1", "Perguntas"],
+  ])("opens %s on the %s card", (entry, tab) => {
     open(entry);
-    const strip = screen.getByRole("tablist", { name: "Abas de Decisões das tarefas" });
-    expect(within(strip).getByRole("tab", { selected: true }).textContent).toMatch(new RegExp(`^${tab}`));
+    expect(within(cards()).getByRole("button", { pressed: true }).textContent).toMatch(new RegExp(`^${tab}`));
   });
 
   it("archives a question without an answer only after confirmation", async () => {
@@ -337,17 +357,17 @@ describe("operator deliberation", () => {
       { ...questionRow("question-4", "Answered already"), status: "answered" },
     ], isLoading: false, isError: false });
     open("/personal?tab=agent-work&workTab=answers");
-    expect(screen.getByRole("tab", { name: "Respostas (2)" })).toBeInTheDocument();
+    expect(card("Perguntas ?2")).toBeInTheDocument();
     const titles = screen.getAllByRole("heading", { level: 3 }).map(h => h.textContent ?? "").filter(text => text.includes("#"));
     expect(titles[0]).toMatch(/^Pergunta bloqueante #5/);
     expect(titles[1]).toMatch(/^Pergunta #3/);
     expect(screen.queryByText("Answered already")).not.toBeInTheDocument();
   });
 
-  it("opens a question link on Respostas with that card focused", () => {
+  it("opens a question link on Perguntas with that card focused", () => {
     mocks.questions.mockReturnValue({ data: [questionRow("question-9", "Which host?")], isLoading: false, isError: false });
     open("/personal?tab=agent-work&workTab=answers&questionId=question-9");
-    expect(screen.getByRole("tab", { name: "Respostas (1)" })).toHaveAttribute("aria-selected", "true");
+    expect(card("Perguntas ?1")).toHaveAttribute("aria-pressed", "true");
     expect(document.getElementById("operator-question-question-9")).toHaveFocus();
   });
 
@@ -478,7 +498,7 @@ describe("operator deliberation", () => {
   it("calls incubation promotion Transformar em tarefa and explains that it queues work", () => {
     mocks.demands.mockReturnValue({ data: { items: [item({ origin_type: "incubation" })], total: 1, page: 1, page_size: 25, counts: {}, contexts: [] } });
     open();
-    fireEvent.click(screen.getByRole("tab", { name: "Incubações" }));
+    fireEvent.click(card("Incubação"));
     fireEvent.click(screen.getByRole("button", { name: /Revisar backup/ }));
     fireEvent.click(screen.getByRole("button", { name: "Transformar em tarefa" }));
     expect(within(screen.getByRole("dialog")).getByText(/entrará na fila/)).toBeInTheDocument();

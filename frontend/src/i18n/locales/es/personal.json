@@ -537,20 +537,16 @@
       "incubation": "Incubaciones",
       "tasks": "Decisiones de las tareas"
     },
-    "tabs": {
-      "label": "Pestañas de Decisiones de las tareas",
-      "tasks": "En curso",
-      "decisionsCount": "Decisiones ({{count}})",
-      "incubation": "Incubaciones",
-      "approvalsCount": "Aprobaciones ({{count}})",
-      "answersCount": "Respuestas ({{count}})",
-      "queue": "Cola de ejecución"
+    "progress": {
+      "running": "Ejecutando",
+      "queued": "En cola",
+      "unscheduled": "Sin fecha para ejecutarse"
     },
     "tabDescriptions": {
       "tasks": "Lo que se está ejecutando, en cola o esperando con fecha para seguir solo. Las tareas cerradas quedan en Mensajes.",
-      "decisions": "Solo lo que está trabado y depende de usted, con el motivo. Use Analizar para ver el contexto y qué hace cada acción. Aprobaciones y preguntas tienen sus pestañas.",
+      "decisions": "Solo lo que está trabado y depende de usted, con el motivo. Use Analizar para ver el contexto y qué hace cada acción. Aprobaciones y preguntas tienen sus propias tarjetas.",
       "incubation": "Decide qué ideas deben convertirse en tareas, esperar una nueva fecha o descartarse.",
-      "approvals": "Solo lo que espera tu autorización: tareas que piden aprobación, aprobaciones Moodle, decisiones de misión y conclusiones de tareas de proyecto. Los fallos de ejecución están en Decisiones.",
+      "approvals": "Solo lo que espera tu autorización: tareas que piden aprobación, aprobaciones Moodle, decisiones de misión y conclusiones de tareas de proyecto. Los fallos de ejecución están en Trabadas.",
       "answers": "Preguntas de los agentes que bloquean una tarea hasta que respondas.",
       "queue": "El orden en que se ejecutarán las tareas: lo que se ejecuta ahora y luego la cola en el mismo orden y con las mismas reglas del despachador (verificaciones de autorización primero, una tarea por agente, límite de ejecuciones simultáneas)."
     },
@@ -614,7 +610,7 @@
       "questions_other": "{{total}} preguntas analizadas · {{archive}} sugeridas para archivar",
       "questionsRunning": "Analizando preguntas…",
       "questionsFailed": "Análisis de preguntas no disponible",
-      "disabled": "El análisis automático de las tareas está desactivado en esta instalación. El botón analiza solo las preguntas (pestaña Respuestas); las decisiones siguen disponibles.",
+      "disabled": "El análisis automático de las tareas está desactivado en esta instalación. El botón analiza solo las preguntas (en Preguntas); las decisiones siguen disponibles.",
       "lastRun": "Último análisis de las tareas, el {{date}}: {{processed}} de {{total}} verificadas · {{applied}} encaminadas",
       "nothing": "Nada pendiente que analizar en este ámbito: ninguna tarea, incubación, aprobación o pregunta."
     },
@@ -738,7 +734,7 @@
         "queue_stuck": "La tarea lleva más de 30 minutos en cola y no empezó.",
         "incubation_overdue": "Se pidió al dueño decidir esta incubación hace más de 3 días y no decidió.",
         "approval_pending": "Nada se ejecuta hasta que usted apruebe o rechace.",
-        "blocking_question": "El agente hizo una pregunta y la tarea espera la respuesta (pestaña Respuestas)."
+        "blocking_question": "El agente hizo una pregunta y la tarea espera la respuesta (en Preguntas)."
       },
       "consequence": {
         "reconcile": "Pregunta de nuevo al ejecutor cómo terminó la ejecución. Si lo confirma, se registra el resultado y se libera el lugar del agente.",
@@ -825,6 +821,7 @@
       "runningState": "En ejecución"
     },
     "batch": {
+      "result": "Resultado: {{owner}} para usted, {{questions}} preguntas, {{applied}} aplicadas solas",
       "title": "Resolución en lote",
       "description": "Porthus, Aramis o Dartan analizan juntos todo lo que te espera: aprobaciones, tareas trabadas, incubaciones y preguntas. Lo que no es crítico se aplica solo; lo crítico y las preguntas quedan aquí como propuesta para que confirmes.",
       "pending": "Ahora: {{items}} tareas y {{questions}} preguntas pendientes.",
