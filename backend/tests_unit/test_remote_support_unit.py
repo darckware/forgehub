@@ -181,6 +181,12 @@ def test_all_hardened_scripts_and_helpers():
 
     assert "Get-AuthenticodeSignature" in by_key["tailscale_install:windows"]["content"]
     assert "401 Unauthorized" in by_key["tailscale_install:windows"]["content"]
+    assert "Get-FileHash -LiteralPath $setup -Algorithm SHA256" in by_key["rustdesk_install:windows"]["content"]
+    assert "PURSLANE" in by_key["rustdesk_install:windows"]["content"]
+    assert "Set-RustDeskRouterRoute" in by_key["remote_access_install:windows"]["content"]
+    for spec in SYSTEM_SCRIPTS:
+        assert "github.com/darckware/darckware-remote" not in spec["content"], f"{spec['system_key']} still fetches darckware-remote"
+        assert "darckware-remote" not in (spec.get("description") or ""), f"{spec['system_key']} description still mentions darckware-remote"
     assert "Darckware-SSH-Tailscale" in by_key["ssh_diagnostic:windows"]["content"]
     assert "nft list tables" in by_key["ssh_diagnostic:linux"]["content"]
     assert "iptables -S INPUT" in by_key["ssh_diagnostic:linux"]["content"]
