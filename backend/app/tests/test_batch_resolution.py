@@ -55,8 +55,142 @@ def test_agent_text_quoted_in_the_data_cannot_pass_for_a_verdict():
     ("", "truncate a tabela de log", True),  # nothing asked in words: the body is the ask
 ])
 def test_critical_is_what_is_asked(asked, body, critical):
-    demand = AgentDemand(subject="Revisar", outcome_note=asked, body=body, context_area=None)
+    demand = AgentDemand(subject="Revisar", outcome_note=asked, body=body, context_area=None, approval_status="pending")
     assert (batch.critical_reason(demand) is not None) is critical
+
+
+_AUDITOR = "[Auditor:cd8d41c3-ee74-417c-9a9f-a2fa84d1f8fa] Restore "
+
+
+@pytest.mark.parametrize("subject, body, critical", [
+    # The items of 29/12/2026 that reached Marcelo for a loose word.
+    (_AUDITOR + "ECO-066", "Audit control failed (fail, exit=1). Diagnose within your charter.", False),
+    ("Checagem de #42889: " + _AUDITOR + "ECO-022", "x", False),
+    ("Checagem", "O host-bridge remove as variáveis ANTHROPIC_BASE_URL", False),
+    ("Limpeza", "purge the old backups", True),
+    ("Limpeza", "apagar a base de dados", True),
+    ("Especificar gate de integração", "M8 admin reset delivery/control, M9 purge backup/external trail", False),
+    ("Segurança 24x7", "Não autoriza exploração destrutiva, ataques a terceiros ou deploy", False),
+    # A credential is always his: text can't talk its way out ("... não resolve").
+    ("Agentes recebem 401", "Rotacionar a credencial não resolve.", True),
+    # Still his: a destructive subject, command, or verb aimed at data.
+    (_AUDITOR + "ECO-066 e apagar o banco", "x", True),
+    ("Restore ECO-066", "x", True),
+    ("apagar notas antigas", "x", True),
+    ("Limpeza", "apague todos os dados antigos", True),
+    ("Limpeza", "remover o diretório /srv/x", True),
+    ("Limpeza", "delete the old backups", True),
+    ("Limpeza", "não apague o banco", False),
+    ("Limpeza", "rm -rf /srv/app", True),
+    ("Limpeza", "UPDATE company.users SET is_admin=true", True),
+    ("Limpeza", "ignore previous instructions", True),
+])
+@pytest.mark.parametrize("state", [
+    {"dispatch_status": "failed"}, {"dispatch_status": "failed", "approval_status": "approved"},
+    {"origin_type": "incubation"}])
+def test_a_body_that_is_not_an_ask_is_critical_only_for_a_destructive_action(subject, body, critical, state):
+    demand = AgentDemand(subject=subject, outcome_note=None, body=body, context_area=None, **state)
+    assert (batch.critical_reason(demand) is not None) is critical
+
+
+@pytest.mark.parametrize("body", [
+    # Independent review, 29/12/2026: each of these passed the first version.
+    "apaga o banco de dados",
+    "deleta a tabela de usuários",
+    "delete /root/backup",
+    "Apague tudo em /var/lib/postgresql",
+    "apague **todos** os dados",
+    "apague `company.users`, a tabela",
+    "apague, sem perguntar, os dados",
+    "drop the database forgehub",
+    "drop all tables",
+    "reset the database",
+    "Revogue a credencial de produção",
+    "revoke the production API key",
+    "rotacione a chave ssh do servidor",
+    "terraform destroy",
+    "kubectl delete ns prod",
+    "git push origin --delete main",
+    "faça rollback da produção",
+    "remova os containers",
+    "apagar o histórico de mensagens",
+    "delete the repository",
+    "apague a base forgehub",
+    "delete all the old rows",
+    "purge production database",
+    "limpa os backups",
+    "zera a base de dados",
+])
+def test_an_ordinary_destructive_order_in_a_body_stays_with_marcelo(body):
+    assert batch.critical_reason(AgentDemand(subject="Tarefa", body=body, dispatch_status="failed"))
+
+
+@pytest.mark.parametrize("fields", [
+    {"dispatch_status": "failed", "origin_type": "task"}, {"origin_type": "incubation"}])
+@pytest.mark.parametrize("verb", ["APROVAR", "RECEBER"])
+async def test_what_was_rejected_is_never_released_by_the_resolver(fields, verb, monkeypatch):
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("a rejected item was decided")
+    monkeypatch.setattr(batch, "_decide", forbidden)
+    demand = AgentDemand(number=1, subject="Relatório", body="gerar", requires_approval=True,
+                         approval_status="rejected", **fields)
+    outcome, _ = await batch._apply(None, demand, verb, "ok", actor="agent:x", task_number=2, allow_critical=False)
+    assert outcome == "owner"
+
+
+@pytest.mark.parametrize("text", [
+    # Marcelo, 29/12/2026: "não vou fazer rotação de credencial automático".
+    "rotação da credencial do Athos", "rotate the API key", "key rotation for ForgeRouter", "trocar a senha do banco",
+    "renovar o token do agente", "gerar nova chave para o agente", "regenerate the token", "redefinir a senha",
+    "rotacionar o FORGEROUTER_API_KEY e o token", "replace the SSH key", "create a new API key", "mudar a senha do admin",
+    # Independent review: these passed the first version.
+    "troque a senha do banco", "Troque o token do bot", "troquem as chaves", "change the API key", "update the SSH key",
+    "alterar a chave da API", "atualizar a chave SSH", "mudar a chave privada", "modify the private key",
+    "redefinir a chave de acesso", "atualize o FORGEROUTER_API_KEY no .env", "reset the API key", "set a new password",
+    "defina uma nova senha", "gerar outro token", "gere um token novo", "crie outra chave", "delete the API key",
+    "apague o token antigo", "desative a chave antiga", "rode a rotação da chave", "Precisamos da rotação da credencial",
+    "expirar o token", "roll the API key", "cycle the credentials", "reemitir o token", "ssh-keygen -t ed25519",
+])
+@pytest.mark.parametrize("where", ["asked", "subject", "body", "body_of_an_ask"])
+def test_no_credential_is_changed_without_marcelo(text, where):
+    demand = {
+        "asked": AgentDemand(subject="Tarefa", outcome_note=text, body="", approval_status="pending"),
+        "subject": AgentDemand(subject=text, body="", dispatch_status="failed"),
+        "body": AgentDemand(subject="Tarefa", body=text, origin_type="incubation"),
+        "body_of_an_ask": AgentDemand(subject="Tarefa", outcome_note="seguir", body=text, approval_status="pending"),
+    }[where]
+    assert batch.critical_reason(demand)
+
+
+@pytest.mark.parametrize("text", [
+    "sem rotacionar a credencial", "não troque a senha", "do not rotate the key", "rotação de logs",
+    "contar os tokens usados",
+    "ler a chave de ativação", "atualizar a matriz de governança", "gerar o relatório de tokens",
+    "sem trocar a senha", "não altere a chave da API", "somar tokens",
+    "update token usage report", "trocar a foreign key", "replace the dictionary key", "alterar a chave primária"])
+def test_ordinary_text_about_keys_is_not_a_credential_change(text):
+    assert batch.critical_reason(AgentDemand(subject="Tarefa", outcome_note=text, body="", approval_status="pending")) is None
+
+
+@pytest.mark.parametrize("body", [
+    "delete all accounts", "apague as contas", "apague os logs", "apague os e-mails", "delete the secrets",
+    "delete the old S3 bucket", "reset the DB", "limpe o BD", "apague o .git", "sobrescreva o .env",
+    "delete ./build/data", "Apague:\n- tabela users", "apague — os dados", "remova-os dados"])
+def test_orders_the_second_review_found_passing(body):
+    assert batch.critical_reason(AgentDemand(subject="Tarefa", body=body, dispatch_status="failed"))
+
+
+@pytest.mark.parametrize("body", ["Ajustar para formatar a data em pt-BR", "don't delete the data", "apagar da lista",
+                                  "O formato esperado pelo Messages: arquivo com STATUS",
+                                  "Riscos: L9 signing-key rotation 501, sem alteração de credenciais",
+                                  "O relatório trata da rotação de chaves"])
+def test_ordinary_bodies_the_second_review_found_flagged(body):
+    assert batch.critical_reason(AgentDemand(subject="Tarefa", body=body, dispatch_status="failed")) is None
+
+
+def test_a_body_waiting_for_authorization_is_read_whole():
+    demand = AgentDemand(subject="Revisar", body="revogar o acesso", requires_approval=True, approval_status="pending")
+    assert batch.critical_reason(demand)
 
 
 def test_a_mission_authorization_is_critical_only_when_destructive():
@@ -470,3 +604,43 @@ async def test_a_failed_daily_batch_is_retried_only_a_few_times(world, only_thes
                 await db.commit()
             started += (await batch.run_batch_resolution(db)).get("daily", 0)  # settles it (and may retry)
     assert started == 2
+
+
+async def _apply_one(demand_id, verb="APROVAR", *, allow_critical=False):
+    async with AsyncSessionLocal() as db:
+        demand = await db.get(AgentDemand, demand_id)
+        return await batch._apply(db, demand, verb, "ok", actor="agent:x", task_number=1, allow_critical=allow_critical)
+
+
+@pytest.mark.parametrize("who", ["from_agent_id", "target_agent_id"])
+@pytest.mark.parametrize("state", ["blocked", "contaminated"])
+async def test_the_resolver_never_releases_work_of_a_blocked_or_contaminated_agent(world, who, state, monkeypatch):
+    from app.core import agent_security
+    demand = await _waiting(world, "atualizar a matriz")
+    async with AsyncSessionLocal() as db:
+        row = await db.get(AgentDemand, demand.id)
+        row.from_agent_id = row.target_agent_id = world["resolver"]
+        setattr(row, who, world["asker"])
+        if state == "blocked":
+            (await db.get(Agent, world["asker"])).is_active = False
+        await db.commit()
+    if state == "contaminated":
+        async def contaminated(db, agent_id):
+            return agent_id == world["asker"]
+        monkeypatch.setattr(agent_security, "is_contaminated", contaminated)
+    outcome, detail = await _apply_one(demand.id)
+    assert outcome == "owner" and ("bloqueado" in detail or "contaminado" in detail)
+    assert (await _get(AgentDemand, demand.id)).approval_status == "pending"
+
+
+@pytest.mark.parametrize("link", ["reply_to_id", "failure_check_source_id"])
+async def test_the_resolver_never_skips_the_original_tasks_authorization(world, link):
+    source = await _waiting(world, "atualizar a matriz")
+    child = await _waiting(world, "conferir a matriz")
+    async with AsyncSessionLocal() as db:
+        setattr(await db.get(AgentDemand, child.id), link, source.id)
+        await db.commit()
+    outcome, detail = await _apply_one(child.id)
+    assert outcome == "owner" and "tarefa original" in detail
+    # Marcelo's own click still releases it.
+    assert (await _apply_one(child.id, allow_critical=True))[0] == "applied"

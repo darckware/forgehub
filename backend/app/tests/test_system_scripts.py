@@ -621,13 +621,14 @@ def test_log_file_mode_drops_cron_lines(tmp_path):
 
 @pytest.mark.parametrize("key", ["rustdesk_install:windows", "remote_access_install:windows"])
 def test_windows_rustdesk_server_is_applied_by_forgehub_after_the_installer(key):
-    """2026-11-15: the public installer stopped at its service wait and never configured the server
-    (blank ID/Relay/Key). ForgeHub now ensures the service and applies the server itself, before the ID."""
+    """ForgeHub installs the official RustDesk binary directly (SHA-256 + Authenticode)
+    and ensures the service and Darckware server options before reading the ID."""
     content = next(s for s in SYSTEM_SCRIPTS if s["system_key"] == key)["content"]
-    install = content.index("Invoke-Installer $installerArgs")
+    install = content.index("Install-RustDeskOfficial $sec")
     configure = content.index("Initialize-RustDeskServer", install)
     get_id = content.index("$id = Get-RustDeskId", configure)
     assert install < configure < get_id
+    assert "darckware-remote" not in content
     assert "'--install-service'" in content
     for option in ("custom-rendezvous-server", "relay-server", "'key'"):
         assert option in content
@@ -642,14 +643,9 @@ def test_windows_rustdesk_install_verifies_the_public_key_applied_to_the_service
     assert "Invoke-RustDesk @('--option', $option.Name)" in content
     assert "$current.Out -cne $option.Value" in content
     assert "RustDesk nao confirmou a chave publica" in content
-    assert content.count("$cfg.rustdesk.idServer = $RUSTDESK_ID_SERVER") == 1
-    assert content.count("$cfg.rustdesk.relayServer = $RUSTDESK_RELAY_SERVER") == 1
-    assert content.count("$cfg.rustdesk.publicKey = $RUSTDESK_KEY") == 1
-    helper = content.index("function Set-RustDeskDeploymentConfig")
-    call = content.index("$cfg = Set-RustDeskDeploymentConfig", helper)
-    install = content.index("Invoke-Installer $installerArgs")
-    assert helper < call < install
-    assert "Initialize-RustDeskServer $installerConfigured" in content
+    assert "Get-FileHash -LiteralPath $setup -Algorithm SHA256" in content
+    assert "PURSLANE" in content
+    assert "Initialize-RustDeskServer $false" in content
     assert "Set-RustDeskAccessMode" in content
     access_mode = content[content.index("function Set-RustDeskAccessMode"):content.index("function Get-RustDeskId")]
     assert "$password = Invoke-RustDesk @('--password', $RUSTDESK_PASSWORD)" in access_mode
@@ -659,7 +655,7 @@ def test_windows_rustdesk_install_verifies_the_public_key_applied_to_the_service
 def test_windows_rustdesk_install_fails_fast_without_administrator_rights():
     content = next(s for s in SYSTEM_SCRIPTS if s["system_key"] == "rustdesk_install:windows")["content"]
     admin_check = content.index("$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)")
-    installer = content.index("function Invoke-Installer")
+    installer = content.index("function Install-RustDeskOfficial")
     assert admin_check < installer
 
 
@@ -692,4 +688,5 @@ def test_remote_access_installer_display_name(key):
 
 def test_a_tailscale_failure_still_fails_the_combined_install():
     content = next(s for s in SYSTEM_SCRIPTS if s["system_key"] == "remote_access_install:windows")["content"]
-    assert 'if ($installerError -and $wantTs) { throw' in content
+    assert "Install-AndConnectTailscale $TAILSCALE_AUTHKEY $hn $sec" in content
+    assert "Set-RustDeskRouterRoute $RUSTDESK_ID_SERVER $ROUTER_IP" in content

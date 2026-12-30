@@ -109,7 +109,8 @@ def check_kb_layout() -> Result:
     expected += [KB / "shared" / p for p in ("decisions", "discoveries", "inbox", "runbooks")]
     missing = [str(p) for p in expected if not p.is_dir()]
     allowed_roots = set((*CORE_PROFILES, *EXTERNAL_KB, *OTHER_KB_ROOTS, "shared"))
-    unexpected = sorted(p.name for p in KB.iterdir() if p.is_dir() and p.name not in allowed_roots)
+    # The root .git is the private GitHub sync's repository, which ECO-075 requires; nothing else is ignored.
+    unexpected = sorted(p.name for p in KB.iterdir() if p.is_dir() and p.name not in allowed_roots | {".git"})
     if missing or unexpected:
         return fail(f"Knowledge Base drift: missing={missing}, unexpected={unexpected}")
     return ok(f"Knowledge Base layout valid ({len(allowed_roots)} active roots)")
@@ -1846,6 +1847,160 @@ def check_hermes_agents_repo() -> Result:
     )
 
 
+# ------------------------------------- Foundation & Knowledge Base Git repos & sync crons (ECO-075)
+MEMORY_REPO_SPECS = (
+    (
+        "hermes-foundation",
+        Path("/root/memory/foundation"),
+        "darckware/hermes-foundation",
+        "foundation_secret_scan.py",
+        "sync_foundation.sh",
+    ),
+    (
+        "hermes-knowledge-base",
+        Path("/root/memory/knowledge_base"),
+        "darckware/hermes-knowledge-base",
+        "kb_secret_scan.py",
+        "sync_knowledge_base.sh",
+    ),
+)
+
+
+def memory_repos_findings(
+    specs: list[dict],
+    cron_jobs: list[dict] | None,
+) -> list[str]:
+    """Pure validator for ECO-075: Foundation and Knowledge Base Git repos, hooks, scanners, and sync crons."""
+    findings: list[str] = []
+    for spec in specs:
+        label = spec["label"]
+        repo_root = Path(spec["repo_root"])
+        expected_remote = spec["expected_remote"]
+        origin_url = spec.get("origin_url") or ""
+        athos_script = Path(spec["athos_script"])
+        script_name = spec["script_name"]
+        secret_scan_ok = spec.get("secret_scan_ok", True)
+        secret_scan_error = spec.get("secret_scan_error")
+
+        if not os.path.lexists(repo_root):
+            findings.append(f"{label}: repository missing: {repo_root}")
+        elif repo_root.is_symlink():
+            findings.append(f"{label}: repository must not be a symlink: {repo_root}")
+        elif not repo_root.is_dir():
+            findings.append(f"{label}: repository is not a directory: {repo_root}")
+        else:
+            if not (repo_root / ".git").is_dir():
+                findings.append(f"{label}: not a git repository: {repo_root}")
+            if expected_remote not in origin_url:
+                findings.append(f"{label}: origin remote missing or unexpected (expected {expected_remote})")
+            hook = repo_root / ".git" / "hooks" / "pre-commit"
+            if hook.is_symlink() or not hook.is_file() or not os.access(hook, os.X_OK):
+                findings.append(f"{label}: pre-commit hook missing, symlinked, or not executable: {hook}")
+            for dirpath, dirnames, filenames in os.walk(repo_root, followlinks=False):
+                current = Path(dirpath)
+                if ".git" in dirnames:
+                    dirnames.remove(".git")
+                for name in list(dirnames):
+                    child = current / name
+                    if child.is_symlink():
+                        findings.append(f"{label}: forbidden symlink: {child}")
+                        dirnames.remove(name)
+                    elif _is_forbidden_agent_repo_entry(name):
+                        findings.append(f"{label}: forbidden directory: {child}")
+                        dirnames.remove(name)
+                for name in filenames:
+                    child = current / name
+                    if child.is_symlink():
+                        findings.append(f"{label}: forbidden symlink: {child}")
+                    elif _is_forbidden_agent_repo_entry(name):
+                        findings.append(f"{label}: forbidden file: {child}")
+
+        if not secret_scan_ok:
+            findings.append(f"{label}: secret_scan failed: {secret_scan_error or 'potential secret detected'}")
+
+        if athos_script.is_symlink() or not athos_script.is_file() or not os.access(athos_script, os.X_OK):
+            findings.append(f"{label}: Athos sync script missing, symlinked, or not executable: {athos_script}")
+
+        if cron_jobs is None:
+            findings.append(f"{label}: Athos cron jobs.json unreadable")
+        else:
+            matches = [j for j in cron_jobs if j.get("script") == script_name]
+            if not matches:
+                findings.append(f"{label}: no Hermes cron job references {script_name}")
+            else:
+                active = [
+                    j
+                    for j in matches
+                    if j.get("enabled", False) and str(j.get("state") or "").lower() != "paused"
+                ]
+                if not active:
+                    job = matches[0]
+                    if str(job.get("state") or "").lower() == "paused":
+                        findings.append(f"{label}: cron job '{job.get('name', script_name)}' is paused")
+                    else:
+                        findings.append(f"{label}: cron job '{job.get('name', script_name)}' is disabled")
+                for job in active or matches[:1]:
+                    last_status = str(job.get("last_status") or "").lower()
+                    if last_status in ("error", "failed"):
+                        findings.append(f"{label}: cron job '{job.get('name', script_name)}' latest run failed")
+
+    return findings
+
+
+def check_memory_repos() -> Result:
+    """ECO-075: Foundation and Knowledge Base Git repos are secret-free, non-symlinked, hooked and synced by cron."""
+    import json
+
+    try:
+        scripts_dir = HERMES / "profiles" / "athos" / "scripts"
+        evaluated_specs: list[dict] = []
+        for label, repo_root, expected_remote, scanner_name, sync_script_name in MEMORY_REPO_SPECS:
+            scanner = scripts_dir / scanner_name
+            if repo_root.is_symlink():
+                secret_ok = False
+                secret_err = f"refused to scan symlinked repo {repo_root}"
+            elif scanner.is_symlink() or not scanner.is_file():
+                secret_ok = False
+                secret_err = f"missing or symlinked {scanner}"
+            else:
+                proc = run(["python3", str(scanner)], timeout=30)
+                secret_ok = proc.returncode == 0
+                secret_err = None if secret_ok else (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:200]
+
+            origin_url = ""
+            if (repo_root / ".git").is_dir() and not repo_root.is_symlink():
+                rem = run(["git", "-C", str(repo_root), "remote", "get-url", "origin"], timeout=10)
+                if rem.returncode == 0:
+                    origin_url = rem.stdout.strip()
+
+            evaluated_specs.append(
+                {
+                    "label": label,
+                    "repo_root": repo_root,
+                    "expected_remote": expected_remote,
+                    "origin_url": origin_url,
+                    "athos_script": scripts_dir / sync_script_name,
+                    "script_name": sync_script_name,
+                    "secret_scan_ok": secret_ok,
+                    "secret_scan_error": secret_err,
+                }
+            )
+
+        jobs_path = HERMES / "profiles" / "athos" / "cron" / "jobs.json"
+        cron_jobs: list[dict] | None = None
+        if jobs_path.is_file():
+            raw = json.loads(jobs_path.read_text(encoding="utf-8"))
+            cron_jobs = raw.get("jobs", []) if isinstance(raw, dict) else None
+
+        findings = memory_repos_findings(evaluated_specs, cron_jobs)
+    except Exception as exc:
+        return fail(f"foundation/knowledge_base audit not verified: {type(exc).__name__}")
+    return _findings_result(
+        findings,
+        "Foundation and Knowledge Base Git repos clean (0 secrets, no symlinks), pre-commit active, remotes & sync crons healthy",
+    )
+
+
 def check_module_health(name: str) -> Result:
     # Release source first; deployed profile scripts may load the helper next
     # to themselves. No dependency on an accidentally installed older profile.
@@ -1958,6 +2113,7 @@ CHECKS = {
     "ECO-072": check_versioned_runtime_sources,
     "ECO-073": check_external_agents_limited,
     "ECO-074": check_hermes_agents_repo,
+    "ECO-075": check_memory_repos,
     "ECO-076": lambda: check_module_health("message_controls"),
     "ECO-077": lambda: check_module_health("routine_archived"),
 }

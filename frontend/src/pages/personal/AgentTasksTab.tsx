@@ -10,7 +10,7 @@ import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentSecurityPanel } from "@/components/agentSecurity/AgentSecurityPanel";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
-import { QUESTION_FILTERS, WORK_TABS, useAgentTasksViewModel, workState, type QuestionFilter, type WorkTab } from "@/hooks/useAgentTasksViewModel";
+import { QUESTION_FILTERS, SITUATIONS, useAgentTasksViewModel, workState, type QuestionFilter, type Situation, type WorkProgress } from "@/hooks/useAgentTasksViewModel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -19,6 +19,16 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Markdown } from "@/components/Markdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+
+/** "Em andamento" told running and queued work apart only in the Fila de execução tab (2026-12-29). */
+function ProgressCell({ progress, date }: { progress: WorkProgress; date: (value: string | null) => string }) {
+  const { t } = useTranslation("personal");
+  return <div className="min-w-44 space-y-1">
+    <Badge variant={progress.kind === "running" ? "default" : "outline"}>{t(`agentTasks.progress.${progress.kind}`)}</Badge>
+    {progress.kind === "running" && progress.since && <p className="text-xs text-muted-foreground">{t("agentTasks.brief.since", { date: date(progress.since) })}</p>}
+    {progress.kind === "queued" && <p className="text-xs text-muted-foreground">{t(`agentTasks.queue.states.${progress.state}`, { until: date(progress.until) })}</p>}
+  </div>;
+}
 
 export function AgentTasksTab() {
   const { t, i18n } = useTranslation("personal");
@@ -32,6 +42,7 @@ export function AgentTasksTab() {
   const [question, setQuestion] = useState<{ id: string; text: string } | null>(null);
   const [answer, setAnswer] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
+  const listStart = useRef<HTMLDivElement>(null);
   const shown = vm.items;
   const selected = vm.selected;
   const action = vm.confirmation?.action;
@@ -120,16 +131,6 @@ export function AgentTasksTab() {
     </ConfirmDialog>
   );
 
-  const tabLabel = (tab: WorkTab) => tab === "decisions" ? t("agentTasks.tabs.decisionsCount", { count: vm.decisionsCount })
-    : tab === "approvals" ? t("agentTasks.tabs.approvalsCount", { count: vm.approvalsCount })
-    : tab === "answers" ? t("agentTasks.tabs.answersCount", { count: vm.answersCount }) : t(`agentTasks.tabs.${tab}`);
-  // Same scrolling strip as components/ui/tabs.tsx on a phone; sits beside the button from sm up.
-  const tabStrip = <div role="tablist" aria-label={t("agentTasks.tabs.label")}
-    className="flex max-w-full gap-1 overflow-x-auto rounded-md bg-muted p-1 max-sm:w-full">
-    {WORK_TABS.map(tab => <button key={tab} type="button" role="tab" aria-selected={vm.tab === tab}
-      className={`shrink-0 whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 ${vm.tab === tab ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-      onClick={() => vm.setTab(tab)}>{tabLabel(tab)}</button>)}
-  </div>;
   const analysisButton = <Button aria-busy={vm.analysisBusy} disabled={vm.analysisBusy || vm.analysis.loading || vm.nothingToAnalyse || (vm.analysis.unavailable && vm.analysis.enabled !== false)} onClick={vm.runAnalysis}>
     {vm.analysisBusy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}{t("agentTasks.analysis.start")}</Button>;
   // The questions' share of the result, appended to the triage line.
@@ -137,23 +138,17 @@ export function AgentTasksTab() {
     : vm.questionAnalysis.error ? t("agentTasks.analysis.questionsFailed") : vm.questionAnalysis.loading ? t("agentTasks.analysis.questionsRunning") : null;
   const withQuestions = (text: string) => questionPart ? `${text} · ${questionPart}` : text;
   const listTab = vm.tab === "tasks" || vm.tab === "decisions" || vm.tab === "incubation";
-  const statusFilterTab = vm.tab === "tasks" || vm.tab === "incubation";
   const approvalsEmpty = vm.tab === "approvals" && !vm.query.isLoading && !vm.query.isError && vm.approvalsCount === 0;
 
-  // What needs attention at a glance (2026-11-19); each tile opens its tab.
-  const tiles = [
-    { key: "stuck", value: vm.summary.stuck, tab: "decisions" as WorkTab, alert: vm.summary.stuck > 0 },
-    { key: "approvals", value: vm.summary.approvals, tab: "approvals" as WorkTab, alert: vm.summary.approvals > 0 },
-    { key: "answers", value: vm.summary.answers, tab: "answers" as WorkTab, alert: vm.summary.answers > 0 },
-    { key: "incubations", value: vm.summary.incubations, tab: "incubation" as WorkTab, alert: false },
-    { key: "running", value: vm.summary.running, tab: "tasks" as WorkTab, alert: false },
-    { key: "waiting", value: vm.summary.waiting, tab: "tasks" as WorkTab, alert: false },
-  ];
+  // What needs attention at a glance (2026-11-19). A card opens its list and brings it into
+  // view: the batch panel sits between them, so the click looked like it did nothing (2026-12-29).
+  const needsMarcelo: Situation[] = ["stuck", "approvals", "answers"];
+  const openCard = (key: Situation) => { vm.openSituation(key); listStart.current?.scrollIntoView?.({ block: "start", behavior: "smooth" }); };
   const summaryStrip = <div role="group" aria-label={t("agentTasks.summary.label")} className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-    {tiles.map(tile => <button key={tile.key} type="button" onClick={() => tile.key === "running" || tile.key === "waiting" ? vm.openTasksView(tile.key === "running" ? "processing" : "waiting") : vm.setTab(tile.tab)}
-      className={`rounded-md border p-3 text-left transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 ${tile.alert ? "border-amber-400 bg-amber-50 dark:bg-amber-950/30" : ""}`}>
-      <span className="block text-xs text-muted-foreground">{t(`agentTasks.summary.${tile.key}`)}</span>
-      <span className="block text-2xl font-semibold tabular-nums">{tile.value}</span>
+    {SITUATIONS.map(key => <button key={key} type="button" aria-pressed={vm.situation === key} onClick={() => openCard(key)}
+      className={`rounded-md border p-3 text-left transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 ${needsMarcelo.includes(key) && vm.summary[key] > 0 ? "border-amber-400 bg-amber-50 dark:bg-amber-950/30" : ""} ${vm.situation === key ? "ring-2 ring-primary" : ""}`}>
+      <span className="block text-xs text-muted-foreground">{t(`agentTasks.summary.${key}`)}</span>
+      <span className="block text-2xl font-semibold tabular-nums">{vm.summary[key]}</span>
     </button>)}
   </div>;
 
@@ -220,8 +215,8 @@ export function AgentTasksTab() {
     <AgentSecurityPanel />
     {summaryStrip}
     <BatchResolutionView vm={batch} />
-    {batch.enabled ? <div className="flex flex-wrap items-center gap-2">{tabStrip}</div> : <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">{analysisButton}{tabStrip}</div>
+    {!batch.enabled && <div className="space-y-2">
+      {analysisButton}
       <p className="text-xs text-muted-foreground">{t(vm.tab === "answers" ? "agentTasks.analysis.scopeAnswers" : "agentTasks.analysis.scope")}</p>
       <div className="min-h-12 text-sm" aria-live="polite" aria-atomic="true">
         {vm.analysis.loading ? <p role="status">{t("agentTasks.analysis.loading")}</p>
@@ -245,13 +240,20 @@ export function AgentTasksTab() {
     </div>}
     {vm.notice && <p role="status" className="text-sm">{t("agentTasks.saved")}</p>}
     {vm.promotedTask && <Link className="text-sm underline" to={`/demands?message=${vm.promotedTask.id}`}>{t("agentTasks.viewPromotedTask", { number: vm.promotedTask.number })}</Link>}
+    <div ref={listStart} className="scroll-mt-4" />
     <p className="text-sm text-muted-foreground">{t(`agentTasks.tabDescriptions.${vm.tab}`)}</p>
     {vm.tab === "answers" && questionSection}
     {vm.tab === "approvals" && !approvalsEmpty && vm.queueCount > 0 && <h3 className="font-semibold">{t("agentTasks.approvalSections.queue", { count: vm.queueCount })}</h3>}
     {approvalsEmpty && <p className="text-sm text-muted-foreground">{t("agentTasks.approvalSections.empty")}</p>}
-    {listTab && <div className="flex flex-wrap gap-2">
-      {statusFilterTab && <Select aria-label={t("agentTasks.view")} value={vm.view} onChange={e => vm.setView(e.target.value)} className="w-full sm:w-56">
-        {vm.views.map(view => <option key={view} value={view}>{t(`agentTasks.views.${view}`)}{vm.counts[view] !== undefined ? ` (${vm.counts[view]})` : ""}</option>)}
+    <div className="flex flex-wrap gap-2">
+      <Select aria-label={t("agentTasks.view")} value={vm.situation ?? vm.view} onChange={e => vm.openSituation(e.target.value as Situation)} className="w-full sm:w-56">
+        {SITUATIONS.map(key => <option key={key} value={key}>{t(`agentTasks.summary.${key}`)} ({vm.summary[key]})</option>)}
+        {/* An old link can open a view no card has: name it instead of showing a wrong one. */}
+        {!vm.situation && <option value={vm.view}>{t(`agentTasks.views.${vm.view}`)}</option>}
+      </Select>
+      {listTab && <>
+      {vm.tab === "incubation" && <Select aria-label={t("agentTasks.incubationStage")} value={vm.view} onChange={e => vm.setView(e.target.value)} className="w-full sm:w-56">
+        {vm.views.map(view => <option key={view} value={view}>{t(view === "incubation" ? "agentTasks.incubationOpen" : `agentTasks.views.${view}`)}{vm.counts[view] !== undefined ? ` (${vm.counts[view]})` : ""}</option>)}
       </Select>}
       <Select aria-label={t("agentTasks.context")} value={vm.context} onChange={e => vm.setContext(e.target.value)} className="w-full sm:w-56">
         <option value="all">{t("agentTasks.allContexts")}</option>
@@ -262,9 +264,10 @@ export function AgentTasksTab() {
       </Select>
       <Input ref={searchInput} aria-label={t("agentTasks.search")} placeholder={t("agentTasks.search")} value={vm.search} onChange={e => vm.setSearch(e.target.value)} onCompositionStart={() => vm.setComposing(true)} onCompositionEnd={() => vm.setComposing(false)} className="min-w-0 sm:max-w-xs" />
       {vm.search && <Button variant="outline" onClick={() => { vm.setSearch(""); searchInput.current?.focus(); }}>{t("agentTasks.clearSearch")}</Button>}
-      <label className="space-y-1 text-sm">{t("agentTasks.createdFrom")}<Input type="date" value={vm.from} onChange={e => vm.setFrom(e.target.value)} /></label>
-      <label className="space-y-1 text-sm">{t("agentTasks.createdTo")}<Input type="date" value={vm.to} min={vm.from || undefined} onChange={e => vm.setTo(e.target.value)} /></label>
-    </div>}
+      <label className="space-y-1 text-sm">{t("agentTasks.createdFrom")}<Input type="date" className="dark:[color-scheme:dark]" value={vm.from} onChange={e => vm.setFrom(e.target.value)} /></label>
+      <label className="space-y-1 text-sm">{t("agentTasks.createdTo")}<Input type="date" className="dark:[color-scheme:dark]" value={vm.to} min={vm.from || undefined} onChange={e => vm.setTo(e.target.value)} /></label>
+      </>}
+    </div>
     {vm.selectedIds.length > 0 && <div className="flex flex-wrap items-center gap-2" role="region" aria-label={t("agentTasks.bulkSelection")}>
       <span className="text-sm">{t("agentTasks.selectedCount", { count: vm.selectedIds.length })}</span>
       {/* The same buttons as each task (29/12/2026, Marcelo: "tem que interagir de acordo com os botões
@@ -282,7 +285,8 @@ export function AgentTasksTab() {
       : vm.query.isError ? <div role="alert"><p>{t("agentTasks.loadError")}</p><Button variant="outline" onClick={() => void vm.query.refetch()}>{t("agentTasks.retryLoad")}</Button></div>
       : <>
         <div className="overflow-x-auto rounded-md border">
-          <Table><TableHeader><TableRow>
+          {/* The server pages this list: one pager, and sorting only when every row is here (2026-12-29). */}
+          <Table paginate={false} sortable={vm.total <= vm.items.length}><TableHeader><TableRow>
             <TableHead><input ref={element => { if (element) element.indeterminate = vm.selectedIds.length > 0 && vm.selectedIds.length < shown.length; }} type="checkbox" aria-label={t("agentTasks.selectPage")} checked={shown.length > 0 && vm.selectedIds.length === shown.length} disabled={!shown.length} onChange={vm.togglePage} /></TableHead>
             <TableHead>{t("agentTasks.task")}</TableHead><TableHead>{t("agentTasks.owner")}</TableHead>
             <TableHead>{t("agentTasks.context")}</TableHead><TableHead>{t("agentTasks.state")}</TableHead><TableHead>{t(vm.group === "incubation" ? "agentTasks.deadline" : "agentTasks.nextCheck")}</TableHead><TableHead>{t("agentTasks.rowActions")}</TableHead>
@@ -301,8 +305,8 @@ export function AgentTasksTab() {
               <TableCell className={item.dispatch_status === "waiting_quota" || item.stuck ? "min-w-52" : undefined}>{item.stuck ? <div className="space-y-1">
                 <Badge variant="warning">{t(`agentTasks.stuck.${item.stuck.reason}`)}</Badge>
                 {item.stuck.since && <p className="text-xs text-muted-foreground">{t("agentTasks.brief.since", { date: date(item.stuck.since) })}</p>}
-              </div> : item.dispatch_status === "waiting_quota" ? <MessageLabels demand={item} /> : <Badge variant={["uncertain", "failed", "overdue"].includes(vm.state(item)) ? "warning" : "outline"}>{t(`agentTasks.states.${vm.state(item)}`)}</Badge>}</TableCell>
-              <TableCell className="whitespace-nowrap">{date(vm.group === "incubation" ? item.matures_at : vm.state(item) === "waiting" ? item.scheduled_at : null)}</TableCell>
+              </div> : item.dispatch_status === "waiting_quota" ? <MessageLabels demand={item} /> : vm.progress(item) ? <ProgressCell progress={vm.progress(item)!} date={date} /> : <Badge variant={["uncertain", "failed", "overdue"].includes(vm.state(item)) ? "warning" : "outline"}>{t(`agentTasks.states.${vm.state(item)}`)}</Badge>}</TableCell>
+              <TableCell className="whitespace-nowrap">{date(vm.group === "incubation" ? item.matures_at : vm.state(item) === "waiting" || vm.progress(item)?.kind === "queued" ? item.scheduled_at : null)}</TableCell>
               <TableCell onClick={e => e.stopPropagation()}><div className="flex flex-wrap gap-2">{item.status !== "archived" && <Button size="sm" variant={item.stuck ? "default" : "outline"}
                 aria-label={t("agentTasks.analyzeItem", { number: item.number })} onClick={() => vm.setBriefId(item.id)}><Sparkles className="mr-1 h-3.5 w-3.5" />{t("agentTasks.analyze")}</Button>}
                 <Button size="sm" variant="outline" disabled={!vm.allowed(item, item.status === "archived" ? "restore" : "archive")}

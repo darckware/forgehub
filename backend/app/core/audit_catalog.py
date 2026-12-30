@@ -98,6 +98,7 @@ _CHECK_ROWS = (
     ('ECO-072', 'configuration', 'athos', 'Production switches match deploy/production-flags.env on main; every agent runs the published ForgeHub MCP (/root/.forgehub/mcp/current)', 55, True),
     ('ECO-073', 'security', 'aegis', 'Agents serving people outside (Lara, Maia) reach only the ForgeHub MCP tools of the servers marked for them on the Agentes e MCP do ForgeHub screen', 55, True),
     ('ECO-074', 'security', 'aegis', 'Hermes agents Git repository (/root/project/hermes-agents) has no symlinks or secrets, pre-commit hook active, sync cron healthy and Google Drive offsite backup target enabled', 60, True),
+    ('ECO-075', 'security', 'aegis', 'Foundation (/root/memory/foundation) and Knowledge Base (/root/memory/knowledge_base) private Git repositories have no symlinks or secrets, pre-commit hooks active, GitHub remotes configured and Athos sync crons healthy', 60, True),
     ('ECO-076', 'agents', 'athos', 'Messages controls run: authorization review and batch resolution loops enabled and healthy', 55, True),
     ('ECO-077', 'operations', 'athos', 'No routine occurrence waits on a Messages task archived before it ran', 55, True),
 )
@@ -110,9 +111,9 @@ def _ids(*numbers: int) -> tuple[str, ...]:
 # one Operação 24x7 audit routine (core/audit_routines.py). A check missing
 # here is weekly, the frequency the single Sunday audit always gave it.
 AUDIT_CHECK_FREQUENCIES: dict[str, str] = {
-    **dict.fromkeys(_ids(5, 6, 7, 9, 10, 15, 18, 20, 22, 46, 47, 49, 51, 52, 54, 57, 59, 60, 61, 64, 66, 68, 72, 73, 74), "daily"),
+    **dict.fromkeys(_ids(5, 6, 7, 9, 10, 15, 18, 20, 22, 46, 47, 49, 51, 52, 54, 57, 59, 60, 61, 64, 66, 68, 72, 73, 74, 75), "daily"),
     **dict.fromkeys(_ids(4, 8, 12, 13, 14, 17, 19, 24, 27, 28, 29, 39, 40, 41, 44, 45, 53, 62, 63, 65, 67, 69), "weekly"),
-    **dict.fromkeys(_ids(70, 71, 75, 76), "daily"),
+    **dict.fromkeys(_ids(70, 71, 76, 77), "daily"),
     **dict.fromkeys(_ids(1, 2, 3, 11, 16, 23, 25, 26, 30, *range(31, 39), 42, 43), "monthly"),
     # Restore drill: an offsite snapshot and a sample restore, quarterly.
     "ECO-058": "quarterly",

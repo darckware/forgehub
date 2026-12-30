@@ -48,9 +48,6 @@ logging.getLogger("paramiko").setLevel(logging.CRITICAL)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.server import (
-    EnrollmentCheckOut,
-    EnrollmentCreate,
-    EnrollmentOut,
     HostPreparationOut,
     HostPreparationValidation,
     HostPreparationRequest,
@@ -90,15 +87,7 @@ from app.api.schemas.vpn import VpnStatus
 from app.core.config import settings
 from app.core.deps import get_current_admin, require_perm
 from app.core.forgevault import fresh_machine_secret_name, vault_reveal, vault_store
-from app.core.host_enrollment import (
-    LOGIN as ENROLL_LOGIN,
-    EnrollmentError,
-    enrollment_script,
-    generate_password,
-    validate_station_name,
-)
-from app.core.host_preparation import PreparationError, linux_ssh_bootstrap_script, preparation_script
-from app.core.tailscale_api import AUTH_KEY_TTL_SECONDS, create_auth_key, load_api_key
+from app.core.host_preparation import PreparationError, generate_password, linux_ssh_bootstrap_script, preparation_script
 from app.core.secrets import decrypt_secret, encrypt_secret
 from app.core.ssh_key_uniqueness import (
     CODE_PUBLIC_INVALID,
@@ -514,106 +503,6 @@ async def sync_from_tailnet(
         await db.delete(server)
     await db.commit()
     return TailnetSyncResult(entries=entries, missing_server_ids=missing)
-
-
-@router.post("/enrollments", response_model=EnrollmentOut, status_code=status.HTTP_201_CREATED)
-async def enroll_station(
-    payload: EnrollmentCreate,
-    db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_current_admin),
-):
-    """"Enroll station": registers the workstation and returns the one script
-    that puts it in remote support (core/host_enrollment.py) -- Tailscale with
-    the client's tag via a single-use auth key minted now, SSH from the
-    tailnet only, and the `darckware` login with a password generated for
-    this station (stored encrypted on the row) and ForgeHub's key. The row
-    starts with no address and reads "waiting to join"; it is linked by name
-    when the device shows up (POST /{id}/enrollment:check, or the sync).
-    Secrets in the script are never logged or audited."""
-    try:
-        name = validate_station_name(payload.name)
-    except EnrollmentError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if (await db.execute(select(Server).where(func.lower(Server.name) == name))).scalar_one_or_none():
-        raise HTTPException(status_code=409, detail=f"A machine named '{name}' already exists")
-    api_key = await load_api_key(db)
-    if not api_key:
-        raise HTTPException(status_code=409, detail="Configure the Tailscale API key first")
-
-    server = Server(
-        name=name,
-        ip_address="",
-        remote_user=ENROLL_LOGIN,
-        admin_user=ENROLL_LOGIN,
-        kind="workstation",
-        os_family=payload.os_family,
-        environment="client",
-        darckware_client_id=payload.darckware_client_id,
-        darckware_client_name=payload.darckware_client_name,
-        location=payload.location,
-        description="Ingressada pelo ForgeHub",
-    )
-    db.add(server)
-    await db.flush()
-    if payload.group_ids:
-        await _set_server_groups(db, server.id, payload.group_ids)
-
-    server.ssh_key_ref, server.public_key = await _new_machine_key(db, server)
-
-    password = generate_password()
-    server.login_password_ref = await vault_store(
-        fresh_machine_secret_name(server, "LOGIN"), password,
-        f"Senha da conta {ENROLL_LOGIN} em {server.name} ({server.darckware_client_name or 'sem cliente'})",
-    )
-    auth_key = await create_auth_key(api_key, payload.tag, f"forgehub {name}")
-    try:
-        script, language = enrollment_script(
-            payload.os_family, name=name, tag=payload.tag, auth_key=auth_key,
-            password=password, public_key=server.public_key,
-        )
-    except EnrollmentError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    db.add(
-        AuditEvent(
-            entity_type="server", entity_id=server.id, event_type="enrollment_started", actor=admin.username,
-            payload={"name": name, "os_family": payload.os_family, "tag": payload.tag,
-                     "client": payload.darckware_client_name},
-        )
-    )
-    await db.commit()
-    return EnrollmentOut(
-        server_id=server.id, name=name, tag=payload.tag, language=language, script=script,
-        auth_key_expires_hours=AUTH_KEY_TTL_SECONDS // 3600,
-    )
-
-
-@router.post("/{server_id}/enrollment:check", response_model=EnrollmentCheckOut)
-async def check_enrollment(
-    server_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(get_current_admin),
-):
-    """Links the enrolled row to its tailnet device as soon as a peer with the
-    same name appears (the script names the device after the row)."""
-    server = await db.get(Server, server_id)
-    if not server:
-        raise HTTPException(status_code=404, detail="Server not found")
-    if not server.tailnet_node_id:
-        tailnet = await fetch_tailnet_status()
-        taken = set((await db.execute(select(Server.tailnet_node_id).where(Server.tailnet_node_id.is_not(None)))).scalars())
-        for peer in tailnet.peers:
-            names = {n.lower() for n in (peer.name, peer.hostname) if n}
-            if server.name.lower() in names and peer.id not in taken and peer.tailscale_ipv4:
-                server.tailnet_node_id = peer.id
-                server.tailnet_name = peer.name or peer.hostname
-                server.ip_address = peer.tailscale_ipv4
-                await db.commit()
-                break
-    if not server.tailnet_node_id:
-        return EnrollmentCheckOut(server_id=server.id, state="waiting")
-    return EnrollmentCheckOut(
-        server_id=server.id, state="joined", tailscale_ipv4=server.ip_address or None, tailnet_name=server.tailnet_name
-    )
 
 
 # Probing every machine over SSH on each poll would be a storm of logins in

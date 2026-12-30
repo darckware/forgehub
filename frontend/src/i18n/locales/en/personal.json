@@ -353,6 +353,8 @@
   "agentTasks": {
     "description": "Decide on tasks and incubations. Approval releases work to the queue; dependencies and available capacity still govern execution.",
     "view": "Status",
+    "incubationStage": "Incubation stage",
+    "incubationOpen": "All open",
     "context": "Project or area",
     "allContexts": "All projects and areas",
     "unclassified": "No project or area",
@@ -535,20 +537,16 @@
       "incubation": "Incubations",
       "tasks": "Task decisions"
     },
-    "tabs": {
-      "label": "Task decisions tabs",
-      "tasks": "In progress",
-      "decisionsCount": "Decisions ({{count}})",
-      "incubation": "Incubations",
-      "approvalsCount": "Approvals ({{count}})",
-      "answersCount": "Answers ({{count}})",
-      "queue": "Execution queue"
+    "progress": {
+      "running": "Running",
+      "queued": "Queued",
+      "unscheduled": "No date to run"
     },
     "tabDescriptions": {
       "tasks": "What is running, queued or waiting with a date to move on by itself. Closed work stays in Messages.",
-      "decisions": "Only what is stuck and depends on you, with the reason. Use Analyze to see the context and what each action does. Approvals and questions have their own tabs.",
+      "decisions": "Only what is stuck and depends on you, with the reason. Use Analyze to see the context and what each action does. Approvals and questions have their own cards.",
       "incubation": "Decide which ideas should become tasks, wait for a new date or be discarded.",
-      "approvals": "Only what awaits your authorization: tasks that ask for approval, Moodle approvals, mission decisions and project task completions. Failed runs stay in Decisions.",
+      "approvals": "Only what awaits your authorization: tasks that ask for approval, Moodle approvals, mission decisions and project task completions. Failed runs stay in Stuck.",
       "answers": "Agent questions that block a task until you answer.",
       "queue": "The order tasks will run in: what is running now, then the queue in the dispatcher's own order and rules (authorization reviews first, one task per agent, concurrency cap)."
     },
@@ -612,7 +610,7 @@
       "questions_other": "{{total}} questions analyzed · {{archive}} suggested to archive",
       "questionsRunning": "Analyzing questions…",
       "questionsFailed": "Question analysis unavailable",
-      "disabled": "Automatic task analysis is turned off on this installation. The button analyses only the questions (Answers tab); decisions remain available.",
+      "disabled": "Automatic task analysis is turned off on this installation. The button analyses only the questions (under Questions); decisions remain available.",
       "lastRun": "Last task analysis, on {{date}}: {{processed}} of {{total}} checked · {{applied}} routed",
       "nothing": "Nothing pending to analyse in this scope: no tasks, incubations, approvals or questions."
     },
@@ -823,6 +821,7 @@
       "runningState": "Running"
     },
     "batch": {
+      "result": "Result: {{owner}} for you, {{questions}} questions, {{applied}} applied automatically",
       "title": "Batch resolution",
       "description": "Porthus, Aramis or Dartan analyse together everything waiting on you: approvals, stuck tasks, incubations and questions. What isn't critical is applied by itself; the critical items and the questions stay here as a proposal for you to confirm.",
       "pending": "Now: {{items}} tasks and {{questions}} questions pending.",

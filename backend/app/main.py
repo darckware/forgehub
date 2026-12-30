@@ -591,6 +591,8 @@ app.include_router(remote_collaboration.router)
 app.include_router(host_script.router)
 app.include_router(host_script.schedules_router)
 app.include_router(remote_access.router)
+from app.api.routes import remote_support  # noqa: E402
+app.include_router(remote_support.router)
 app.include_router(system_control.router)
 app.include_router(offsite_backup.router)
 app.include_router(vpn.router)
