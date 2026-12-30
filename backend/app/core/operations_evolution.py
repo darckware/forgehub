@@ -29,13 +29,18 @@ class RoutineChangeProposal:
 
 
 # The evidence section as agents actually write it (29/12/2026). A "#" heading or a whole bold/italic
-# line may carry more title ("## Evidências coletadas"); a plain line needs a colon or dash, so prose
+# line may carry more title ("## Evidências coletadas"); a plain line needs a colon, a dash or "coletada/registrada ...", so prose
 # ("a evidência ficou para amanhã", "**Evidências** não coletadas.") is never proof. Matched per line.
 _EVIDENCE_TITLE = re.compile(r"#{1,6}[ \t]*[*_]{0,2}evid[eê]ncias?\b([^\n:]*)(?::(.*))?$", re.IGNORECASE)
 _EVIDENCE_BOLD = re.compile(r"(?:[-•*][ \t]+)?([*_]{1,2})evid[eê]ncias?\b[^*_:\n]*\1$", re.IGNORECASE)
 _EVIDENCE_LABEL = re.compile(
     r"(?:(?:[-•*]|\d{1,2}[.)])[ \t]+)?[*_]{0,2}evid[eê]ncias?"
-    r"(?: \([^)\n]{1,60}\)| d[aeo]s? [^:\n]{1,40}| coletadas?)?[*_]{0,2}(?:[ \t]?:| [—–-] )(.*)$", re.IGNORECASE)
+    r"(?:(?: (?!(?:não|nao|sem|ficou|ficaram|falta|faltam|pendentes?)\b)[^:\n]{1,60})?[*_]{0,2}[ \t]?:"
+    r"|(?: \([^)\n]{1,60}\))?[*_]{0,2} [—–-] )(.*)$", re.IGNORECASE)
+# "Evidência coletada via ...", "Evidências listadas na seção 3": the line itself says where the proof is.
+_EVIDENCE_STATED = re.compile(
+    r"(?:[-•*][ \t]+)?evid[eê]ncias? (?:completas? )?(?:coletad|verificad|registrad|listad|documentad|anexad)[ao]s?\b(?=.*\w{3})(.*)$",
+    re.IGNORECASE)
 _EVIDENCE_BARE = re.compile(r"evid[eê]ncias?$", re.IGNORECASE)
 
 
@@ -45,7 +50,7 @@ def has_evidence(result: str) -> bool:
     for index, line in enumerate(lines):
         if len(line) > 2000 or "evid" not in line[:40].lower():
             continue
-        title, label = _EVIDENCE_TITLE.match(line), _EVIDENCE_LABEL.match(line)
+        title, label = _EVIDENCE_TITLE.match(line), _EVIDENCE_LABEL.match(line) or _EVIDENCE_STATED.match(line)
         if not (title or label or _EVIDENCE_BOLD.match(line) or _EVIDENCE_BARE.match(line)):
             continue
         inline = (title.group(2) if title else label.group(1) if label else None) or ""
