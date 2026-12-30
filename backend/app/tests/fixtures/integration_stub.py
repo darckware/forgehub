@@ -1,6 +1,6 @@
 """Integration stub for the isolated test environment (Plano Integrado T.3, 2026-10-29).
 
-One small HTTP service, `forgehub_test_stubs` (172.25.0.13:8900 inside
+One small HTTP service, `forgehub_test_stubs` (10.239.25.13:8900 inside
 forgehub_test_network; 127.0.0.1:8003 through forgehub_test_gateway), stands in
 for every external integration a test backend could reach. Under
 ENVIRONMENT=test the backend's integration URLs can only point here (see

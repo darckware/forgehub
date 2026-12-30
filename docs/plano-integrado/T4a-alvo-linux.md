@@ -8,6 +8,6 @@
 
 ## Desenho e rollback
 
-O serviço `forgehub_test_linux_target` usa SSH na rede interna de teste, com endereço `172.25.0.14`, alias `linux-target.test`, usuário `darckware` e chave exclusiva de teste ignorada pelo Git. O gateway expõe apenas `127.0.0.1:2222`. O stub monta a chave privada somente para leitura e só executa quando todos os alvos coincidem com o nome configurado; outros nomes fictícios são simulados e endereços reais são recusados. Não há dados ou credenciais de cliente.
+O serviço `forgehub_test_linux_target` usa SSH na rede interna de teste, com endereço `10.239.25.14`, alias `linux-target.test`, usuário `darckware` e chave exclusiva de teste ignorada pelo Git. O gateway expõe apenas `127.0.0.1:2222`. O stub monta a chave privada somente para leitura e só executa quando todos os alvos coincidem com o nome configurado; outros nomes fictícios são simulados e endereços reais são recusados. Não há dados ou credenciais de cliente.
 
 Para reverter, remova o serviço e o encaminhamento de porta do gateway e retire a execução SSH do stub; o stub volta a responder “nothing ran” para alvos fictícios. Preserve o banco e seu volume.

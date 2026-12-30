@@ -30,7 +30,7 @@ async def test_linux_target_upload_execute_download_history(ctx, tmp_path, monke
 
     key = (root / 'test-env/.env.test').resolve().parent / 'linux-target/id_ed25519'
     assert key.is_file(), 'Isolated SSH fixture key required'
-    target = remote_fs.SshTarget('172.25.0.14', 'darckware', 22, str(key))
+    target = remote_fs.SshTarget('10.239.25.14', 'darckware', 22, str(key))
     original_args = remote_fs.ssh_args
     monkeypatch.setattr(remote_fs, '_CONTROL_DIR', str(tmp_path / 'control'))
     monkeypatch.setattr(remote_fs, 'ssh_args', lambda value: [
