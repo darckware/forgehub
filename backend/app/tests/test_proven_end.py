@@ -158,3 +158,54 @@ async def test_the_freed_agent_takes_its_next_task(recovery_db, test_suite_agent
     await routes.run_scheduled_dispatch_pass(db)
     assert len(started) == 1
     assert (await db.get(AgentDemand, queued_id)).dispatch_status == "dispatched"
+
+
+@pytest.mark.parametrize("note,approver,held", [
+    ("apagar a tabela clientes e os backups em produção", "agent:porthus", True),  # destructive, only in the note
+    ("publicar o guia revisado", "marcelo", True),  # harmless, but it was his authorization
+    ("publicar o guia revisado", "agent:porthus", False)])
+async def test_the_batch_never_renews_what_marcelo_authorized(recovery_db, monkeypatch, note, approver, held):
+    from app.core.batch_resolution import _apply
+    from app.core.demand_workflow import record_transition
+    db, demand, _ = recovery_db
+    await _ready(db, demand, requires_approval=True, approval_status="approved",
+                 dispatch_outcome="authorized", outcome_note=note)
+    demand.approved_content_hash = approval_fingerprint(demand)
+    record_transition(db, demand, "approve", actor=approver)
+    await db.commit()
+    await _pass(db, demand, monkeypatch, _stale(demand.agent_run_id))
+    assert demand.outcome_note == note
+    status, detail = await _apply(db, demand, "APROVAR", "falta algo", actor="agent:porthus",
+                                  task_number=1, allow_critical=False)
+    await db.commit()
+    await db.refresh(demand)
+    assert (status, demand.approval_status) == (("owner", "pending") if held else ("applied", "approved")), detail
+    if not held:
+        prompt = build_thread_prompt(demand, None)
+        assert note in prompt and "não repita nada já feito" in prompt
+
+
+async def test_the_operator_hears_that_an_uncertain_run_was_freed(recovery_db, monkeypatch):
+    from app.db.models.notification import Notification
+    db, demand, _ = recovery_db
+    await _ready(db, demand, dispatch_status="running", dispatch_error=None)
+    uncertain = _stale(demand.agent_run_id)
+    uncertain.pop("ended_proof")
+    await _pass(db, demand, monkeypatch, uncertain)
+    assert requires_reconciliation(demand)
+    await _pass(db, demand, monkeypatch, _stale(demand.agent_run_id))
+    titles = (await db.scalars(select(Notification.title).where(Notification.event_key.contains(str(demand.id))))).all()
+    kinds = [t.split(":")[0] for t in titles]
+    assert kinds.count("Dispatch outcome uncertain") == kinds.count("Run interrupted") == 1
+
+
+async def test_a_project_task_sent_again_is_warned_too(recovery_db):
+    from app.core.proven_end import previous_run_interrupted
+    db, demand, other = recovery_db
+    task_id = uuid.uuid4()
+    await _ready(db, demand, origin_type="task", origin_id=task_id, dispatched_at=datetime.now(timezone.utc),
+                 dispatch_result=INTERRUPTED_NOTE)
+    other.origin_type, other.origin_id = "task", task_id
+    await db.commit()
+    assert await previous_run_interrupted(db, other) is True
+    assert "não repita nada já feito" in build_thread_prompt(other, None, interrupted=True)

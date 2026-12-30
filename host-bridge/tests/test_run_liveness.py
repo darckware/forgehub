@@ -84,7 +84,7 @@ def test_a_reboot_ends_every_process():
 
 
 @pytest.mark.parametrize("change", [
-    {"marked": None}, {"process": object()}, {"status": "running"}, {"started_at": LATER}, {"proc_identity": {}}])
+    {"marked": None}, {"process": object()}, {"status": "running"}, {"started_at": LATER}, {"proc_identity": {}}, {"exit_code": 0}])
 def test_what_cannot_be_proven_stays_unknown(change):
     proc, run = _start(str(uuid.uuid4()), "pass")
     proc.wait()

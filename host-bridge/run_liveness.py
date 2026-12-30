@@ -5,6 +5,10 @@ been given to another process. So each run is started with its own marker in the
 (inherited by everything it starts) and its process identity is recorded. A run is proven ended
 only when a *new* bridge process finds no process of its session and none carrying its marker.
 Anything that cannot be read means "not proven", never "ended".
+
+Limit: work handed to something outside the run (a container, systemd-run, a command on another
+machine, a child that dropped both the session and the environment) is not the run's process and is
+not seen. Whoever decides on the case checks its effects.
 """
 import time
 from datetime import datetime
@@ -91,6 +95,7 @@ def ended_proof(run: dict, *, bridge_started_at: str) -> dict | None:
     """The evidence that this run ended, or None. Only for a run another bridge process started."""
     run_id, started_at = run.get("run_id"), run.get("started_at")
     if (not run_id or not started_at or not run.get("marked") or "process" in run
+            or run.get("exit_code") is not None  # its monitor saw the end: another kind of doubt
             or run.get("status") != "stale" or started_at >= bridge_started_at):
         return None
     recorded = run.get("proc_identity") or {}

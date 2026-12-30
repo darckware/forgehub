@@ -1951,10 +1951,12 @@ async def get_agent_run(
             run["status"] = "stale"
             run["error"] = "Recorded process is no longer alive"
             run["finished_at"] = datetime.now().isoformat()
-        if run.get("status") == "stale" and not run.get("ended_proof"):
-            proof = ended_proof(run, bridge_started_at=_BRIDGE_STARTED_AT)
-            if proof:
-                run["ended_proof"] = proof
+        unproven = dict(run) if run.get("status") == "stale" and not run.get("ended_proof") else None
+    # Reading /proc takes about 0.1 s: outside the lock and off the event loop.
+    proof = await asyncio.to_thread(ended_proof, unproven, bridge_started_at=_BRIDGE_STARTED_AT) if unproven else None
+    with _agent_runs_lock:
+        if proof and run.get("status") == "stale":
+            run["ended_proof"] = proof
         run["heartbeat_at"] = datetime.now().isoformat()
         _persist_agent_run(run_id)
         return {key: value for key, value in run.items() if key != "process"}

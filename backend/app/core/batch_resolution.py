@@ -88,7 +88,9 @@ def critical_reason(demand: AgentDemand) -> str | None:
     # para tarefas destrutivas"). Missions, ForgeHub's own actions and WhatsApp group items pass the
     # same destructive check; an agent_action's body (its SQL, its command) is always read.
     asked = bool((demand.outcome_note or "").strip())
-    body_is_ask = not asked and (demand.approval_status in ("pending", "rejected")
+    from app.core.proven_end import was_interrupted
+    # An authorization a run had begun to use is asked again whole: the words asked and the body (MSG-076).
+    body_is_ask = (not asked or was_interrupted(demand)) and (demand.approval_status in ("pending", "rejected")
                                  or bool(demand.requires_approval) and demand.approval_status != "approved")
     reason = owner_reason(demand, routine=not body_is_ask, hard_body=not body_is_ask)
     if reason is None and not asked and not body_is_ask:
@@ -424,6 +426,9 @@ async def _held_for_owner(db: AsyncSession, demand: AgentDemand) -> str | None:
     critical = critical_reason(demand)
     if critical:
         return f"crítica ({critical})"
+    from app.core.proven_end import authorization_used_by_owner
+    if await authorization_used_by_owner(db, demand):
+        return "a sua autorização já foi usada por uma execução interrompida"
     blocker = await release_blocker(db, demand)
     if blocker:
         return blocker

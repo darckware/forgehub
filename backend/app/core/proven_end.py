@@ -16,12 +16,13 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.core.demand_workflow import record_transition
 from app.db.models.demand import AgentDemand
+from app.db.models.governance import AuditEvent
 from app.db.models.moodle_approval import MoodleApproval
 from app.db.models.task import TaskExecution
 
 # Free of "uncertain" and of "ended as 'stale'": the end is known, what it produced isn't.
 INTERRUPTED_ERROR = "The run was interrupted (the host bridge restarted) and is proven ended; check what it did before retrying."
-INTERRUPTED_NOTE = ("Execução interrompida: a ponte reiniciou e não há mais nenhum processo desta execução. "
+INTERRUPTED_NOTE = ("Execução interrompida: a ponte reiniciou e não encontrou mais nenhum processo desta execução. "
                     "O que ela chegou a fazer não foi registrado.")
 
 
@@ -47,7 +48,7 @@ async def record_proven_end(db, demand: AgentDemand, proof: dict) -> None:
     if demand.status == "archived" or demand.consolidated_into_id is not None:
         return
     demand.dispatch_outcome = "partial"  # unfinished work, with no continuation: done_by_id stays empty
-    demand.outcome_note = None
+    # outcome_note stays: it is what was authorized, and the critical gate must keep reading it.
     demand.done_by_id = None
     if demand.task_execution_id is not None:
         # The project's own flow decides from here, as after any failed execution.
@@ -66,3 +67,23 @@ async def record_proven_end(db, demand: AgentDemand, proof: dict) -> None:
 
 def was_interrupted(demand) -> bool:
     return INTERRUPTED_NOTE in (getattr(demand, "dispatch_result", None) or "")
+
+
+async def previous_run_interrupted(db, demand) -> bool:
+    """A project task is dispatched again through a new message: its last run was the interrupted one."""
+    if demand.origin_id is None or was_interrupted(demand):
+        return False
+    last = await db.scalar(select(AgentDemand).where(
+        AgentDemand.origin_id == demand.origin_id, AgentDemand.id != demand.id,
+        AgentDemand.dispatched_at.isnot(None)).order_by(AgentDemand.dispatched_at.desc()).limit(1))
+    return last is not None and was_interrupted(last)
+
+
+async def authorization_used_by_owner(db, demand) -> bool:
+    """The interrupted run was using an authorization no agent gave: only he gives it again."""
+    if not (was_interrupted(demand) and demand.requires_approval and demand.approval_status == "pending"):
+        return False
+    actor = await db.scalar(select(AuditEvent.actor).where(
+        AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == demand.id,
+        AuditEvent.event_type == "demand_approve").order_by(AuditEvent.created_at.desc()).limit(1))
+    return not (actor or "").startswith(("agent:", "system"))

@@ -1930,7 +1930,8 @@ async def _execute_dispatch(
     run_id = await reserve_dispatch(db, demand, target_agent_id, command_text)
     # Reservation refreshes the row under its lock. Build the runner input
     # from that snapshot so a concurrent edit cannot leave stale work here.
-    prompt = build_thread_prompt(demand, command_text)
+    from app.core.proven_end import previous_run_interrupted
+    prompt = build_thread_prompt(demand, command_text, interrupted=await previous_run_interrupted(db, demand))
     project_path = demand.working_path.strip()
     # This is the external-start boundary. Persist the caller-generated
     # identity before asking the bridge to start it: a read timeout or any
@@ -2160,7 +2161,7 @@ async def _revoke_dispatch_credential(db, demand, outcome):
 
 
 async def _fail_dispatch(
-    db: AsyncSession, demand: AgentDemand, reason: str, *, title: str
+    db: AsyncSession, demand: AgentDemand, reason: str, *, title: str, event_key: str | None = None
 ) -> None:
     """Marks a dispatch failed and tells the user, whatever broke.
 
@@ -2190,6 +2191,7 @@ async def _fail_dispatch(
         demand,
         title=title,
         message=f"#{demand.number}: {reason}",
+        event_key=event_key,
     )
     await db.flush()
     from app.core.demand_failure_check import ensure_failure_check
@@ -2197,7 +2199,7 @@ async def _fail_dispatch(
 
 
 async def _add_dispatch_failed_notification(
-    db: AsyncSession, demand: AgentDemand, *, title: str, message: str
+    db: AsyncSession, demand: AgentDemand, *, title: str, message: str, event_key: str | None = None
 ) -> None:
     """Adds the failure notification unless this attempt already has one.
 
@@ -2209,7 +2211,7 @@ async def _add_dispatch_failed_notification(
     event_key, rolled back the whole batch, and five agents stayed "busy" --
     their queues stopped for a day.
     """
-    event_key = f"demand-dispatch-failed:{demand.id}:{demand.dispatch_attempts}"
+    event_key = event_key or f"demand-dispatch-failed:{demand.id}:{demand.dispatch_attempts}"
     exists = await db.scalar(
         select(Notification.id).where(Notification.event_key == event_key).limit(1)
     )
@@ -3025,7 +3027,9 @@ async def _finalize_dispatch(
                 locked.dispatch_error = INTERRUPTED_ERROR
                 locked.dispatch_deadline_at = None
             else:
-                await _fail_dispatch(db, locked, INTERRUPTED_ERROR, title=f"Run interrupted: {locked.subject}")
+                # Its own key: "outcome uncertain" may already have used this attempt's.
+                await _fail_dispatch(db, locked, INTERRUPTED_ERROR, title=f"Run interrupted: {locked.subject}",
+                                     event_key=f"demand-run-interrupted:{locked.id}:{proof['run_id']}")
             return None
         # A missing process after runner recovery says nothing about earlier
         # effects. Preserve the attempt and require reconciliation before replay.
