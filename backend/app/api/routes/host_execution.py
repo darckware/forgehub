@@ -559,6 +559,11 @@ async def create_execution(
         script = await db.get(HostScript, payload.script_id)
         if not script:
             raise HTTPException(status_code=404, detail="Script not found")
+        if script.system_key == "remote_support_installer:linux":
+            raise HTTPException(
+                status_code=422,
+                detail="Use 'Baixar .sh' ou 'Copiar script pronto' para executar o instalador de primeiro acesso Linux localmente com sudo bash install-linux.sh",
+            )
         command, shell, secrets = await prepare_script_run(script, payload.parameter_values)
         timeout = payload.timeout_seconds if "timeout_seconds" in payload.model_fields_set else script.timeout_seconds
     else:
@@ -1126,6 +1131,11 @@ async def follow_up_execution(
         script = await db.get(HostScript, payload.script_id)
         if not script:
             raise HTTPException(status_code=404, detail="Script not found")
+        if script.system_key == "remote_support_installer:linux":
+            raise HTTPException(
+                status_code=422,
+                detail="Use 'Baixar .sh' ou 'Copiar script pronto' para executar o instalador de primeiro acesso Linux localmente com sudo bash install-linux.sh",
+            )
         command, shell, secrets = await prepare_script_run(script, payload.parameter_values)
         timeout = payload.timeout_seconds if "timeout_seconds" in payload.model_fields_set else script.timeout_seconds
     else:

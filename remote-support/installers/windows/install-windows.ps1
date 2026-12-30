@@ -22,6 +22,7 @@ $STATE_DIR = Join-Path $env:ProgramData 'Darckware\RemoteSupport'
 $TIMESTAMP = Get-Date -Format 'yyyyMMdd-HHmmss'
 $LOG_FILE = Join-Path $STATE_DIR "install-$TIMESTAMP.log"
 $BACKUP_FILE = Join-Path $STATE_DIR "backup-$TIMESTAMP.json"
+$INITIAL_BACKUP_FILE = Join-Path $STATE_DIR 'initial-backup.json'
 $LATEST_BACKUP_FILE = Join-Path $STATE_DIR 'latest-backup.json'
 
 $script:SensitiveValues = New-Object System.Collections.Generic.List[string]
@@ -196,14 +197,31 @@ function Wait-ServiceState([string]$Name, [string]$DesiredStatus, [int]$TimeoutS
     return $false
 }
 
-function Get-TailscaleInterfaceAlias {
-    $ips = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-        Where-Object { (Test-IsTailnetIpv4 $_.IPAddress) -or ($_.InterfaceAlias -like '*Tailscale*') })
-    if ($ips.Count -gt 0) { return [string]$ips[0].InterfaceAlias }
-    $adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue |
+function Get-TailscaleInterfaceAlias([string]$KnownIp) {
+    if (-not [string]::IsNullOrWhiteSpace($KnownIp)) {
+        $exact = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object { $_.IPAddress -eq $KnownIp })
+        if ($exact.Count -gt 0) { return [string]$exact[0].InterfaceAlias }
+    }
+    $named = @(Get-NetAdapter -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -like '*Tailscale*' -or $_.InterfaceDescription -like '*Tailscale*' })
-    if ($adapters.Count -gt 0) { return [string]$adapters[0].Name }
+    if ($named.Count -gt 0) { return [string]$named[0].Name }
+    $ips = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { Test-IsTailnetIpv4 $_.IPAddress })
+    if ($ips.Count -gt 0) { return [string]$ips[0].InterfaceAlias }
     return $null
+}
+
+function Invoke-TailscaleUpWithKeyFile([string]$TailscaleExe, [string]$KeyValue) {
+    $keyFile = Join-Path $STATE_DIR ("ts-auth-" + [guid]::NewGuid().ToString('N') + ".key")
+    [void]$script:TempFiles.Add($keyFile)
+    try {
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [IO.File]::WriteAllText($keyFile, $KeyValue, $utf8NoBom)
+        return Invoke-TailscaleCli $TailscaleExe @('up', "--auth-key=file:$keyFile", '--unattended=true')
+    } finally {
+        Remove-Item -LiteralPath $keyFile -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Save-PreInstallBackup {
@@ -238,6 +256,9 @@ function Save-PreInstallBackup {
     $json = $snapshot | ConvertTo-Json -Depth 4
     Set-Content -LiteralPath $BACKUP_FILE -Value $json -Encoding ASCII
     Set-Content -LiteralPath $LATEST_BACKUP_FILE -Value $json -Encoding ASCII
+    if (-not (Test-Path -LiteralPath $INITIAL_BACKUP_FILE)) {
+        Set-Content -LiteralPath $INITIAL_BACKUP_FILE -Value $json -Encoding ASCII
+    }
     Write-SafeLog 'INFO' "Backup salvo em $BACKUP_FILE"
 }
 
@@ -307,7 +328,12 @@ try {
     Initialize-StateDir
     Write-SafeLog 'INFO' "Iniciando ForgeHub Remote Support Installer v$INSTALLER_VERSION em $env:COMPUTERNAME ($osCaption)"
 
-    # 2) Arquitetura suportada
+    # 2) Arquitetura suportada e protecao contra PowerShell 32-bit em Windows 64-bit
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        Write-Fail 'Execute este instalador no PowerShell 64 bits (C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe), nao na versao x86.'
+        $script:ExitCode = 15
+        exit 15
+    }
     $rawArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
     $tsArch = switch -Regex ($rawArch) {
         '^ARM64$' { 'arm64' }
@@ -390,13 +416,13 @@ try {
     try {
         if (-not (Test-Path -LiteralPath $tsExe)) {
             $msiUrl = "https://pkgs.tailscale.com/stable/tailscale-setup-latest-$tsArch.msi"
-            $msiPath = Join-Path $env:TEMP "darckware-tailscale-$TIMESTAMP-$tsArch.msi"
+            $msiPath = Join-Path $STATE_DIR "darckware-tailscale-$TIMESTAMP-$tsArch.msi"
             [void]$script:TempFiles.Add($msiPath)
             Invoke-DownloadWithRetry -Uri $msiUrl -OutFile $msiPath -MaxAttempts 3 -TimeoutSec 120
 
             Write-Step 'Validando assinatura digital do instalador Tailscale...'
             $sig = Get-AuthenticodeSignature -FilePath $msiPath
-            if ($sig.Status -ne 'Valid' -or -not ($sig.SignerCertificate.Subject -match 'Tailscale Inc\.?')) {
+            if ($sig.Status -ne 'Valid' -or -not ($sig.SignerCertificate.Subject -match '(^|,\s*)CN=(")?Tailscale Inc\.?\2(,|$)')) {
                 throw "Assinatura digital invalida ou fabricante inesperado (Status=$($sig.Status), Subject=$($sig.SignerCertificate.Subject))"
             }
 
@@ -425,7 +451,7 @@ try {
 
         if (-not $tsAlreadyRunning) {
             Write-Step 'Autenticando na Tailnet em modo Unattended...'
-            $upRes = Invoke-TailscaleCli $tsExe @('up', "--auth-key=$authKey", '--unattended=true')
+            $upRes = Invoke-TailscaleUpWithKeyFile $tsExe $authKey
             if ($upRes.ExitCode -ne 0) {
                 if ($upRes.Text -match '401 Unauthorized' -or $upRes.Text -match 'already in use by') {
                     Write-Warn 'Conflito de sessao Tailscale detectado (401 Unauthorized / em uso por outro usuario).'
@@ -444,7 +470,7 @@ try {
                         throw 'Servico Tailscale nao reiniciou durante recuperacao do erro 401'
                     }
                     Start-Sleep -Seconds 3
-                    $upRes = Invoke-TailscaleCli $tsExe @('up', "--auth-key=$authKey", '--unattended=true')
+                    $upRes = Invoke-TailscaleUpWithKeyFile $tsExe $authKey
                     if ($upRes.ExitCode -ne 0) {
                         if ($upRes.Text -match '401 Unauthorized' -or $upRes.Text -match 'already in use by') {
                             Write-Fail 'Conflito de sessao Tailscale (401) persistiu apos reinicio do servico.'
@@ -601,7 +627,7 @@ try {
     # 10) Firewall Windows (regra Darckware-SSH-Tailscale somente pela interface Tailscale)
     try {
         Write-Step "Configurando Firewall Windows ($FIREWALL_RULE_NAME)..."
-        $tsAlias = Get-TailscaleInterfaceAlias
+        $tsAlias = Get-TailscaleInterfaceAlias $tailscaleIp
         if (-not $tsAlias) {
             throw 'Nao foi possivel detectar dinamicamente a interface de rede do Tailscale'
         }

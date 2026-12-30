@@ -189,7 +189,11 @@ case "$1" in
         fi
         ;;
     up)
-        echo "tailscale up called" >> "$MOCK_STATE/calls.log"
+        echo "tailscale up $*" >> "$MOCK_STATE/calls.log"
+        case "$*" in
+            *--auth-key=file:*) ;;
+            *) echo "ERROR: raw auth key passed on argv!" >&2; exit 99 ;;
+        esac
         touch "$MOCK_STATE/ts_running"
         ;;
     ip)
@@ -227,11 +231,31 @@ EOF
 echo "firewall-cmd $*" >> "$MOCK_STATE/calls.log"
 case "$1" in
     --state) echo "running" ;;
-    --get-zone-of-interface=*) echo "public" ;;
+    --get-zone-of-interface=*)
+        if [ -f "$MOCK_STATE/fwd_zone_bound" ]; then
+            echo "darckware-tailscale"
+            exit 0
+        else
+            echo "no zone"
+            exit 2
+        fi
+        ;;
     --get-default-zone) echo "public" ;;
+    --get-zones)
+        if [ -f "$MOCK_STATE/fwd_zone_created" ]; then
+            echo "public darckware-tailscale"
+        else
+            echo "public"
+        fi
+        ;;
     --list-all) echo "public (active)" ;;
     --permanent)
         case "$*" in
+            *--get-zones*)
+                if [ -f "$MOCK_STATE/fwd_zone_created" ]; then echo "public darckware-tailscale"; else echo "public"; fi
+                ;;
+            *--new-zone=darckware-tailscale*) touch "$MOCK_STATE/fwd_zone_created" ;;
+            *--add-interface=tailscale0*) touch "$MOCK_STATE/fwd_zone_bound" ;;
             *--add-rich-rule*) touch "$MOCK_STATE/fwd_rule" ;;
             *--remove-rich-rule*) rm -f "$MOCK_STATE/fwd_rule" ;;
         esac
@@ -347,7 +371,7 @@ OUT6="$(PATH="$SB6/bin:/usr/bin:/bin" MOCK_STATE="$SB6/state" \
     RS_LOG_DIR="$SB6/log" RS_BACKUP_DIR="$SB6/backup" RS_OS_RELEASE_FILE="$SB6/etc/os-release" RS_SSHD_CONFIG_FILE="$SB6/etc/sshd_config" \
     TAILSCALE_AUTHKEY="tskey-auth-RockyTest123" DARCKWARE_PASSWORD="Rocky!Pass#2026" \
     sh "$INSTALLER" 2>&1)"
-assert_contains "$OUT6" "OK (firewalld / zona public)" "Rocky Linux configures firewalld"
+assert_contains "$OUT6" "OK (firewalld / zona darckware-tailscale)" "Rocky Linux handles firewalld 'no zone' exit 2 and isolates tailscale0 in darckware-tailscale zone"
 assert_contains "$(cat "$SB6/state/user_groups")" "wheel" "Rocky Linux adds darckware to wheel group"
 
 # Test 7: Debian + nftables + rollback

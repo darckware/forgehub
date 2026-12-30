@@ -141,9 +141,11 @@ def test_render_script_preserves_linux_shebang_and_quotes_safely():
     win_rendered = render_script(
         "windows",
         win,
-        {"TAILSCALE_AUTHKEY": "tskey-auth-abc12345", "DARCKWARE_PASSWORD": "Str0ng!Pass'2026"},
+        {"TAILSCALE_AUTHKEY": "tskey-auth-abc12345", "DARCKWARE_PASSWORD": "Str0ng!Pass'2026\u2019;calc"},
     )
-    assert win_rendered.startswith("$TAILSCALE_AUTHKEY = 'tskey-auth-abc12345'\n$DARCKWARE_PASSWORD = 'Str0ng!Pass''2026'\n")
+    assert win_rendered.startswith(
+        "$TAILSCALE_AUTHKEY = 'tskey-auth-abc12345'\n$DARCKWARE_PASSWORD = 'Str0ng!Pass''2026\u2019\u2019;calc'\n"
+    )
 
 
 @pytest.mark.parametrize("spec", SYSTEM_SCRIPTS, ids=lambda s: s["system_key"])
@@ -251,6 +253,13 @@ async def test_remote_support_http_routes_and_rbac():
         assert (await client.get("/api/v1/remote-support/files/..%2FVERSION")).status_code == 404
         assert (await client.get("/api/v1/remote-support/docs/nonexistent")).status_code == 404
 
+        # Fail-closed when SHA-256 verification fails
+        with patch(
+            "app.api.routes.remote_support.read_file_bytes",
+            return_value=(SimpleNamespace(key="install-windows", filename="install-windows.ps1", content_type="text/plain"), b"tampered", "0" * 64, False),
+        ):
+            assert (await client.get("/api/v1/remote-support/files/install-windows")).status_code == 503
+
     app.dependency_overrides[get_current_admin] = _deny_non_admin
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         assert (await client.get("/api/v1/remote-support/info")).status_code == 403
@@ -311,5 +320,18 @@ async def test_render_route_mints_tailscale_key_and_skips_rustdesk_vault_for_tai
             json={"parameter_values": {"TAILSCALE_AUTHKEY": "tskey-auth-hybrid123", "DARCKWARE_PASSWORD": "Str0ng!Pass#2026"}},
         )
         assert r3.status_code == 200
+        assert r3.headers.get("cache-control") == "no-store"
         assert r3.json()["script"].splitlines()[0] == "#!/usr/bin/env bash"
         assert "tskey-auth-hybrid123" in r3.json()["script"]
+
+        # Archived script must fail 409 BEFORE minting a Tailscale auth key
+        archived_id = uuid.uuid4()
+        archived_row = _row(archived_id, by_key["tailscale_install:windows"])
+        archived_row.archived = True
+        fake_db.scripts[archived_id] = archived_row
+        with patch("app.core.tailscale_api.create_auth_key", new=AsyncMock(side_effect=AssertionError("must not mint"))) as _:
+            r4 = await client.post(
+                f"/api/v1/host-scripts/{archived_id}:render",
+                json={"parameter_values": {"TAILSCALE_TAG": "tag:cliente-users"}},
+            )
+        assert r4.status_code == 409

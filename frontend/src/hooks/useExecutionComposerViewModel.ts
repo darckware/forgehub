@@ -248,7 +248,8 @@ export function useExecutionComposerViewModel(handlers: {
   const script = (scriptList ?? []).find((s) => s.id === scriptId) ?? null;
   const fitCount = script ? selectedMachines.filter((m) => scriptFits(script.platform, m.os_family)).length : selectedMachines.length;
   const hasFilledSecrets = Boolean(
-    script?.parameters.some((p) => p.secret && Boolean((paramValues[p.name] ?? "").trim())),
+    script?.parameters.some((p) => p.secret && Boolean((paramValues[p.name] ?? "").trim())) ||
+      (script?.parameters.some((p) => p.name === "TAILSCALE_TAG") && Boolean((paramValues.TAILSCALE_TAG ?? "").trim())),
   );
   const renderedFilename = scriptFilename(script, render.data?.shell);
 
@@ -310,6 +311,7 @@ export function useExecutionComposerViewModel(handlers: {
     scripts,
     script,
     selectScript: (id) => {
+      render.reset();
       setScriptId(id || null);
       setParamValues({});
       const picked = (scriptList ?? []).find((s) => s.id === id);
@@ -317,7 +319,10 @@ export function useExecutionComposerViewModel(handlers: {
     },
     fitCount,
     paramValues,
-    setParam: (name, value) => setParamValues((cur) => ({ ...cur, [name]: value })),
+    setParam: (name, value) => {
+      render.reset();
+      setParamValues((cur) => ({ ...cur, [name]: value }));
+    },
     command,
     setCommand,
     shell,

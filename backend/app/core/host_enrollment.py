@@ -85,48 +85,65 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 # 1) Tailscale instalado e na rede da Darckware ({tag})
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $ts = "$env:ProgramFiles\\Tailscale\\tailscale.exe"
-if (-not (Test-Path $ts)) {{
-    $rawArch = if ($env:PROCESSOR_ARCHITEW6432) {{ $env:PROCESSOR_ARCHITEW6432 }} else {{ $env:PROCESSOR_ARCHITECTURE }}
-    $arch = if ($rawArch -eq 'ARM64') {{ 'arm64' }} else {{ 'amd64' }}
-    $msi = "$env:TEMP\\tailscale-setup.msi"
-    try {{
+$secDir = Join-Path $env:ProgramData ('Darckware\\enroll-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $secDir | Out-Null
+& icacls $secDir /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' /grant '*S-1-5-18:(OI)(CI)F' 2>&1 | Out-Null
+try {{
+    if (-not (Test-Path -LiteralPath $ts)) {{
+        $rawArch = if ($env:PROCESSOR_ARCHITEW6432) {{ $env:PROCESSOR_ARCHITEW6432 }} else {{ $env:PROCESSOR_ARCHITECTURE }}
+        $arch = if ($rawArch -eq 'ARM64') {{ 'arm64' }} else {{ 'amd64' }}
+        $msi = Join-Path $secDir "tailscale-setup-$arch.msi"
         Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 "https://pkgs.tailscale.com/stable/tailscale-setup-latest-$arch.msi" -OutFile $msi
         $sig = Get-AuthenticodeSignature -FilePath $msi
-        if ($sig.Status -ne 'Valid' -or -not ($sig.SignerCertificate.Subject -match 'Tailscale Inc\\.?')) {{
+        if ($sig.Status -ne 'Valid' -or -not ($sig.SignerCertificate.Subject -match '(^|,\\s*)CN=(")?Tailscale Inc\\.?\\2(,|$)')) {{
             throw "Assinatura digital invalida do instalador Tailscale (Status=$($sig.Status))"
         }}
         $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" /quiet /norestart TS_UNATTENDEDMODE=always"
         if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {{ throw "msiexec falhou ao instalar Tailscale (codigo $($p.ExitCode))" }}
-    }} finally {{
-        Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue
-    }}
-    Start-Sleep -Seconds 5
-}}
-Set-Service Tailscale -StartupType Automatic -ErrorAction SilentlyContinue
-if ((Get-Service Tailscale -ErrorAction SilentlyContinue).Status -ne 'Running') {{ Start-Service Tailscale }}
-$state = (& $ts status --json 2>$null | ConvertFrom-Json).BackendState
-if ($state -ne 'Running') {{
-    $ErrorActionPreference = 'Continue'
-    $tsOut = & $ts up --authkey={auth_key} --hostname={name} --unattended 2>&1 | ForEach-Object {{ [string]$_ }}
-    $tsCode = $LASTEXITCODE
-    $ErrorActionPreference = 'Stop'
-    if ($tsCode -ne 0 -and (($tsOut -join ' ') -match '401 Unauthorized|already in use by')) {{
-        if ($env:SSH_CONNECTION -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.') {{
-            throw 'Conflito 401 da Tailscale detectado durante sessao via Tailscale; execute localmente ou na sessao proprietaria.'
-        }}
-        Stop-Service Tailscale -Force -ErrorAction SilentlyContinue
-        Get-Process -Name 'tailscale-ipn' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-        Set-Service Tailscale -StartupType Automatic
-        Start-Service Tailscale
         Start-Sleep -Seconds 5
-        & $ts up --authkey={auth_key} --hostname={name} --unattended
-        if ($LASTEXITCODE -ne 0) {{ throw "tailscale up falhou apos recuperacao 401 ($LASTEXITCODE)" }}
-    }} elseif ($tsCode -ne 0) {{
-        throw "tailscale up falhou ($tsCode)"
     }}
-}} else {{
-    & $ts set --hostname={name}
-    if ($LASTEXITCODE -ne 0) {{ throw "tailscale set falhou ($LASTEXITCODE)" }}
+    Set-Service Tailscale -StartupType Automatic -ErrorAction SilentlyContinue
+    if ((Get-Service Tailscale -ErrorAction SilentlyContinue).Status -ne 'Running') {{ Start-Service Tailscale }}
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {{
+        $rawSt = (& $ts status --json 2>&1 | ForEach-Object {{ [string]$_ }}) -join "`n"
+        $state = if ($LASTEXITCODE -eq 0 -and $rawSt) {{ ($rawSt | ConvertFrom-Json).BackendState }} else {{ $null }}
+    }} catch {{ $state = $null }} finally {{ $ErrorActionPreference = $prevEap }}
+    if ($state -ne 'Running') {{
+        $keyFile = Join-Path $secDir 'auth.key'
+        $utf8NoBomKey = New-Object System.Text.UTF8Encoding($false)
+        [IO.File]::WriteAllText($keyFile, '{auth_key}', $utf8NoBomKey)
+        $ErrorActionPreference = 'Continue'
+        $tsOut = & $ts up "--auth-key=file:$keyFile" --hostname={name} --unattended 2>&1 | ForEach-Object {{ [string]$_ }}
+        $tsCode = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($tsCode -ne 0 -and (($tsOut -join ' ') -match '401 Unauthorized|already in use by')) {{
+            $viaTs = ($env:SSH_CONNECTION -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.') -or
+                (@(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue | Where-Object {{
+                    ($_.LocalPort -eq 22 -or $_.LocalPort -eq 3389) -and
+                    ($_.RemoteAddress -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.' -or
+                     $_.LocalAddress -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.')
+                }}).Count -gt 0)
+            if ($viaTs) {{
+                throw 'Conflito 401 da Tailscale detectado durante sessao via Tailscale; execute localmente ou na sessao proprietaria.'
+            }}
+            Stop-Service Tailscale -Force -ErrorAction SilentlyContinue
+            Get-Process -Name 'tailscale-ipn' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Set-Service Tailscale -StartupType Automatic
+            Start-Service Tailscale
+            Start-Sleep -Seconds 5
+            & $ts up "--auth-key=file:$keyFile" --hostname={name} --unattended
+            if ($LASTEXITCODE -ne 0) {{ throw "tailscale up falhou apos recuperacao 401 ($LASTEXITCODE)" }}
+        }} elseif ($tsCode -ne 0) {{
+            throw "tailscale up falhou ($tsCode)"
+        }}
+    }} else {{
+        & $ts set --hostname={name}
+        if ($LASTEXITCODE -ne 0) {{ throw "tailscale set falhou ($LASTEXITCODE)" }}
+    }}
+}} finally {{
+    Remove-Item -LiteralPath $secDir -Recurse -Force -ErrorAction SilentlyContinue
 }}
 
 # 2) Servidor OpenSSH ligado, so pela tailnet, PowerShell como shell padrao
@@ -234,7 +251,12 @@ systemctl enable --now tailscaled >/dev/null 2>&1 || true
 if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
     tailscale set --hostname={name}
 else
-    tailscale up --authkey={auth_key} --hostname={name}
+    ts_key_tmp=$(mktemp /tmp/fh-tskey.XXXXXX)
+    chmod 600 "$ts_key_tmp"
+    trap 'rm -f "$ts_key_tmp"' EXIT INT TERM
+    printf '%s' '{auth_key}' > "$ts_key_tmp"
+    tailscale up --auth-key="file:$ts_key_tmp" --hostname={name}
+    rm -f "$ts_key_tmp"
 fi
 
 # 2) Servidor SSH ligado; firewall liberado pela tailnet
@@ -246,15 +268,27 @@ if ! command -v sshd >/dev/null 2>&1 && [ ! -x /usr/sbin/sshd ]; then
     fi
 fi
 systemctl enable --now ssh 2>/dev/null || systemctl enable --now sshd
-if command -v ufw >/dev/null 2>&1 && ufw status | grep -q active; then
-    ufw allow in on tailscale0 from {TAILNET_CIDR} to any port 22 proto tcp
+if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status | grep -qi '^Status:[[:space:]]*active'; then
+    LC_ALL=C ufw allow in on tailscale0 from {TAILNET_CIDR} to any port 22 proto tcp
 elif command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null || true)" = "running" ]; then
-    ZONE=$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null || firewall-cmd --get-default-zone 2>/dev/null || echo public)
+    ZONE=""
+    if ! ZONE=$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null) || [ -z "$ZONE" ] || [ "$ZONE" = "no zone" ]; then
+        ZONE="darckware-tailscale"
+        firewall-cmd --permanent --get-zones 2>/dev/null | tr ' ' '\\n' | grep -qx "$ZONE" || firewall-cmd --permanent --new-zone="$ZONE" >/dev/null 2>&1 || true
+        firewall-cmd --permanent --zone="$ZONE" --add-interface=tailscale0 >/dev/null 2>&1 || true
+        firewall-cmd --reload >/dev/null 2>&1 || true
+        firewall-cmd --get-zones 2>/dev/null | tr ' ' '\\n' | grep -qx "$ZONE" || ZONE=$(firewall-cmd --get-default-zone 2>/dev/null || echo public)
+    fi
     firewall-cmd --permanent --zone="$ZONE" --add-rich-rule='rule family="ipv4" source address="{TAILNET_CIDR}" port protocol="tcp" port="22" accept' >/dev/null
     firewall-cmd --reload >/dev/null
-elif command -v nft >/dev/null 2>&1 && (systemctl is-active --quiet nftables 2>/dev/null || [ -n "$(nft list tables 2>/dev/null || true)" ]); then
-    nft delete table inet darckware_remote_support >/dev/null 2>&1 || true
-    printf 'table inet darckware_remote_support {{\\n  chain input {{\\n    type filter hook input priority 0; policy accept;\\n    iifname "tailscale0" ip saddr {TAILNET_CIDR} tcp dport 22 accept\\n  }}\\n}}\\n' | nft -f -
+elif command -v nft >/dev/null 2>&1 && (systemctl is-active --quiet nftables 2>/dev/null || [ -n "$(nft list tables 2>/dev/null | grep -Ev '^table [^ ]+ (ts-|darckware_remote_support)' || true)" ]); then
+    if nft list ruleset 2>/dev/null | grep -qE 'hook input.*policy drop'; then
+        NFT_TARGET=$(nft list ruleset 2>/dev/null | awk '/^table /{{t=$2" "$3}} /^[[:space:]]*chain /{{c=$2}} /hook input/ && /policy drop/ && t !~ /ts-/ {{print t" "c; exit}}')
+        [ -n "$NFT_TARGET" ] && nft insert rule $NFT_TARGET iifname "tailscale0" ip saddr {TAILNET_CIDR} tcp dport 22 accept
+    else
+        nft delete table inet darckware_remote_support >/dev/null 2>&1 || true
+        printf 'table inet darckware_remote_support {{\\n  chain input {{\\n    type filter hook input priority 0; policy accept;\\n    iifname "tailscale0" ip saddr {TAILNET_CIDR} tcp dport 22 accept\\n  }}\\n}}\\n' | nft -f -
+    fi
 elif command -v iptables >/dev/null 2>&1 && iptables -S INPUT 2>/dev/null | grep -qE 'DROP|REJECT'; then
     iptables -C INPUT -i tailscale0 -s {TAILNET_CIDR} -p tcp --dport 22 -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -i tailscale0 -s {TAILNET_CIDR} -p tcp --dport 22 -j ACCEPT
 fi

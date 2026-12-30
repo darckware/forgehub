@@ -199,7 +199,9 @@ export function ExecutionComposer({
                                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> {t("composer.authKey.open")}
                                   </a>
                                   <p className="text-muted-foreground">{t("composer.authKey.help")}</p>
-                                  <p className="font-medium">{t(apiKey.data?.configured ? "composer.authKey.autoOn" : "composer.authKey.autoOff")}</p>
+                                  {vm.script?.parameters.some((param) => param.name === "TAILSCALE_TAG") && (
+                                    <p className="font-medium">{t(apiKey.data?.configured ? "composer.authKey.autoOn" : "composer.authKey.autoOff")}</p>
+                                  )}
                                 </div>
                               )}
                             </>

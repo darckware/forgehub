@@ -26,7 +26,7 @@ import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -257,7 +257,10 @@ async def update_script(
 
 @router.post("/{script_id}:render", response_model=ScriptRendered)
 async def render_script_text(
-    script_id: uuid.UUID, payload: ScriptRenderRequest, db: AsyncSession = Depends(get_db),
+    script_id: uuid.UUID,
+    payload: ScriptRenderRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
     admin: User = Depends(get_current_admin),
 ):
     """The script with its parameters filled in, to paste or download for a
@@ -278,6 +281,8 @@ async def render_script_text(
                     status_code=422,
                     detail="Inform the Tailscale tag for the generated key (e.g. tag:gatling-users)",
                 )
+            # Validate archived state, parameters, and Vault access BEFORE minting an external key.
+            await prepare_script_run(script, values)
             from app.core.tailscale_api import create_auth_key, load_api_key
 
             api_key = await load_api_key(db)
@@ -297,6 +302,7 @@ async def render_script_text(
     command, shell, _secrets = await prepare_script_run(script, values)
     _audit(db, "host_script", script.id, "rendered_for_copy", admin.username, audit_payload)
     await db.commit()
+    response.headers["Cache-Control"] = "no-store"
     return ScriptRendered(script_id=script.id, version=script.current_version, shell=shell, script=command)
 
 

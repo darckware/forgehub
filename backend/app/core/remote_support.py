@@ -163,26 +163,22 @@ def read_doc_markdown(doc_key: str) -> tuple[DocSpec, str]:
 
 
 def load_installer_script(platform: str) -> str:
-    """Return the canonical installer text for `system_scripts.py`."""
+    """Return the canonical installer text for `system_scripts.py` (fail-closed on SHA-256 mismatch)."""
     key = "install-windows" if platform == "windows" else "install-linux" if platform == "linux" else ""
     if not key:
         raise ValueError(f"Unsupported remote-support installer platform: {platform}")
-    _, data, _, _ = read_file_bytes(key)
+    spec, data, _, valid = read_file_bytes(key)
+    if not valid:
+        raise RemoteSupportError(f"Verificacao SHA-256 falhou para {spec.relative_path}")
     return data.decode("utf-8")
 
 
 def build_bundle_info() -> dict:
     version = read_version()
-    checksums = parse_checksums()
-    root = bundle_root()
     files = []
     all_valid = True
     for spec in FILE_CATALOG:
-        path = (root / spec.relative_path).resolve()
-        data = path.read_bytes()
-        actual = sha256_bytes(data)
-        expected = checksums.get(spec.relative_path)
-        valid = expected is not None and actual == expected
+        _, data, actual, valid = read_file_bytes(spec.key)
         if not valid:
             all_valid = False
         files.append(

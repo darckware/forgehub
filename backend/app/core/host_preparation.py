@@ -325,15 +325,23 @@ fi
 systemctl enable --now ssh 2>/dev/null || systemctl enable --now sshd
 
 # 2) Firewall: libera o SSH na porta configurada conforme o firewall ativo
-if command -v ufw >/dev/null 2>&1 && ufw status | grep -q active; then
+if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status | grep -qi '^Status:[[:space:]]*active'; then
     {ufw_rule}
 elif command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null || true)" = "running" ]; then
-    ZONE=$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null || firewall-cmd --get-default-zone 2>/dev/null || echo public)
+    ZONE=""
+    if ! ZONE=$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null) || [ -z "$ZONE" ] || [ "$ZONE" = "no zone" ]; then
+        ZONE=$(firewall-cmd --get-default-zone 2>/dev/null || echo public)
+    fi
     {firewalld_cmd}
     firewall-cmd --reload >/dev/null
-elif command -v nft >/dev/null 2>&1 && (systemctl is-active --quiet nftables 2>/dev/null || [ -n "$(nft list tables 2>/dev/null || true)" ]); then
-    nft delete table inet darckware_remote_support >/dev/null 2>&1 || true
-    printf 'table inet darckware_remote_support {{\\n  chain input {{\\n    type filter hook input priority 0; policy accept;\\n    {nft_rule}\\n  }}\\n}}\\n' | nft -f -
+elif command -v nft >/dev/null 2>&1 && (systemctl is-active --quiet nftables 2>/dev/null || [ -n "$(nft list tables 2>/dev/null | grep -Ev '^table [^ ]+ (ts-|darckware_remote_support)' || true)" ]); then
+    if nft list ruleset 2>/dev/null | grep -qE 'hook input.*policy drop'; then
+        NFT_TARGET=$(nft list ruleset 2>/dev/null | awk '/^table /{{t=$2" "$3}} /^[[:space:]]*chain /{{c=$2}} /hook input/ && /policy drop/ && t !~ /ts-/ {{print t" "c; exit}}')
+        [ -n "$NFT_TARGET" ] && nft insert rule $NFT_TARGET {nft_rule}
+    else
+        nft delete table inet darckware_remote_support >/dev/null 2>&1 || true
+        printf 'table inet darckware_remote_support {{\\n  chain input {{\\n    type filter hook input priority 0; policy accept;\\n    {nft_rule}\\n  }}\\n}}\\n' | nft -f -
+    fi
 elif command -v iptables >/dev/null 2>&1 && iptables -S INPUT 2>/dev/null | grep -qE 'DROP|REJECT'; then
     iptables -C INPUT {ipt_args} 2>/dev/null || iptables -I INPUT 1 {ipt_args}
 fi

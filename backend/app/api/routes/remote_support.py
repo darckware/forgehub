@@ -49,6 +49,8 @@ async def download_remote_support_file(
         raise HTTPException(status_code=404, detail="Remote support file not found") from exc
     except RemoteSupportError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not valid:
+        raise HTTPException(status_code=503, detail=f"SHA-256 checksum mismatch for {spec.filename}")
 
     db.add(
         AuditEvent(

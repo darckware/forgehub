@@ -20,6 +20,7 @@ TARGET_USER="darckware"
 TAILNET_CIDR="100.64.0.0/10"
 FIREWALL_COMMENT="Darckware-SSH-Tailscale"
 RS_BACKUP_DIR="${RS_BACKUP_DIR:-/var/backups/darckware-remote-support}"
+INITIAL_BACKUP_LINK="${RS_BACKUP_DIR}/initial"
 LATEST_BACKUP_LINK="${RS_BACKUP_DIR}/latest"
 
 REMOVE_USER=0
@@ -52,11 +53,19 @@ printf '================================================\n'
 
 USER_EXISTED="true"
 FIREWALL_ENGINE="auto"
-if [ -r "${LATEST_BACKUP_LINK}/metadata.env" ]; then
+BACKUP_SOURCE=""
+if [ -r "${INITIAL_BACKUP_LINK}/metadata.env" ]; then
+    BACKUP_SOURCE="$INITIAL_BACKUP_LINK"
+elif [ -r "${LATEST_BACKUP_LINK}/metadata.env" ]; then
+    BACKUP_SOURCE="$LATEST_BACKUP_LINK"
+fi
+if [ -n "$BACKUP_SOURCE" ]; then
     # Parse only expected key=value lines safely (never source untrusted shell)
-    USER_EXISTED="$(grep -E '^USER_EXISTED=' "${LATEST_BACKUP_LINK}/metadata.env" | head -n1 | cut -d= -f2 || echo true)"
-    FIREWALL_ENGINE="$(grep -E '^FIREWALL_ENGINE=' "${LATEST_BACKUP_LINK}/metadata.env" | head -n1 | cut -d= -f2 || echo auto)"
-    printf '[*] Backup carregado de %s (firewall=%s, user_existed=%s)\n' "$LATEST_BACKUP_LINK" "$FIREWALL_ENGINE" "$USER_EXISTED"
+    USER_EXISTED="$({ grep -E '^USER_EXISTED=' "${BACKUP_SOURCE}/metadata.env" || true; } | head -n1 | cut -d= -f2)"
+    [ -n "$USER_EXISTED" ] || USER_EXISTED="true"
+    FIREWALL_ENGINE="$({ grep -E '^FIREWALL_ENGINE=' "${LATEST_BACKUP_LINK}/metadata.env" 2>/dev/null || grep -E '^FIREWALL_ENGINE=' "${BACKUP_SOURCE}/metadata.env" || true; } | head -n1 | cut -d= -f2)"
+    [ -n "$FIREWALL_ENGINE" ] || FIREWALL_ENGINE="auto"
+    printf '[*] Backup carregado de %s (firewall=%s, user_existed=%s)\n' "$BACKUP_SOURCE" "$FIREWALL_ENGINE" "$USER_EXISTED"
 else
     printf '[!] Nenhum backup encontrado em %s; revertendo regras conhecidas.\n' "$LATEST_BACKUP_LINK"
 fi
@@ -64,7 +73,7 @@ fi
 # 1) Remover regras de firewall criadas pelo instalador
 if [ "$FIREWALL_ENGINE" = "ufw" ] || { [ "$FIREWALL_ENGINE" = "auto" ] && command -v ufw >/dev/null 2>&1; }; then
     if command -v ufw >/dev/null 2>&1; then
-        ufw delete allow in on tailscale0 from "$TAILNET_CIDR" to any port 22 proto tcp >/dev/null 2>&1 || true
+        LC_ALL=C ufw delete allow in on tailscale0 from "$TAILNET_CIDR" to any port 22 proto tcp >/dev/null 2>&1 || true
         printf '[*] Regra UFW (tailscale0 TCP 22) removida.\n'
     fi
 fi
@@ -72,8 +81,12 @@ fi
 if [ "$FIREWALL_ENGINE" = "firewalld" ] || { [ "$FIREWALL_ENGINE" = "auto" ] && command -v firewall-cmd >/dev/null 2>&1; }; then
     if command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null || true)" = "running" ]; then
         rich_rule="rule family=\"ipv4\" source address=\"${TAILNET_CIDR}\" port protocol=\"tcp\" port=\"22\" accept"
-        zone="$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null || firewall-cmd --get-default-zone 2>/dev/null || echo public)"
+        zone=""
+        if ! zone="$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null)" || [ -z "$zone" ] || [ "$zone" = "no zone" ]; then
+            zone="$(firewall-cmd --get-default-zone 2>/dev/null || echo public)"
+        fi
         firewall-cmd --permanent --zone="$zone" --remove-rich-rule="$rich_rule" >/dev/null 2>&1 || true
+        firewall-cmd --permanent --zone="darckware-tailscale" --remove-rich-rule="$rich_rule" >/dev/null 2>&1 || true
         firewall-cmd --reload >/dev/null 2>&1 || true
         printf '[*] Regra firewalld removida da zona %s.\n' "$zone"
     fi

@@ -229,7 +229,12 @@ else
     fi
     $SUDO systemctl enable --now tailscaled >/dev/null 2>&1 || true
     HN="${TAILSCALE_HOSTNAME:-$(hostname | tr 'A-Z' 'a-z')}"
-    $SUDO tailscale up --authkey="$TAILSCALE_AUTHKEY" --hostname="$HN"
+    TS_KEY_TMP=$(mktemp /tmp/fh-tskey.XXXXXX)
+    chmod 600 "$TS_KEY_TMP"
+    trap 'rm -f "$TS_KEY_TMP"' EXIT INT TERM
+    printf '%s' "$TAILSCALE_AUTHKEY" > "$TS_KEY_TMP"
+    $SUDO tailscale up --auth-key="file:$TS_KEY_TMP" --hostname="$HN"
+    rm -f "$TS_KEY_TMP"
     echo "Tailscale conectado: $(tailscale ip -4)"
 fi
 """
@@ -549,55 +554,80 @@ echo "Senha de $USER_LOGIN alterada"
         "parameters": _TAILSCALE_PARAMS,
         "content": _WIN_REQUIRE_ADMIN + """$ProgressPreference = 'SilentlyContinue'
 $ts = Join-Path $env:ProgramFiles 'Tailscale\\tailscale.exe'
-if (Test-Path $ts) {
-    $state = (& $ts status --json 2>$null | ConvertFrom-Json).BackendState
-    if ($state -eq 'Running') { "Tailscale ja conectado: $((& $ts ip -4) -join ' ')"; exit 0 }
-}
-if (-not $TAILSCALE_AUTHKEY) { throw 'Informe a chave de autenticacao da Tailscale' }
-$hn = if ($TAILSCALE_HOSTNAME) { $TAILSCALE_HOSTNAME } else { $env:COMPUTERNAME.ToLower() }
-if (-not (Test-Path $ts)) {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $rawArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
-    $arch = if ($rawArch -eq 'ARM64') { 'arm64' } else { 'amd64' }
-    $msi = Join-Path $env:TEMP ("tailscale-setup-" + [guid]::NewGuid().ToString('N') + ".msi")
+function Get-TsBackendState([string]$Exe) {
+    if (-not (Test-Path -LiteralPath $Exe)) { return $null }
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     try {
+        $raw = (& $Exe status --json 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($raw)) { return $null }
+        return ($raw | ConvertFrom-Json).BackendState
+    } catch { return $null } finally { $ErrorActionPreference = $prev }
+}
+function Test-ViaTailscale {
+    if ($env:SSH_CONNECTION -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.') { return $true }
+    $conns = @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue | Where-Object {
+        ($_.LocalPort -eq 22 -or $_.LocalPort -eq 3389) -and
+        ($_.RemoteAddress -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.' -or
+         $_.LocalAddress -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.')
+    })
+    return ($conns.Count -gt 0)
+}
+$secDir = Join-Path $env:ProgramData ('Darckware\\ts-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $secDir | Out-Null
+& icacls $secDir /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' /grant '*S-1-5-18:(OI)(CI)F' 2>&1 | Out-Null
+try {
+    if (Get-Service -Name 'Tailscale' -ErrorAction SilentlyContinue) {
+        Set-Service -Name 'Tailscale' -StartupType Automatic -ErrorAction SilentlyContinue
+        if ((Get-Service -Name 'Tailscale').Status -ne 'Running') { Start-Service -Name 'Tailscale' -ErrorAction SilentlyContinue }
+    }
+    if ((Get-TsBackendState $ts) -eq 'Running') { "Tailscale ja conectado: $((& $ts ip -4) -join ' ')"; exit 0 }
+    if (-not $TAILSCALE_AUTHKEY) { throw 'Informe a chave de autenticacao da Tailscale' }
+    $hn = if ($TAILSCALE_HOSTNAME) { $TAILSCALE_HOSTNAME } else { $env:COMPUTERNAME.ToLower() }
+    if (-not (Test-Path -LiteralPath $ts)) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $rawArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+        $arch = if ($rawArch -eq 'ARM64') { 'arm64' } else { 'amd64' }
+        $msi = Join-Path $secDir "tailscale-setup-$arch.msi"
         Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 "https://pkgs.tailscale.com/stable/tailscale-setup-latest-$arch.msi" -OutFile $msi
         $sig = Get-AuthenticodeSignature -FilePath $msi
-        if ($sig.Status -ne 'Valid' -or -not ($sig.SignerCertificate.Subject -match 'Tailscale Inc\\.?')) {
+        if ($sig.Status -ne 'Valid' -or -not ($sig.SignerCertificate.Subject -match '(^|,\\s*)CN=(")?Tailscale Inc\\.?\\2(,|$)')) {
             throw "Assinatura digital invalida do instalador Tailscale (Status=$($sig.Status))"
         }
         $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" /quiet /norestart TS_UNATTENDEDMODE=always"
         if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "msiexec falhou ao instalar Tailscale (codigo $($p.ExitCode))" }
-    } finally {
-        Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue
     }
-}
-Set-Service -Name 'Tailscale' -StartupType Automatic
-if ((Get-Service -Name 'Tailscale').Status -ne 'Running') { Start-Service -Name 'Tailscale' }
-Start-Sleep -Seconds 3
-$ErrorActionPreference = 'Continue'
-$out = & $ts up "--auth-key=$TAILSCALE_AUTHKEY" "--hostname=$hn" '--unattended=true' 2>&1 | ForEach-Object { [string]$_ }
-$code = $LASTEXITCODE
-$ErrorActionPreference = 'Stop'
-if ($code -ne 0 -and (($out -join ' ') -match '401 Unauthorized|already in use by')) {
-    $viaTailscale = ($env:SSH_CONNECTION -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.')
-    if ($viaTailscale) {
-        throw 'Conflito 401 da Tailscale detectado durante sessao via Tailscale; execute localmente ou na sessao proprietaria.'
-    }
-    Stop-Service -Name 'Tailscale' -Force -ErrorAction SilentlyContinue
-    Get-Process -Name 'tailscale-ipn' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Set-Service -Name 'Tailscale' -StartupType Automatic
-    Start-Service -Name 'Tailscale'
-    Start-Sleep -Seconds 5
+    if ((Get-Service -Name 'Tailscale').Status -ne 'Running') { Start-Service -Name 'Tailscale' }
+    Start-Sleep -Seconds 3
+    $keyFile = Join-Path $secDir 'auth.key'
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText($keyFile, $TAILSCALE_AUTHKEY, $utf8NoBom)
     $ErrorActionPreference = 'Continue'
-    $out = & $ts up "--auth-key=$TAILSCALE_AUTHKEY" "--hostname=$hn" '--unattended=true' 2>&1 | ForEach-Object { [string]$_ }
+    $out = & $ts up "--auth-key=file:$keyFile" "--hostname=$hn" '--unattended=true' 2>&1 | ForEach-Object { [string]$_ }
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    if ($code -ne 0) { throw 'Conflito 401 da Tailscale persistiu; execute na sessao do usuario proprietario.' }
-} elseif ($code -ne 0) {
-    throw "tailscale up falhou (codigo $code)"
+    if ($code -ne 0 -and (($out -join ' ') -match '401 Unauthorized|already in use by')) {
+        if (Test-ViaTailscale) {
+            throw 'Conflito 401 da Tailscale detectado durante sessao via Tailscale; execute localmente ou na sessao proprietaria.'
+        }
+        Stop-Service -Name 'Tailscale' -Force -ErrorAction SilentlyContinue
+        Get-Process -Name 'tailscale-ipn' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Set-Service -Name 'Tailscale' -StartupType Automatic
+        Start-Service -Name 'Tailscale'
+        Start-Sleep -Seconds 5
+        $ErrorActionPreference = 'Continue'
+        $out = & $ts up "--auth-key=file:$keyFile" "--hostname=$hn" '--unattended=true' 2>&1 | ForEach-Object { [string]$_ }
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($code -ne 0) { throw 'Conflito 401 da Tailscale persistiu; execute na sessao do usuario proprietario.' }
+    } elseif ($code -ne 0) {
+        throw "tailscale up falhou (codigo $code)"
+    }
+    "Tailscale conectado: $((& $ts ip -4) -join ' ')"
+} finally {
+    Remove-Item -LiteralPath $secDir -Recurse -Force -ErrorAction SilentlyContinue
 }
-"Tailscale conectado: $((& $ts ip -4) -join ' ')"
 """,
     },
     {

@@ -10,7 +10,7 @@ if [ -z "${BASH_VERSION:-}" ]; then
     if [ -f "$0" ] && command -v bash >/dev/null 2>&1; then
         exec bash "$0" "$@"
     fi
-    echo "[ERRO] Execute este instalador com bash: sudo bash <arquivo>" >&2
+    echo "[ERRO] Salve este instalador em arquivo e execute com bash: sudo bash install-linux.sh" >&2
     exit 15
 fi
 
@@ -33,6 +33,7 @@ RS_SSHD_CONFIG_FILE="${RS_SSHD_CONFIG_FILE:-/etc/ssh/sshd_config}"
 TIMESTAMP="$(date '+%Y%m%d-%H%M%S')"
 LOG_FILE="${RS_LOG_DIR}/install-${TIMESTAMP}.log"
 BACKUP_DIR="${RS_BACKUP_DIR}/backup-${TIMESTAMP}"
+INITIAL_BACKUP_LINK="${RS_BACKUP_DIR}/initial"
 LATEST_BACKUP_LINK="${RS_BACKUP_DIR}/latest"
 LOG_READY=0
 
@@ -53,7 +54,9 @@ cleanup() {
     DARCKWARE_PASSWORD=""
     unset AUTH_KEY USER_PASSWORD TAILSCALE_AUTHKEY DARCKWARE_PASSWORD
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 sanitize_text() {
     local text="$1"
@@ -117,10 +120,10 @@ validate_auth_key() {
 validate_password_complexity() {
     local pw="$1"
     [ "${#pw}" -ge 12 ] || return 1
-    printf '%s' "$pw" | grep -q '[A-Z]' || return 1
-    printf '%s' "$pw" | grep -q '[a-z]' || return 1
-    printf '%s' "$pw" | grep -q '[0-9]' || return 1
-    printf '%s' "$pw" | grep -q '[^A-Za-z0-9]' || return 1
+    printf '%s' "$pw" | LC_ALL=C grep -q '[A-Z]' || return 1
+    printf '%s' "$pw" | LC_ALL=C grep -q '[a-z]' || return 1
+    printf '%s' "$pw" | LC_ALL=C grep -q '[0-9]' || return 1
+    printf '%s' "$pw" | LC_ALL=C grep -q '[^A-Za-z0-9]' || return 1
     # Reject newlines/control chars
     ! printf '%s' "$pw" | LC_ALL=C grep -q '[[:cntrl:]]' || return 1
     return 0
@@ -265,6 +268,9 @@ EOF
     fi
 
     ln -sfn "$BACKUP_DIR" "$LATEST_BACKUP_LINK"
+    if [ ! -e "$INITIAL_BACKUP_LINK" ]; then
+        ln -sfn "$BACKUP_DIR" "$INITIAL_BACKUP_LINK"
+    fi
     log_msg "INFO" "Backup salvo em ${BACKUP_DIR}"
 }
 
@@ -292,8 +298,9 @@ except Exception:
 ' <<< "$json"
         return
     fi
-    local tags
-    tags="$(printf '%s' "$json" | tr -d '\n\r ' | grep -o '"Tags":\[[^]]*\]' | head -n1 | sed 's/"Tags":\[//; s/\]//; s/"//g; s/,/, /g' || true)"
+    local self_block tags
+    self_block="$(printf '%s' "$json" | tr -d '\n\r ' | sed -n 's/.*"Self":{\(.*\)"Peer":.*/\1/p')"
+    tags="$(printf '%s' "${self_block:-}" | grep -o '"Tags":\[[^]]*\]' | head -n1 | sed 's/"Tags":\[//; s/\]//; s/"//g; s/,/, /g' || true)"
     printf '%s' "${tags:-nenhuma}"
 }
 
@@ -313,24 +320,31 @@ configure_firewall() {
     FIREWALL_STATUS="NAO_APLICADO"
     local engine="none"
 
-    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi '^Status:[[:space:]]*active'; then
+    if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status 2>/dev/null | grep -qi '^Status:[[:space:]]*active'; then
         engine="ufw"
         step "Configurando firewall UFW (interface tailscale0, porta TCP 22)..."
-        ufw allow in on tailscale0 from "$TAILNET_CIDR" to any port 22 proto tcp comment "$FIREWALL_COMMENT" >/dev/null
-        if ufw status 2>/dev/null | grep -q "tailscale0"; then
+        LC_ALL=C ufw allow in on tailscale0 from "$TAILNET_CIDR" to any port 22 proto tcp comment "$FIREWALL_COMMENT" >/dev/null
+        if LC_ALL=C ufw status 2>/dev/null | grep -q "tailscale0"; then
             FIREWALL_STATUS="OK (UFW / tailscale0)"
         else
             fail 60 "Nao foi possivel validar a regra SSH na interface tailscale0 no UFW."
         fi
     elif command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null || true)" = "running" ]; then
         engine="firewalld"
-        step "Configurando firewalld (interface tailscale0, porta TCP 22)..."
+        step "Configurando firewalld (zona dedicada na interface tailscale0, porta TCP 22)..."
         local rich_rule="rule family=\"ipv4\" source address=\"${TAILNET_CIDR}\" port protocol=\"tcp\" port=\"22\" accept"
-        local zone
-        zone="$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null || true)"
-        if [ -z "$zone" ]; then
-            zone="$(firewall-cmd --get-default-zone 2>/dev/null || echo public)"
+        local zone=""
+        if ! zone="$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null)" || [ -z "$zone" ] || [ "$zone" = "no zone" ]; then
+            zone="darckware-tailscale"
+            if ! firewall-cmd --permanent --get-zones 2>/dev/null | tr ' ' '\n' | grep -qx "$zone"; then
+                firewall-cmd --permanent --new-zone="$zone" >/dev/null 2>&1 || true
+            fi
             firewall-cmd --permanent --zone="$zone" --add-interface=tailscale0 >/dev/null 2>&1 || true
+            firewall-cmd --reload >/dev/null 2>&1 || true
+            if ! firewall-cmd --get-zones 2>/dev/null | tr ' ' '\n' | grep -qx "$zone"; then
+                zone="$(firewall-cmd --get-default-zone 2>/dev/null || echo public)"
+                firewall-cmd --permanent --zone="$zone" --add-interface=tailscale0 >/dev/null 2>&1 || true
+            fi
         fi
         firewall-cmd --permanent --zone="$zone" --add-rich-rule="$rich_rule" >/dev/null
         firewall-cmd --reload >/dev/null
@@ -339,11 +353,38 @@ configure_firewall() {
         else
             fail 60 "Nao foi possivel validar a regra SSH no firewalld."
         fi
-    elif command -v nft >/dev/null 2>&1 && { systemctl is-active --quiet nftables 2>/dev/null || [ -n "$(nft list tables 2>/dev/null || true)" ]; }; then
+    elif command -v nft >/dev/null 2>&1 && { systemctl is-active --quiet nftables 2>/dev/null || [ -n "$(nft list tables 2>/dev/null | grep -Ev '^table [^ ]+ (ts-|darckware_remote_support)' || true)" ]; }; then
         engine="nftables"
-        step "Configurando nftables (tabela dedicada darckware_remote_support)..."
-        nft delete table inet darckware_remote_support >/dev/null 2>&1 || true
-        nft -f - <<EOF
+        local ruleset
+        ruleset="$(nft list ruleset 2>/dev/null || true)"
+        if printf '%s\n' "$ruleset" | grep -qE 'hook input.*policy drop'; then
+            step "Configurando nftables (inserindo regra na cadeia input com policy drop)..."
+            local target_spec
+            target_spec="$(printf '%s\n' "$ruleset" | awk '
+                /^table / { tbl=$2 " " $3 }
+                /^[[:space:]]*chain / { ch=$2 }
+                /hook input/ && /policy drop/ && tbl !~ /ts-/ { print tbl " " ch; exit }
+            ')"
+            if [ -n "$target_spec" ]; then
+                # shellcheck disable=SC2086
+                if ! nft list chain $target_spec 2>/dev/null | grep -q "$FIREWALL_COMMENT"; then
+                    # shellcheck disable=SC2086
+                    nft insert rule $target_spec iifname "tailscale0" ip saddr "$TAILNET_CIDR" tcp dport 22 accept comment "\"${FIREWALL_COMMENT}\""
+                fi
+                # shellcheck disable=SC2086
+                if nft list chain $target_spec 2>/dev/null | grep -q "$FIREWALL_COMMENT"; then
+                    FIREWALL_STATUS="OK (nftables / $target_spec — validar persistencia em /etc/nftables.conf)"
+                    warn "Regra nftables aplicada em runtime em '$target_spec'; confirme persistencia em /etc/nftables.conf para sobreviver a reinicializacao."
+                else
+                    fail 60 "Nao foi possivel validar a regra SSH na cadeia nftables '$target_spec'."
+                fi
+            else
+                fail 60 "Cadeia nftables com policy drop detectada, mas nao foi possivel identifica-la automaticamente."
+            fi
+        else
+            step "Configurando nftables (tabela dedicada darckware_remote_support)..."
+            nft delete table inet darckware_remote_support >/dev/null 2>&1 || true
+            nft -f - <<EOF
 table inet darckware_remote_support {
     chain input {
         type filter hook input priority 0; policy accept;
@@ -351,10 +392,11 @@ table inet darckware_remote_support {
     }
 }
 EOF
-        if nft list table inet darckware_remote_support 2>/dev/null | grep -q 'tailscale0'; then
-            FIREWALL_STATUS="OK (nftables / tailscale0)"
-        else
-            fail 60 "Nao foi possivel validar a regra SSH no nftables."
+            if nft list table inet darckware_remote_support 2>/dev/null | grep -q 'tailscale0'; then
+                FIREWALL_STATUS="OK (nftables / tailscale0)"
+            else
+                fail 60 "Nao foi possivel validar a regra SSH no nftables."
+            fi
         fi
     elif command -v iptables >/dev/null 2>&1 && iptables -L INPUT -n >/dev/null 2>&1; then
         local ipt_rules
@@ -366,7 +408,13 @@ EOF
                 iptables -I INPUT 1 -i tailscale0 -s "$TAILNET_CIDR" -p tcp --dport 22 -m comment --comment "$FIREWALL_COMMENT" -j ACCEPT
             fi
             if iptables -C INPUT -i tailscale0 -s "$TAILNET_CIDR" -p tcp --dport 22 -m comment --comment "$FIREWALL_COMMENT" -j ACCEPT 2>/dev/null; then
-                FIREWALL_STATUS="OK (iptables / tailscale0)"
+                if command -v netfilter-persistent >/dev/null 2>&1; then
+                    netfilter-persistent save >/dev/null 2>&1 || warn "Nao foi possivel persistir regras iptables via netfilter-persistent."
+                    FIREWALL_STATUS="OK (iptables / tailscale0)"
+                else
+                    FIREWALL_STATUS="OK (iptables / tailscale0 — persistir regras para reinicializacao)"
+                    warn "netfilter-persistent ausente; salve as regras iptables para persistir apos reinicializacao."
+                fi
             else
                 fail 60 "Nao foi possivel validar a regra SSH no iptables."
             fi
@@ -493,9 +541,15 @@ STATUS_TAILSCALE="OK"
 
 if [ "$TS_ALREADY_RUNNING" -eq 0 ]; then
     step "Autenticando na Tailnet..."
-    if ! tailscale up --auth-key="$AUTH_KEY" >/dev/null 2>&1; then
+    TS_KEY_FILE="$(mktemp "${RS_BACKUP_DIR}/ts-auth.XXXXXX")"
+    chmod 600 "$TS_KEY_FILE"
+    TMP_FILES+=("$TS_KEY_FILE")
+    printf '%s' "$AUTH_KEY" > "$TS_KEY_FILE"
+    if ! tailscale up --auth-key="file:${TS_KEY_FILE}" >/dev/null 2>&1; then
+        rm -f "$TS_KEY_FILE" 2>/dev/null || true
         fail 30 "Falha ao autenticar o Tailscale com a Auth Key informada."
     fi
+    rm -f "$TS_KEY_FILE" 2>/dev/null || true
 fi
 
 tailscale_is_running || fail 30 "Tailscale nao confirmou estado Running."

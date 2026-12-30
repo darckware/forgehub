@@ -13,6 +13,7 @@ $ErrorActionPreference = 'Stop'
 $TARGET_USER = 'darckware'
 $FIREWALL_RULE_NAME = 'Darckware-SSH-Tailscale'
 $STATE_DIR = Join-Path $env:ProgramData 'Darckware\RemoteSupport'
+$INITIAL_BACKUP_FILE = Join-Path $STATE_DIR 'initial-backup.json'
 $LATEST_BACKUP_FILE = Join-Path $STATE_DIR 'latest-backup.json'
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -28,7 +29,10 @@ Write-Host '                   v1.0.0'
 Write-Host '================================================'
 
 $backup = $null
-if (Test-Path -LiteralPath $LATEST_BACKUP_FILE) {
+if (Test-Path -LiteralPath $INITIAL_BACKUP_FILE) {
+    $backup = Get-Content -LiteralPath $INITIAL_BACKUP_FILE -Raw | ConvertFrom-Json
+    Write-Host "[*] Backup inicial encontrado: $($backup.timestamp)"
+} elseif (Test-Path -LiteralPath $LATEST_BACKUP_FILE) {
     $backup = Get-Content -LiteralPath $LATEST_BACKUP_FILE -Raw | ConvertFrom-Json
     Write-Host "[*] Backup encontrado: $($backup.timestamp)"
 } else {
@@ -65,10 +69,10 @@ if ($backup) {
     }
 }
 
-# 4) Remocao opcional do usuario darckware (somente com -RemoveUser)
+# 4) Remocao opcional do usuario darckware (somente com -RemoveUser e backup comprovando criacao)
 if ($RemoveUser) {
-    if ($backup -and $backup.darckware_user_existed) {
-        Write-Host "[!] Usuario '$TARGET_USER' ja existia antes do instalador; nao sera removido automaticamente." -ForegroundColor Yellow
+    if ($null -eq $backup -or $backup.darckware_user_existed) {
+        Write-Host "[!] Usuario '$TARGET_USER' ja existia antes do instalador (ou sem backup); preservado por seguranca." -ForegroundColor Yellow
     } elseif (Get-LocalUser -Name $TARGET_USER -ErrorAction SilentlyContinue) {
         Remove-LocalUser -Name $TARGET_USER -ErrorAction Stop
         Write-Host "[*] Usuario local '$TARGET_USER' removido."

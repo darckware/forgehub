@@ -129,8 +129,17 @@ def resolve_values(parameters: list[dict], values: dict | None) -> tuple[dict[st
     return resolved, secrets
 
 
+# PowerShell treats ASCII ' and Unicode curly/single quotes identically as
+# single-quoted string delimiters, so all five must be doubled to prevent breakout.
+_PS_SINGLE_QUOTES = ("'", "\u2018", "\u2019", "\u201a", "\u201b")
+
+
 def _ps_quote(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
+    escaped = value
+    for q in _PS_SINGLE_QUOTES:
+        if q in escaped:
+            escaped = escaped.replace(q, q + q)
+    return "'" + escaped + "'"
 
 
 def render_script(platform: str, content: str, values: dict[str, str]) -> str:
