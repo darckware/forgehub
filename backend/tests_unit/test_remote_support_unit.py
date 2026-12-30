@@ -14,8 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from app.api.routes import host_script as host_script_routes
 from app.api.routes import remote_support as remote_support_routes
 from app.core.deps import get_current_admin
-from app.core.host_enrollment import enrollment_script, generate_password
-from app.core.host_preparation import preparation_script
+from app.core.host_preparation import generate_password, preparation_script
 from app.core.host_scripts import render_script, resolve_values, validate_parameters
 from app.core.remote_support import build_bundle_info, load_installer_script, read_file_bytes
 from app.core.system_scripts import SYSTEM_SCRIPTS
@@ -191,39 +190,11 @@ def test_all_hardened_scripts_and_helpers():
     assert "nft list tables" in by_key["ssh_diagnostic:linux"]["content"]
     assert "iptables -S INPUT" in by_key["ssh_diagnostic:linux"]["content"]
 
-    ew, _ = enrollment_script(
-        "windows",
-        name="pc-01",
-        tag="tag:cliente-users",
-        auth_key="tskey-auth-12345678",
-        password=generate_password(),
-        public_key=PUBKEY,
-    )
-    for token in (
-        "WindowsBuiltInRole]::Administrator",
-        "Get-AuthenticodeSignature",
-        "401 Unauthorized",
-        "OpenSSH.Client~~~~0.0.1.0",
-        "InterfaceAlias",
-    ):
-        assert token in ew
-
-    el, _ = enrollment_script(
-        "linux",
-        name="srv-01",
-        tag="tag:cliente-srv",
-        auth_key="tskey-auth-12345678",
-        password=generate_password(),
-        public_key=PUBKEY,
-    )
-    for token in ("firewall-cmd", "darckware_remote_support", "iptables", "openssh-client", "yum", "tailscaled"):
-        assert token in el
-
-    pw, _ = preparation_script("windows", "darckware", PUBKEY)
+    pw, _ = preparation_script("windows", "darckware", PUBKEY, password=generate_password())
     assert "WindowsBuiltInRole]::Administrator" in pw
     assert "OpenSSH.Client~~~~0.0.1.0" in pw
 
-    pl, _ = preparation_script("linux", "darckware", PUBKEY)
+    pl, _ = preparation_script("linux", "darckware", PUBKEY, password=generate_password())
     for token in ("firewall-cmd", "darckware_remote_support", "iptables", "yum"):
         assert token in pl
 

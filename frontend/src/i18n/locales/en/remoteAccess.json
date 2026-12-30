@@ -442,9 +442,6 @@
     "showContent": "Show the recorded policy",
     "hideContent": "Hide the policy"
   },
-  "enroll": {
-    "step2Linux": "Open Terminal, save the script as ingressar.sh and run: sudo sh ingressar.sh"
-  },
   "password": {
     "title": "{{name}} password",
     "for": "Show {{name}}'s password",

@@ -20,13 +20,29 @@ syntax.
 """
 import base64
 import re
+import secrets
+import string
 
 TAILNET_CIDR = "100.64.0.0/10"
 _LOGIN_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$")
 _PUBKEY_RE = re.compile(r"^ssh-(?:ed25519|rsa) [A-Za-z0-9+/=]+(?: [\w.@:-]+)?$")
 # Generated passwords only (no quotes, $, backtick or backslash), so they are
 # safe inside single quotes in PowerShell and sh.
+_PASSWORD_ALPHABET = string.ascii_letters + string.digits + "!#%*+-=?@_"
 _PASSWORD_RE = re.compile(r"^[A-Za-z0-9!#%*+=?@_-]{12,64}$")
+
+
+def generate_password(length: int = 20) -> str:
+    """Strong, with at least one of each class (Windows complexity rules)."""
+    while True:
+        pw = "".join(secrets.choice(_PASSWORD_ALPHABET) for _ in range(length))
+        if (
+            any(c.islower() for c in pw)
+            and any(c.isupper() for c in pw)
+            and any(c.isdigit() for c in pw)
+            and any(c in "!#%*+-=?@_" for c in pw)
+        ):
+            return pw
 
 
 class PreparationError(ValueError):

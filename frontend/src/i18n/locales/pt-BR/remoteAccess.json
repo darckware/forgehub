@@ -442,9 +442,6 @@
     "showContent": "Ver a política registrada",
     "hideContent": "Esconder a política"
   },
-  "enroll": {
-    "step2Linux": "Abra o Terminal, salve o script como ingressar.sh e rode: sudo sh ingressar.sh"
-  },
   "password": {
     "title": "Senha de {{name}}",
     "for": "Ver a senha de {{name}}",
