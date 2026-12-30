@@ -76,6 +76,9 @@ def restore_demand(demand, *, status="new"):
         raise WorkflowBlocked("Restore the current summary instead of its consolidated sources")
     demand.status = status
     demand.scheduled_at = None
+    if demand.dispatch_outcome == "partial":
+        # Restored to be decided again: it no longer follows the continuation that closed it.
+        demand.done_by_id = None
     demand.requires_approval = True
     demand.approval_status = "pending"
     demand.approved_content_hash = None
@@ -255,6 +258,8 @@ async def decide_demand(db, demand, payload, *, actor):
             demand.approval_status = "pending"
             demand.approved_content_hash = None
     elif payload.action == "authorize_retry":
+        from app.core.partial_continuation import assert_no_open_continuation
+        await assert_no_open_continuation(db, demand)
         if demand.dispatch_status == "waiting_quota":
             from app.core.quota_wait import quota_resume_blocker
             blocker = quota_resume_blocker(demand, now)
@@ -280,6 +285,8 @@ async def decide_demand(db, demand, payload, *, actor):
         demand.dispatch_error = None
         demand.notice_sent = False
         demand.feedback_sent_at = None
+        if demand.dispatch_outcome == "partial":
+            demand.dispatch_outcome = demand.done_by_id = None
         # Authorizing a new budget does not execute. Explicit approval queues it.
         demand.scheduled_at = None
     elif payload.action == "approve":

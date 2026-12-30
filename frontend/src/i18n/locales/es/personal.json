@@ -478,6 +478,7 @@
       "stale": "Modificada — revise de nuevo"
     },
     "blocked": {
+      "continuation_open": "Su continuación sigue abierta",
       "quota_reset_unknown": "El proveedor no informó la hora del reinicio.",
       "quota_reset_pending": "Espere el reinicio de la cuota.",
       "quota_context_changed": "El contexto cambió; revíselo antes de reanudar.",
@@ -663,7 +664,8 @@
       "awaiting_authorization": "Autorización solicitada por el agente",
       "authorized": "Autorizado; el agente recibe esta autorización en la próxima ejecución",
       "authorization_refused": "Autorización rechazada",
-      "waiting_reply": "Esperando respuesta"
+      "waiting_reply": "Esperando respuesta",
+      "partial": "Incompleta: solo lo que falta sigue en una continuación"
     },
     "blockedTitle": "Acciones no disponibles",
     "blockedAction": "{{action}} no disponible:",

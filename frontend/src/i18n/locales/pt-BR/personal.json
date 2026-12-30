@@ -478,6 +478,7 @@
       "stale": "Alterada — revise novamente"
     },
     "blocked": {
+      "continuation_open": "A continuação dela ainda está aberta",
       "quota_reset_unknown": "O provedor não informou o horário de reset.",
       "quota_reset_pending": "Aguarde o reset da cota.",
       "quota_context_changed": "O contexto mudou; revise antes de retomar.",
@@ -663,7 +664,8 @@
       "awaiting_authorization": "Autorização pedida pelo agente",
       "authorized": "Autorizado; o agente recebe esta autorização na próxima execução",
       "authorization_refused": "Autorização recusada",
-      "waiting_reply": "Aguardando resposta"
+      "waiting_reply": "Aguardando resposta",
+      "partial": "Incompleta: só o que falta segue em uma continuação"
     },
     "blockedTitle": "Ações indisponíveis",
     "blockedAction": "{{action}} indisponível:",

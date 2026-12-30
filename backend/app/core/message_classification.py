@@ -102,6 +102,10 @@ async def classify_messages(db, demands):
         AgentDemand.failure_check_source_id.in_(ids), AgentDemand.status != 'archived',
         or_(AgentDemand.dispatch_status.is_(None),
             AgentDemand.dispatch_status.notin_(('completed', 'failed')))))).all())
+    if any(row.dispatch_outcome == 'partial' and row.done_by_id for row in demands):
+        from app.core.partial_continuation import waiting_continuation_sql
+        checking |= set((await db.scalars(select(AgentDemand.id)
+            .where(AgentDemand.id.in_(ids), waiting_continuation_sql()))).all())
     execution_ids = {row.task_execution_id for row in demands if row.task_execution_id}
     executions = {row.id: row for row in (await db.scalars(select(TaskExecution)
         .where(TaskExecution.id.in_(execution_ids)).execution_options(populate_existing=True))).all()}

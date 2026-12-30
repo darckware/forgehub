@@ -35,7 +35,7 @@ DEMAND_DISPATCH_STATUSES = ("dispatched", "running", "completed", "failed", "wai
 # (awaiting_authorization -> authorized | authorization_refused), and
 # `STATUS: BLOCKED | AGUARDANDO RESPOSTA: ...` finishes it as waiting_reply.
 # See core/completion_report.py.
-DEMAND_DISPATCH_OUTCOMES = ("awaiting_authorization", "authorized", "authorization_refused", "waiting_reply")
+DEMAND_DISPATCH_OUTCOMES = ("awaiting_authorization", "authorized", "authorization_refused", "waiting_reply", "partial")
 
 # "Tipo" da mensagem -- mandatory, exactly two values (2026-07-28, Marcelo:
 # "no type só sistem dois tipo task ou backlog e o campo é obrigatório...

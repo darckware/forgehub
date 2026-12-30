@@ -478,6 +478,7 @@
       "stale": "Changed — review again"
     },
     "blocked": {
+      "continuation_open": "Its continuation is still open",
       "quota_reset_unknown": "The provider did not specify a reset time.",
       "quota_reset_pending": "Wait for the quota reset.",
       "quota_context_changed": "The context changed; review it before resuming.",
@@ -663,7 +664,8 @@
       "awaiting_authorization": "Authorization requested by the agent",
       "authorized": "Authorized; the agent receives this authorization on the next run",
       "authorization_refused": "Authorization refused",
-      "waiting_reply": "Waiting for a reply"
+      "waiting_reply": "Waiting for a reply",
+      "partial": "Unfinished; what is missing goes on in a continuation"
     },
     "blockedTitle": "Unavailable actions",
     "blockedAction": "{{action}} unavailable:",

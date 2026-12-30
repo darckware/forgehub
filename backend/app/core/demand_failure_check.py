@@ -103,6 +103,9 @@ async def ensure_failure_check(db: AsyncSession, source_id: UUID) -> AgentDemand
         return existing
     if not await failure_check_eligible(db, source):
         return None
+    from app.core.partial_continuation import open_continuation_of
+    if await open_continuation_of(db, source) is not None:
+        return None  # its continuation is doing what is missing (MSG-075)
     now = datetime.now(timezone.utc)
     if batch_handles_failures() and quota_reset_at(source.dispatch_result or "", source.task_execution_at or now) is None \
             and not _critical(source):

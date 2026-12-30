@@ -178,6 +178,8 @@ async def apply_continuity(db, demand, payload, *, actor):
     reason = (payload.reason or "").strip()
     created = None
     if payload.action == "continue":
+        from app.core.partial_continuation import assert_no_open_continuation
+        await assert_no_open_continuation(db, demand)
         created = await _new_continuation(db, demand, reason, actor=actor)
         archive_with_reason(db, demand, actor=actor, source="continuation",
                             reason=f"Continuada por #{created.number}: {reason}",
@@ -264,14 +266,28 @@ async def link_continuation(db, demand, continues_number, *, sender_id, closer_i
     source = await db.scalar(select(AgentDemand).where(AgentDemand.number == continues_number).with_for_update())
     if source is None or source.id == demand.id:
         raise HTTPException(404, f"Message #{continues_number} not found")
+    from app.core.config import settings
+    from app.core.partial_continuation import PARTIAL, open_continuation_of, wait_for
+    already = await open_continuation_of(db, source)
+    if already is not None:
+        # One continuation per pending matter (MSG-075).
+        raise HTTPException(409, f"A mensagem #{source.number} já tem a continuação #{already.number} aberta; "
+                                 "não abra outra para a mesma pendência")
+    proven = closer_id is not None and closer_id == sender_id
     demand.continues_id = source.id
     record_transition(db, demand, "continuation_opened", actor=f"agent:{sender_id}" if sender_id else "system",
-                      extra={"continues_id": str(source.id), "continues_number": source.number})
+                      extra={"continues_id": str(source.id), "continues_number": source.number,
+                             "proven_author": proven})
     from app.db.models.moodle_approval import MoodleApproval
     direct_moodle = await db.scalar(select(MoodleApproval.id).where(MoodleApproval.message_id == source.id)) is not None
-    if (closer_id is not None and closer_id == sender_id and closer_id in (source.from_agent_id, source.target_agent_id)
+    if (proven and closer_id in (source.from_agent_id, source.target_agent_id)
             and source.dispatch_status == "failed"
             and await continuity_blocker(db, source, direct_moodle=direct_moodle) is None):
+        if (settings.MESSAGE_PARTIAL_CONTINUATION_ENABLED and source.dispatch_outcome == PARTIAL
+                and demand.origin_type == "task" and demand.target_agent_id is not None):
+            # Closes when this one ends, not now (MSG-075).
+            wait_for(db, source, demand, actor=f"agent:{sender_id}")
+            return source
         archive_with_reason(db, source, actor=f"agent:{sender_id}", source="continuation",
                             reason=f"Continuada por #{demand.number}",
                             extra={"continuation_id": str(demand.id), "continuation_number": demand.number})

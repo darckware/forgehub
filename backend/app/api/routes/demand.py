@@ -817,6 +817,10 @@ async def _reprocess_demand(demand_id, db, *, commit=True):
             "This message has an uncertain prior run. Reconcile that run before authorizing another attempt.",
         )
 
+    from app.core.partial_continuation import assert_no_open_continuation
+    await assert_no_open_continuation(db, demand)
+    if demand.dispatch_outcome == "partial":
+        demand.dispatch_outcome = demand.done_by_id = None
     record_transition(db, demand, "reprocess", actor="api")
     demand.dispatch_status = None
     demand.agent_run_id = None
@@ -2318,6 +2322,7 @@ async def _idle_failures(db: AsyncSession, older_than: datetime) -> list[AgentDe
     still holding a reservation, a Moodle approval that was claimed (outcome
     unknown), or a failure whose diagnostic check is still open."""
     from app.core.demand_workflow import requires_reconciliation
+    from app.core.partial_continuation import waiting_continuation_sql
     from app.db.models.moodle_approval import MoodleApproval
 
     check = aliased(AgentDemand)
@@ -2332,7 +2337,7 @@ async def _idle_failures(db: AsyncSession, older_than: datetime) -> list[AgentDe
     rows = (await db.execute(select(AgentDemand).where(
         AgentDemand.status != "archived", AgentDemand.consolidated_into_id.is_(None),
         AgentDemand.dispatch_status == "failed", AgentDemand.updated_at < older_than,
-        ~open_check, ~claimed,
+        ~open_check, ~claimed, ~waiting_continuation_sql(),
     ).order_by(AgentDemand.number).with_for_update(of=AgentDemand, skip_locked=True))).scalars().all()
     return [row for row in rows if not requires_reconciliation(row)]
 
@@ -3057,13 +3062,6 @@ async def _finalize_dispatch(
     # Reached a terminal state, so the deadline no longer applies -- leaving
     # it set would let the timeout sweep re-fail an already-finished run.
     locked.dispatch_deadline_at = None
-    if failure_reason and not historical:
-        await _add_dispatch_failed_notification(
-            db,
-            locked,
-            title=f"Dispatch failed: {locked.subject}",
-            message=f"#{locked.number}: {failure_reason}",
-        )
     # "Execução" -- when the recipient agent actually finished running this
     # message, stamped on either terminal outcome (a failed run still ran).
     # Deliberately NOT stamped by run_scheduled_dispatch_pass's
@@ -3115,6 +3113,19 @@ async def _finalize_dispatch(
 
     if locked.dispatch_status == "failed" and not historical:
         await db.flush()
+        continuation = None
+        if run_status == "completed" and limit_until is None:
+            report_status, report_note = parse_completion_report(reply_body)
+            if report_status == "PARTIAL":
+                from app.core.partial_continuation import continue_partial
+                continuation = await continue_partial(db, locked, report_note)
+        if continuation is None:
+            await _add_dispatch_failed_notification(
+                db,
+                locked,
+                title=f"Dispatch failed: {locked.subject}",
+                message=f"#{locked.number}: {failure_reason}",
+            )
         from app.core.demand_failure_check import ensure_failure_check
         await ensure_failure_check(db, locked.id)
     if locked.dispatch_status == "completed" and locked.failure_check_source_id is not None and not historical:
@@ -3280,6 +3291,13 @@ async def run_dispatch_completion_pass(db: AsyncSession) -> None:
     # from a start rejection. It creates diagnostic work, never replays it.
     from app.core.demand_failure_check import run_failure_check_pass
     await run_failure_check_pass(db)
+    # MSG-075: an unfinished original closes when its continuation ends.
+    from app.core.partial_continuation import settle_partial_originals
+    try:
+        await settle_partial_originals(db)
+    except Exception:
+        await db.rollback()
+        logger.exception("Closing originals whose continuation ended failed")
 
 
 @router.get("/{demand_id}/dispatch-status", response_model=DispatchStatusOut)

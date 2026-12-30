@@ -11,6 +11,7 @@ from app.db.models.moodle_approval import MoodleApproval
 from app.core.demand_workflow import effective_dispatch_attempts, moodle_archive_allowed, requires_reconciliation as uncertain
 from app.db.models.message_triage import MessageTriageResult
 from app.core.message_triage_revision import context_revision_sql
+from app.core.partial_continuation import waiting_continuation_sql
 
 # Decisions holds only stuck work (2026-11-19, Marcelo: "A preocupação são com as
 # tarefas travadas por algum motivo"). Past these limits a wait is not a wait any more.
@@ -46,6 +47,7 @@ def work_state_sql():
         (and_(AgentDemand.dispatch_status == "failed", or_(
             and_(AgentDemand.agent_run_id.isnot(None), or_(AgentDemand.dispatch_error.is_(None), AgentDemand.dispatch_error == "")),
             AgentDemand.dispatch_error.ilike("%uncertain%"))), "uncertain"),
+        (waiting_continuation_sql(), "waiting"),
         (AgentDemand.dispatch_status == "failed", "failed"),
         (or_(AgentDemand.dispatch_status.in_(("dispatched", "running")),
             and_(AgentDemand.dispatch_status.is_(None), AgentDemand.agent_run_id.isnot(None))), "running"),
@@ -78,7 +80,7 @@ def human_failure_sql(demand=AgentDemand):
     return and_(demand.dispatch_status == "failed", demand.status != "archived",
         demand.consolidated_into_id.is_(None), demand.origin_type != "incubation",
         ~exists(select(MoodleApproval.id).where(MoodleApproval.message_id == demand.id)),
-        ~active_failure_check_sql(demand))
+        ~active_failure_check_sql(demand), ~waiting_continuation_sql(demand))
 
 
 def _not_moodle(demand=AgentDemand):
@@ -136,6 +138,7 @@ def operator_state_sql():
         (AgentDemand.status=="archived","resolved"),
         (stuck_wait_sql(),"decision"),
         (AgentDemand.dispatch_status=="waiting_quota","waiting"),
+        (waiting_continuation_sql(),"waiting"),
         (and_(AgentDemand.dispatch_status=="completed",AgentDemand.dispatch_outcome=="waiting_reply"),"waiting"),
         (or_(question,and_(AgentDemand.requires_approval.is_(True),or_(
             AgentDemand.approval_status.is_(None),AgentDemand.approval_status=="pending"))),"decision"),
@@ -228,6 +231,9 @@ async def stuck_reason(db, demand, *, blocked_question=False, direct_moodle=Fals
     if demand.dispatch_status == "failed" and demand.origin_type != "incubation":
         if await db.scalar(select(active_failure_check_sql(demand))):
             return None
+        from app.core.partial_continuation import open_continuation_of
+        if await open_continuation_of(db, demand) is not None:
+            return None
         reason = "retry_limit" if effective_dispatch_attempts(demand) >= (demand.retry_limit or 3) else "failure_unresolved"
         return out(reason, demand.updated_at, error=(demand.dispatch_error or "")[:500] or None)
     if demand.dispatch_status == "waiting_quota":
@@ -257,6 +263,8 @@ async def work_item(db, demand, state, wait_summary=None):
     if moodle is None and demand.failure_check_source_id:
         moodle = await db.scalar(select(MoodleApproval).where(MoodleApproval.message_id == demand.failure_check_source_id))
     from app.core.quota_wait import is_factory_quota_continuation
+    from app.core.partial_continuation import open_continuation_of
+    continuation = await open_continuation_of(db, demand)
     factory_continuation = await is_factory_quota_continuation(db, demand)
     actions, blocked = [], {}
     for action in ("approve", "reject", "postpone", "drop", "archive", "restore", "reconcile", "retry", "authorize_retry", "request_approval",
@@ -287,7 +295,9 @@ async def work_item(db, demand, state, wait_summary=None):
         elif demand.status == "archived":
             reason = "archived"
         elif action in ("retry", "authorize_retry"):
-            if uncertain(demand):
+            if continuation is not None:
+                reason = "continuation_open"
+            elif uncertain(demand):
                 reason = "reconciliation_required"
             elif demand.dispatch_status == "waiting_quota":
                 from datetime import datetime, timezone
@@ -319,6 +329,8 @@ async def work_item(db, demand, state, wait_summary=None):
     continuity = await continuity_blocker(db, demand, direct_moodle=direct_moodle)
     for action in CONTINUITY_ACTIONS:
         reason = continuity
+        if reason is None and action == "continue" and continuation is not None:
+            reason = "continuation_open"
         if reason is None and action == "continue" and (not demand.from_agent_id or not demand.target_agent_id
                                                         or not (demand.working_path or "").startswith("/")):
             reason = "execution_context_missing"

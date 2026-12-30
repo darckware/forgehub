@@ -300,6 +300,9 @@ class Settings(BaseSettings):
     # Night runs one at a time, in queue order (Marcelo, 29/12/2026: "as tarefas noturnas para não
     # sobrecarregar o servidor envie a execução em fila. execução sequencial"). Local hours (TIMEZONE),
     # from START until END; off = MAX_CONCURRENT_DISPATCHES all day, as before.
+    # MSG-075 (30/12/2026): a STATUS: PARTIAL opens the sender's one continuation by itself and the
+    # original closes when it ends. Off = a partial result is a plain failure, as before.
+    MESSAGE_PARTIAL_CONTINUATION_ENABLED: bool = False
     NIGHT_SEQUENTIAL_DISPATCH_ENABLED: bool = False
     NIGHT_SEQUENTIAL_START_HOUR: int = 19
     NIGHT_SEQUENTIAL_END_HOUR: int = 7
