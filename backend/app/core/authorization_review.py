@@ -163,18 +163,27 @@ _AUDITOR_RESTORE = re.compile(r"^\s*(?:Checagem de #\d+:\s*)?\[Auditor:[0-9a-f-]
 # automático"): rotating, renewing, replacing or revoking a key, token, password or secret, in any
 # wording. In a body a noun ("key rotation 501") is how a report names the subject; it is an order at
 # the start of a line or after a verb of doing. In the subject and in what was asked it always counts.
-_SECRET_OBJECT = r"(credencia\w*|credentials?|tokens?|senhas?|passwords?|secrets?|segredos?|passphrases?)\b"
-_KEY_OBJECT = r"(chaves?|keys?)\b"
+# A named key ("API key", "chave da API", FORGEROUTER_API_KEY) is a secret for any verb; a bare one
+# ("cache key", "chave de ativação") only for the verbs that are about credentials. An LLM's token
+# count is not a secret.
+_SECRET_OBJECT = (
+    r"(credencia\w*|credentials?|tokens?(?!\s(usage|limit|count|budget|report))|senhas?|passwords?|secrets?|segredos?|passphrases?|"
+    r"(?:api|ssh|private|signing|access|secret|deploy|gpg)[ -]?keys?|"
+    r"chaves?\s(?:d[aeo]s?\s)?(?:api|ssh|privadas?|secretas?|acesso|assinatura|servi[cç]o))\b")
+_KEY_OBJECT = r"(?<!foreign )(?<!primary )(?<!cache )(?<!sort )(?<!dictionary )(chaves?(?!\s(estrangeira|prim[aá]ria))|keys?)\b"
 _ANY_CREDENTIAL = r"(" + _SECRET_OBJECT + r"|" + _KEY_OBJECT + r")"
 _CREDENTIAL_GAP = r"\s{1,2}([\w./-]+\s{1,2}){0,3}?"
 _CREDENTIAL_VERB = (
-    r"(rotacion(?:ar|e|em|a|ando)|rotat(?:e|ing)|troc(?:ar|a|ue|uem|ando)|renov(?:ar|e|em|a|ando)|renew(?:ing)?|"
+    r"(rotacion(?:ar|e|em|a|ando)|rotat(?:e|ing)|tro(?:car|ca|cando|que|quem)|renov(?:ar|e|em|a|ando)|renew(?:ing)?|"
     r"regener(?:ar|e|em|a|ate|ating)|regerar|recri(?:ar|e)|revog(?:ar|ue|uem|a|ando)|revok(?:e|ing)|"
-    r"invalid(?:ar|e|ate)|substitu(?:ir|a|am)|replace)" + _CREDENTIAL_GAP + _ANY_CREDENTIAL + r"|"
-    r"(redefin(?:ir|a|am|e)|reset(?:ar|e|em)?|alter(?:ar|e|em)|mud(?:ar|e|em)|modific(?:ar|e)|modify|change|update|"
+    r"invalid(?:ar|e|ate)|substitu(?:ir|a|am)|replace|expir(?:ar|e)|reemit(?:ir|a)|reissue|roll|cycle|"
+    r"(?:apag|desativ|desabilit|elimin)(?:ar|ue|e|a)|delet(?:e|ar)|remov(?:e|er|a)|exclu(?:ir|a)|disable)" + _CREDENTIAL_GAP + _ANY_CREDENTIAL + r"|"
+    r"(redefin(?:ir|a|am|e)|defin(?:ir|a|am)|set|reset(?:ar|e|em)?|alter(?:ar|e|em)|mud(?:ar|e|em)|modific(?:ar|e)|modify|change|update|"
     r"atualiz(?:ar|e|em))" + _CREDENTIAL_GAP + _SECRET_OBJECT + r"|"
     r"(ger(?:ar|e|a|em)|cri(?:ar|e|em)|emit(?:ir|a)|generate|create|issue)\s{1,2}(?:(?:uma?|os?|as?|an?|the)\s{1,2})?"
-    r"(?:nov[ao]s?|new)\s{1,2}(?:\w+\s{1,2}){0,2}?" + _ANY_CREDENTIAL)
+    r"(?:nov[ao]s?|new|outr[ao]s?|another)\s{1,2}(?:\w+\s{1,2}){0,2}?" + _ANY_CREDENTIAL + r"|"
+    r"(ger(?:ar|e|a|em)|cri(?:ar|e|em)|emit(?:ir|a))\s{1,2}(?:\w+\s{1,2}){0,2}?" + _ANY_CREDENTIAL + r"\s(?:nov[ao]s?)\b|"
+    r"ssh-keygen\b|passwd\b(?!\s*file)|chpasswd\b")
 _CREDENTIAL_NOUN = (
     r"(rota[cç](?:[aã]o|[oõ]es)|rotation|troca|renova[cç][aã]o|renewal|regenera[cç][aã]o|revoga[cç][aã]o|revocation|"
     r"redefini[cç][aã]o|substitui[cç][aã]o|replacement|altera[cç][aã]o|mudan[cç]a)" + _CREDENTIAL_GAP + _ANY_CREDENTIAL + r"|"
@@ -182,7 +191,7 @@ _CREDENTIAL_NOUN = (
 _CREDENTIAL_CHANGE = re.compile(r"(?i)\b(?:" + _CREDENTIAL_VERB + r"|" + _CREDENTIAL_NOUN + r")")
 _CREDENTIAL_ORDER = re.compile(
     r"(?im)\b(?:" + _CREDENTIAL_VERB + r")|"
-    r"(?:^[\s>*•\d.)-]{0,8}|\b(?:faz(?:er)?|fa[cç]a|execut\w+|realiz\w+|inici\w+|proced\w+|perform|do|run|start)\s{1,2}"
+    r"(?:^[\s>*•\d.)-]{0,8}|\b(?:faz(?:er)?|fa[cç]a|execut\w+|realiz\w+|inici\w+|proced\w+|rod(?:ar|e)|precis\w+\s(?:d[ae])|perform|do|run|start|needs?)\s{1,2}"
     r"(?:(?:a|à|the|uma?)\s{1,2})?)(?:" + _CREDENTIAL_NOUN + r")")
 
 
@@ -228,7 +237,7 @@ def _body_text(text: str | None) -> str:
 # real command ("sem demora, reinicie", "no problem restart"; independent review, 28/12/2026).
 _NEGATED = re.compile(
     r"(?i)\b(sem|não|nao|nunca|nem|jamais|without|never|not|don't|dont|do\s+not)"
-    r"(\s+(o|a|os|as|se|lo|la|de|to|it|the|any))?\s+$")
+    r"(\s+(o|a|os|as|se|lo|la|de|to|it|the|any|(fazer|haver)(\s+a)?))?\s+$")
 _CLAUSE_END = re.compile(r"[.,;:!?\n]")
 
 
@@ -354,7 +363,7 @@ def evaluation_body(demand: AgentDemand, asker: str, sender: str) -> str:
         f"Verificação de autorização #{demand.number} (regra MSG-078). O agente {asker} pediu autorização "
         f"numa tarefa enviada por {sender}. Você é o verificador: decide se a ação pode seguir sem o Marcelo.\n\n"
         "Só o que é DESTRUTIVO vai ao Marcelo (apagar, sobrescrever ou truncar dados, remover arquivos, "
-        "restaurar banco ou backup, revogar ou rotacionar credencial, force push, formatar). Todo o resto é "
+        "restaurar banco ou backup, trocar, renovar, gerar, apagar ou revogar qualquer credencial (chave, token, senha), force push, formatar). Todo o resto é "
         "seu: deploy, merge, push, reinício, leitura de segredo, acesso remoto, envio a cliente e escrita "
         "vinda do WhatsApp você libera se cabem no pedido original e foram verificados. Recuse o que é "
         "desnecessário, repetido, já resolvido, fora do escopo ou que você não conseguiu verificar (diga ao "

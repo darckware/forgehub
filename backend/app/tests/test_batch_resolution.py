@@ -143,6 +143,13 @@ async def test_what_was_rejected_is_never_released_by_the_resolver(fields, verb,
     "rotação da credencial do Athos", "rotate the API key", "key rotation for ForgeRouter", "trocar a senha do banco",
     "renovar o token do agente", "gerar nova chave para o agente", "regenerate the token", "redefinir a senha",
     "rotacionar o FORGEROUTER_API_KEY e o token", "replace the SSH key", "create a new API key", "mudar a senha do admin",
+    # Independent review: these passed the first version.
+    "troque a senha do banco", "Troque o token do bot", "troquem as chaves", "change the API key", "update the SSH key",
+    "alterar a chave da API", "atualizar a chave SSH", "mudar a chave privada", "modify the private key",
+    "redefinir a chave de acesso", "atualize o FORGEROUTER_API_KEY no .env", "reset the API key", "set a new password",
+    "defina uma nova senha", "gerar outro token", "gere um token novo", "crie outra chave", "delete the API key",
+    "apague o token antigo", "desative a chave antiga", "rode a rotação da chave", "Precisamos da rotação da credencial",
+    "expirar o token", "roll the API key", "cycle the credentials", "reemitir o token", "ssh-keygen -t ed25519",
 ])
 @pytest.mark.parametrize("where", ["asked", "subject", "body", "body_of_an_ask"])
 def test_no_credential_is_changed_without_marcelo(text, where):
@@ -158,7 +165,9 @@ def test_no_credential_is_changed_without_marcelo(text, where):
 @pytest.mark.parametrize("text", [
     "sem rotacionar a credencial", "não troque a senha", "do not rotate the key", "rotação de logs",
     "contar os tokens usados",
-    "ler a chave de ativação", "atualizar a matriz de governança", "gerar o relatório de tokens"])
+    "ler a chave de ativação", "atualizar a matriz de governança", "gerar o relatório de tokens",
+    "sem trocar a senha", "não altere a chave da API", "sem fazer rotação de credencial", "somar tokens",
+    "update token usage report", "trocar a foreign key", "replace the dictionary key", "alterar a chave primária"])
 def test_ordinary_text_about_keys_is_not_a_credential_change(text):
     assert batch.critical_reason(AgentDemand(subject="Tarefa", outcome_note=text, body="", approval_status="pending")) is None
 
