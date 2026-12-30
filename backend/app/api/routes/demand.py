@@ -623,8 +623,14 @@ async def list_pending_for_agent(
         .order_by(AgentDemand.created_at)
         .with_for_update(skip_locked=True)
     )
-    pending = []
+    from app.core.notices import MAX_PER_PULL
+    pending, notices = [], 0
     for candidate in result.scalars().all():
+        if candidate.is_notice:
+            notices += 1
+            if notices <= MAX_PER_PULL:
+                pending.append(candidate)
+            continue
         if candidate.requires_approval and candidate.approval_status == "rejected":
             # Marcelo refused it: handed out once, as information only, and
             # archived on acknowledgment below, so nothing can run it.
@@ -1747,6 +1753,8 @@ async def upload_attachment(
     parallel file/description arrays, and the UI already uploads in a loop, so
     a failed file doesn't take the others down with it."""
     demand = await _get_demand_or_404(db, demand_id)
+    from app.core.notices import refuse_change
+    refuse_change(demand)
     name = Path(file.filename or "").name
     if not name:
         raise HTTPException(status_code=400, detail="Missing filename")
@@ -1802,6 +1810,8 @@ async def delete_attachment(
     demand_id: uuid.UUID, attachment_id: uuid.UUID, db: AsyncSession = Depends(get_db)
 ) -> None:
     demand = await _get_demand_or_404(db, demand_id, lock=True)
+    from app.core.notices import refuse_change
+    refuse_change(demand)
     if demand.failure_check_source_id is not None or await db.scalar(
         select(AgentDemand.id).where(AgentDemand.failure_check_source_id == demand_id).limit(1)
     ):
@@ -3042,10 +3052,15 @@ async def _finalize_dispatch(
 
     run_status = run.get("status")
     await _revoke_dispatch_credential(db, locked, run_status or "failed")
+    from app.core.notices import release_unread
+    if run_status != "stale" and (
+            run_status != "completed" or parse_completion_report(_extract_run_result_text(run))[0] is None):
+        await release_unread(db, locked.agent_run_id)
     if run_status == "stale":
         from app.core.proven_end import INTERRUPTED_ERROR, ended_proof, record_proven_end
         proof = ended_proof(run, locked.agent_run_id)
         if proof is not None:
+            await release_unread(db, locked.agent_run_id)
             # MSG-076: the host proves nothing of this run is left. It frees the agent as
             # unfinished work; nothing runs again by itself.
             agent = await db.get(Agent, locked.target_agent_id) if locked.target_agent_id else None
@@ -3418,6 +3433,8 @@ async def convert_demand(
     demand_id: uuid.UUID, payload: ConvertIn, db: AsyncSession = Depends(get_db)
 ) -> ConvertOut:
     demand = await _get_demand_or_404(db, demand_id)
+    from app.core.notices import refuse_change
+    refuse_change(demand)
     title = payload.title or demand.subject
 
     try:

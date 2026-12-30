@@ -257,6 +257,8 @@ async def decide_demand(db, demand, payload, *, actor):
             expected = demand.agent_run_id or f"#{demand.number}"
             if (payload.confirmation or "").strip() != expected:
                 raise WorkflowBlocked("Type the run identifier exactly to confirm it is inactive")
+            from app.core.notices import release_unread
+            await release_unread(db, demand.agent_run_id)
             demand.dispatch_error = INACTIVE_CONFIRMED_ERROR
             demand.dispatch_deadline_at = None
             demand.scheduled_at = None

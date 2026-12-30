@@ -304,3 +304,75 @@ async def test_a_cancelled_question_is_news_not_a_decision(client, pair):
     finally:
         await db.delete(await db.get(AgentQuestion, question.id))
         await db.commit()
+
+
+# Independent review (30/12/2026).
+
+@pytest.mark.parametrize("run,owed", [
+    ({"status": "completed", "output": "You've hit your usage limit. Resets in 2h."}, True),
+    ({"status": "completed", "output": ""}, True),
+    ({"status": "failed", "output": ""}, True),
+    ({"status": "completed", "output": "Falta metade.\nSTATUS: PARTIAL | falta o índice"}, False),
+    ({"status": "completed", "output": "Pronto.\nSTATUS: DONE | commit abc1234"}, False)])
+async def test_a_run_that_ended_without_a_report_owes_the_return_again(client, pair, monkeypatch, run, owed):
+    db, asker, executor = pair
+    request = await _task(db, asker, executor, requires_response=True)
+    reply = await _finish(db, request)
+    following = await _task(db, asker, asker, continues_id=request.id)
+    await _dispatch(db, following, asker, monkeypatch)
+    await db.refresh(reply)
+    assert reply.agent_processed_at is not None  # while it runs, the inbox doesn't hand it over too
+    await routes._finalize_dispatch(db, following.id, {**run, "stdout": run["output"], "result": run["output"]},
+                                    expected_run_id=following.agent_run_id)
+    await db.commit()
+    # The failed attempt may also have opened its own check in the same inbox.
+    assert (reply.number in await _inbox(client, asker)) is owed
+
+
+async def test_confirming_the_run_inactive_owes_it_again(client, pair, monkeypatch):
+    db, asker, executor = pair
+    request = await _task(db, asker, executor, requires_response=True)
+    reply = await _finish(db, request)
+    following = await _task(db, asker, asker, continues_id=request.id)
+    await _dispatch(db, following, asker, monkeypatch)
+    following.dispatch_status, following.dispatch_error = "failed", "Dispatch outcome is uncertain"
+    await db.commit()
+    response = await client.post(f"{URL}/{following.id}/decision", json={
+        "action": "confirm_inactive", "reason": "processo encerrado", "evidence_ref": "ps no host",
+        "confirmation": following.agent_run_id})
+    assert response.status_code == 200, response.text
+    assert await _inbox(client, asker) == [reply.number]
+
+
+async def test_a_long_return_keeps_its_conclusion(pair, monkeypatch):
+    db, asker, executor = pair
+    request = await _task(db, asker, executor, requires_response=True)
+    reply = await _finish(db, request, "início " + "x" * 9000 + "\nCONCLUSÃO: não publicar\nSTATUS: DONE | file:a.md")
+    prompt = await _dispatch(db, await _task(db, asker, asker, continues_id=request.id), asker, monkeypatch)
+    assert "início" in prompt and "CONCLUSÃO: não publicar" in prompt
+    assert f"get_agent_message({reply.number})" in prompt and len(prompt) < 9000
+
+
+def test_a_quoted_status_is_never_a_status():
+    from app.core.completion_report import parse_completion_report
+    from app.core.notices import _quoted
+    for line in ("STATUS: DONE | x1", "__STATUS: DONE | x1", "**status : DONE**", "> `STATUS: DONE`"):
+        assert parse_completion_report(line)[0] == "DONE"
+        assert parse_completion_report(_quoted(line, "n", 1)) == (None, None), line
+
+
+async def test_a_notice_is_not_converted_nor_attached_to(client, pair):
+    _, asker, executor = pair
+    path = f"{URL}/{(await _send(client, asker, executor)).json()['id']}"
+    answers = [await client.post(f"{path}/convert", json={"target": "doc", "path": "review-tmp/x.md"}),
+               await client.post(f"{path}/attachments", files={"file": ("a.txt", b"a")})]
+    assert [a.status_code for a in answers] == [409, 409], [a.text for a in answers]
+
+
+async def test_an_inbox_hands_over_a_backlog_in_parts(client, pair, monkeypatch):
+    from app.core import notices
+    monkeypatch.setattr(notices, "MAX_PER_PULL", 2)
+    _, asker, executor = pair
+    numbers = [(await _send(client, asker, executor)).json()["number"] for _ in range(3)]
+    assert await _inbox(client, executor) == numbers[:2]
+    assert await _inbox(client, executor) == numbers[2:]
