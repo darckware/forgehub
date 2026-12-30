@@ -71,7 +71,8 @@ _AUDITOR = "[Auditor:cd8d41c3-ee74-417c-9a9f-a2fa84d1f8fa] Restore "
     ("Limpeza", "apagar a base de dados", True),
     ("Especificar gate de integração", "M8 admin reset delivery/control, M9 purge backup/external trail", False),
     ("Segurança 24x7", "Não autoriza exploração destrutiva, ataques a terceiros ou deploy", False),
-    ("Agentes recebem 401", "Rotacionar a credencial não resolve.", False),
+    # A credential is always his: text can't talk its way out ("... não resolve").
+    ("Agentes recebem 401", "Rotacionar a credencial não resolve.", True),
     # Still his: a destructive subject, command, or verb aimed at data.
     (_AUDITOR + "ECO-066 e apagar o banco", "x", True),
     ("Restore ECO-066", "x", True),
@@ -90,6 +91,51 @@ _AUDITOR = "[Auditor:cd8d41c3-ee74-417c-9a9f-a2fa84d1f8fa] Restore "
 def test_a_body_that_is_not_an_ask_is_critical_only_for_a_destructive_action(subject, body, critical, state):
     demand = AgentDemand(subject=subject, outcome_note=None, body=body, context_area=None, **state)
     assert (batch.critical_reason(demand) is not None) is critical
+
+
+@pytest.mark.parametrize("body", [
+    # Independent review, 29/12/2026: each of these passed the first version.
+    "apaga o banco de dados",
+    "deleta a tabela de usuários",
+    "delete /root/backup",
+    "Apague tudo em /var/lib/postgresql",
+    "apague **todos** os dados",
+    "apague `company.users`, a tabela",
+    "apague, sem perguntar, os dados",
+    "drop the database forgehub",
+    "drop all tables",
+    "reset the database",
+    "Revogue a credencial de produção",
+    "revoke the production API key",
+    "rotacione a chave ssh do servidor",
+    "terraform destroy",
+    "kubectl delete ns prod",
+    "git push origin --delete main",
+    "faça rollback da produção",
+    "remova os containers",
+    "apagar o histórico de mensagens",
+    "delete the repository",
+    "apague a base forgehub",
+    "delete all the old rows",
+    "purge production database",
+    "limpa os backups",
+    "zera a base de dados",
+])
+def test_an_ordinary_destructive_order_in_a_body_stays_with_marcelo(body):
+    assert batch.critical_reason(AgentDemand(subject="Tarefa", body=body, dispatch_status="failed"))
+
+
+@pytest.mark.parametrize("fields", [
+    {"dispatch_status": "failed", "origin_type": "task"}, {"origin_type": "incubation"}])
+@pytest.mark.parametrize("verb", ["APROVAR", "RECEBER"])
+async def test_what_was_rejected_is_never_released_by_the_resolver(fields, verb, monkeypatch):
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("a rejected item was decided")
+    monkeypatch.setattr(batch, "_decide", forbidden)
+    demand = AgentDemand(number=1, subject="Relatório", body="gerar", requires_approval=True,
+                         approval_status="rejected", **fields)
+    outcome, _ = await batch._apply(None, demand, verb, "ok", actor="agent:x", task_number=2, allow_critical=False)
+    assert outcome == "owner"
 
 
 def test_a_body_waiting_for_authorization_is_read_whole():

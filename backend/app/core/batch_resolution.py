@@ -82,16 +82,17 @@ def critical_reason(demand: AgentDemand) -> str | None:
     received becomes an ordinary Task: neither grants anything new, and reading their prose word by
     word kept 4 of the 5 items of 29/12 with him ("reset" in a list of findings, "não autoriza
     exploração destrutiva"). Their body still counts for a destructive command, or a destructive
-    verb aimed at data."""
-    from app.core.authorization_review import _BODY_DESTRUCTIVE, _first_unnegated, _plain, owner_reason
+    verb aimed at data, a credential or production."""
+    from app.core.authorization_review import _BODY_DESTRUCTIVE, _body_text, _first_unnegated, owner_reason
     # Only a destructive action is critical (Marcelo, 29/12/2026: "somente me levar a tomada de decisão
     # para tarefas destrutivas"). Missions, ForgeHub's own actions and WhatsApp group items pass the
     # same destructive check; an agent_action's body (its SQL, its command) is always read.
     asked = bool((demand.outcome_note or "").strip())
-    body_is_ask = not asked and demand.approval_status == "pending"
+    body_is_ask = not asked and (demand.approval_status in ("pending", "rejected")
+                                 or bool(demand.requires_approval) and demand.approval_status != "approved")
     reason = owner_reason(demand, routine=not body_is_ask, hard_body=not body_is_ask)
     if reason is None and not asked and not body_is_ask:
-        match = _first_unnegated(_BODY_DESTRUCTIVE, _plain(demand.body))
+        match = _first_unnegated(_BODY_DESTRUCTIVE, _body_text(demand.body))
         if match:
             return f"a tarefa original tem ação reservada a você (\"{match[0][:60]}\")"
     return reason
@@ -438,6 +439,8 @@ async def _apply(db: AsyncSession, demand: AgentDemand, verb: str, why: str, *, 
             return "owner", "recusar só vale para aprovação pendente"
         await _decide(db, demand, "reject", reason, actor)
         return "applied", "recusada e devolvida ao remetente"
+    if demand.approval_status == "rejected" and not allow_critical:
+        return "owner", "já foi recusada: só você pode liberar de novo"
     critical = critical_reason(demand)
     if critical and not allow_critical:
         return "owner", f"crítica ({critical}): aprovar é com você"
@@ -476,6 +479,8 @@ async def _apply_incubation(db: AsyncSession, demand: AgentDemand, verb: str, re
         return "applied", f"mantida em incubação por mais {INCUBATION_KEEP_DAYS} dias"
     if verb not in ("RECEBER", "APROVAR"):
         return "owner", f"{verb} não vale para incubação"
+    if demand.approval_status == "rejected" and not allow_critical:
+        return "owner", "já foi recusada: só você pode liberar de novo"
     critical = critical_reason(demand)
     if critical and not allow_critical:
         return "owner", f"crítica ({critical}): receber é com você"

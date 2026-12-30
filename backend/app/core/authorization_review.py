@@ -160,16 +160,35 @@ _HARD = re.compile(
 _AUDITOR_RESTORE = re.compile(r"^\s*(?:Checagem de #\d+:\s*)?\[Auditor:[0-9a-f-]{36}\]\s+Restore\s+(?=ECO-\d+\s*$)")
 
 # For a body that is not an authorization ask (batch_resolution.critical_reason): on top of _HARD, a
-# destructive verb in ask form with a data object right after it, and the SQL/git forms _HARD lacks.
+# destructive verb in ask form with what it destroys right after it (data, a path, "tudo", a credential,
+# production), and the SQL/git/infra forms _HARD lacks. A loose noun ("admin reset", "exploração
+# destrutiva") is a report, not an action. Matched on _body_text: no markdown or quotes.
+_GAP = r",?\s+([\w./,:-]+\s+){0,3}?"
+_DATA_OBJECT = (
+    r"(tudo\b|everything\b|~?/[\w.]|(bancos?|bases?\s+de\s+dados|(?<=\ba )base|(?<=\bas )bases|tabelas?|dados|registros|linhas|hist[oó]ricos?|volumes?|discos?|"
+    r"diret[oó]rios?|pastas?|arquivos?|usu[aá]rios?|alunos?|clientes?|mensagens|reposit[oó]rios?|cont[eê]ine?res|containers?|"
+    r"servidor(es)?|produ[cç][aã]o|databases?|schemas?|tables?|data|rows?|records?|history|disks?|director(y|ies)|folders?|files?|"
+    r"users?|messages|repositor(y|ies)|repos?|branch(es)?|servers?|production)\b)")
+_BACKUP = r"(backups?|snapshots?)\b"
 _BODY_DESTRUCTIVE = re.compile(
-    r"(?i)\b((apag(ar|ue|uem)|exclu(ir|a|am)|delet(ar|e|em)|delete|remov(er|a|am|e)|elimin(ar|e|em)|limp(ar|e|em)|"
-    r"zer(ar|e|em)|destru(ir|a|am)|destroy|erase|sobrescrev(er|a|am)|overwrite|restaur(ar|e|em)|restore|format(ar|e|em)|"
-    r"purge(?=\s+(the|all|old)\s)|expurg(ar|ue|uem))\s+([\w./-]+\s+){0,3}?"
-    r"(bancos?|bases?\s+de\s+dados|tabelas?|dados|registros|backups?|volumes?|discos?|diret[oó]rios?|pastas?|arquivos|usu[aá]rios|"
-    r"alunos|clientes|produ[cç][aã]o|databases?|tables?|data|records|disks?|director(y|ies)|folders?|files|users|production)|"
-    r"drop\s+(role|user|index|view|owned)|update\s+(only\s+)?[\w.\"]+\s+set|alter\s+(table|role|user)|"
-    r"grant\s+\w+\s+(on|to)|docker\s+(image|container|volume)\s+prune|git\s+branch\s+-D|git\s+restore|pkill|killall|"
-    r"shred|vacuum\s+full)\b")
+    r"(?i)\b(?:"
+    r"(apag(ar|ue|uem|a)|exclu(ir|a|am|i)|delet(ar|e|em|a)|remov(er|a|am|e)|elimin(ar|e|em|a)|limp(ar|e|em|a)|"
+    r"zer(ar|e|em|a)|destru(ir|a|am)|destr[oó]i|destroy|erase|wipe|drop|truncar|trunque|sobrescrev(er|a|am|e)|overwrite|"
+    r"restaur(ar|e|em|a)|restore|format(ar|e|em|a)?|expurg(ar|ue|uem|a))" + _GAP + r"(" + _DATA_OBJECT + r"|" + _BACKUP + r")|"
+    # "purge backup" alone is how a report names a feature; with an article it is an order.
+    r"purge" + _GAP + _DATA_OBJECT + r"|purge\s+(the|all|old|every)" + _GAP + _BACKUP + r"|"
+    r"(reset(ar|e|em|a)?|rollback|revert(er|a|am|e)?)" + _GAP + r"(bancos?|databases?|produ[cç][aã]o|production)\b|"
+    r"(revog(ar|ue|uem|a)|revoke|rotacion(ar|e|em|a)|rotate)" + _GAP +
+    r"(credencia\w*|credentials?|chaves?|keys?|tokens?|senhas?|passwords?|acessos?|access|permiss\w+)\b|"
+    r"(terraform|tofu|pulumi|vagrant)\s+destroy\b|kubectl\s+delete\b|push\s+[^\n]{0,80}--delete\b|push\s+\S+\s+:\S|"
+    r"drop\s+(role|user|index|view|owned)\b|update\s+(only\s+)?[\w.]+\s+set\b|alter\s+(table|role|user)\b|"
+    r"grant\s+\w+\s+(on|to)\b|docker\s+(image|container|volume)\s+prune\b|git\s+branch\s+-D\b|git\s+restore\b|"
+    r"pkill\b|killall\b|shred\b|vacuum\s+full\b)")
+
+
+def _body_text(text: str | None) -> str:
+    """A body as _BODY_DESTRUCTIVE reads it: markdown marks and quotes don't hide the object."""
+    return re.sub(r"[*`\"'“”‘’()\[\]]", "", _plain(text))
 
 
 # A reserved word that is being forbidden is not an ask (Marcelo, 28/12/2026: most items the
