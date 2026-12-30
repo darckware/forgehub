@@ -36,6 +36,14 @@ const SCRIPTS = [
   ] }),
   script({ id: "ts", name: "Instalar Tailscale", parameters: [
     { name: "TAILSCALE_AUTHKEY", label: "Chave de autenticação", required: true, default: null, secret: true }] }),
+  script({ id: "rs-win", name: "Suporte Remoto — Primeiro Acesso", platform: "windows", system_key: "remote_support_installer:windows", is_system: true, parameters: [
+    { name: "TAILSCALE_AUTHKEY", label: "Auth Key do Tailscale", required: false, default: null, secret: true },
+    { name: "DARCKWARE_PASSWORD", label: "Senha do usuário darckware", required: false, default: null, secret: true },
+  ] }),
+  script({ id: "rs-lin", name: "Suporte Remoto — Primeiro Acesso", platform: "linux", system_key: "remote_support_installer:linux", is_system: true, parameters: [
+    { name: "TAILSCALE_AUTHKEY", label: "Auth Key do Tailscale", required: false, default: null, secret: true },
+    { name: "DARCKWARE_PASSWORD", label: "Senha do usuário darckware", required: false, default: null, secret: true },
+  ] }),
   script({ id: "dflt", name: "Com padrão", parameters: [{ name: "ID_SERVER", label: "Servidor de ID", required: true, default: "100.105.235.114", secret: false }] }),
 ];
 
@@ -238,5 +246,33 @@ describe("ExecutionComposer", () => {
     expect(screen.getByText("Em branco, usa o valor padrão do script.")).toBeInTheDocument();
     // Blank still counts as filled: the backend applies the default.
     expect(screen.queryByText("Preencha os parâmetros obrigatórios.")).not.toBeInTheDocument();
+  });
+
+  it("renders and downloads the first-access script without selecting any machine", async () => {
+    const createObjectURL = vi.fn(() => "blob:script");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+    vi.mocked(apiClient.post).mockResolvedValue({
+      script_id: "rs-lin",
+      version: 1,
+      shell: "sh",
+      script: "#!/usr/bin/env bash\nTAILSCALE_AUTHKEY='tskey-auth-12345678'\nDARCKWARE_PASSWORD='Str0ng!Pass#2026'\necho ok\n",
+    } as never);
+
+    renderComposer({ initialSystem: "remote_support_installer", initialPlatform: "linux" });
+    expect(await screen.findByText(/Sem máquina selecionada: você já pode baixar/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Auth Key do Tailscale"), { target: { value: "tskey-auth-12345678" } });
+    fireEvent.change(screen.getByLabelText("Senha do usuário darckware"), { target: { value: "Str0ng!Pass#2026" } });
+    fireEvent.click(screen.getByRole("button", { name: "Baixar .sh" }));
+
+    await vi.waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith("/api/v1/host-scripts/rs-lin:render", {
+        parameter_values: { TAILSCALE_AUTHKEY: "tskey-auth-12345678", DARCKWARE_PASSWORD: "Str0ng!Pass#2026" },
+      }),
+    );
+    expect(await screen.findByText(/contém credenciais preenchidas/)).toBeInTheDocument();
+    expect(screen.getByText(/sudo bash install-linux\.sh/)).toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalled();
   });
 });

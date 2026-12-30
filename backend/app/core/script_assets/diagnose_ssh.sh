@@ -104,5 +104,13 @@ if command -v firewall-cmd >/dev/null 2>&1; then
     firewall-cmd --list-services 2>/dev/null || echo 'NAO_VERIFICADO: servicos da zona padrao do firewalld.'
     firewall-cmd --list-ports 2>/dev/null || echo 'NAO_VERIFICADO: portas da zona padrao do firewalld.'
 else echo 'NAO_VERIFICADO: firewalld ausente.'; fi
+if command -v nft >/dev/null 2>&1; then
+    if [ "$uid" = 0 ]; then nft list tables 2>/dev/null || echo 'NAO_VERIFICADO: nftables.';
+    else echo 'NAO_VERIFICADO: nftables exige root.'; fi
+else echo 'NAO_VERIFICADO: nftables ausente.'; fi
+if command -v iptables >/dev/null 2>&1; then
+    if [ "$uid" = 0 ]; then iptables -S INPUT 2>/dev/null | head -n 30 || echo 'NAO_VERIFICADO: iptables.';
+    else echo 'NAO_VERIFICADO: iptables exige root.'; fi
+else echo 'NAO_VERIFICADO: iptables ausente.'; fi
 echo 'Nao exibe chaves ou senhas e nao le logs de autenticacao. Nao testa o login nem a chave pendente do ForgeHub.'
 echo 'FIM_DO_DIAGNOSTICO'

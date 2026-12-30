@@ -34,8 +34,8 @@ Test-Section 'Portas em escuta' {
 }
 Test-Section 'Firewall (regras conhecidas do OpenSSH)' {
     Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultInboundAction | Format-Table -AutoSize | Out-String -Width 160
-    $rules = @(Get-NetFirewallRule | Where-Object { $_.Name -in @('OpenSSH-Server-In-TCP', 'sshd-tailnet', 'sshd-forgehub') })
-    if ($rules.Count -eq 0) { 'AUSENTE: regras padrao do OpenSSH, sshd-tailnet e sshd-forgehub.' }
+    $rules = @(Get-NetFirewallRule | Where-Object { $_.Name -in @('OpenSSH-Server-In-TCP', 'sshd-tailnet', 'sshd-forgehub', 'Darckware-SSH-Tailscale') })
+    if ($rules.Count -eq 0) { 'AUSENTE: regras padrao do OpenSSH, sshd-tailnet, sshd-forgehub e Darckware-SSH-Tailscale.' }
     foreach ($rule in $rules) {
         $rule | Select-Object Name, Enabled, Direction, Action | Format-Table -AutoSize | Out-String -Width 160
         $rule | Get-NetFirewallPortFilter | Select-Object Protocol, LocalPort | Format-Table -AutoSize | Out-String -Width 160

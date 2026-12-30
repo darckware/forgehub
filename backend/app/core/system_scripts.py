@@ -7,16 +7,17 @@ They live in the script library (`host_scripts.is_system`, keyed by
 script, and can't be edited there. `seed_system_scripts` (startup) creates
 them and, when ForgeHub ships a new text, records it as a new version.
 
-Windows reuses Darckware's own installer (`darckware-remote`, pinned to a
-commit): it downloads the official Tailscale/RustDesk binaries and checks
-hash, signature and publisher before running them. Linux uses the official
-Tailscale install script and the RustDesk 1.4.9 .deb.
+Windows installers are 100% standalone (no external `darckware-remote` repo):
+Tailscale is fetched from `pkgs.tailscale.com` with Authenticode verification
+(`CN=Tailscale Inc.`), and RustDesk 1.4.9 is fetched from the official GitHub
+release with SHA-256 + Authenticode (`PURSLANE`) verification. Linux uses the
+official Tailscale install script and the RustDesk 1.4.9 .deb.
 
-RustDesk network defaults are Darckware's server (`/root/project/remoto`,
-`config/deployment.json` of the installer); every value is a parameter, so a
-different server can be typed at run time. A successful RustDesk install or
-password change prints `RUSTDESK_ID=<id>`; the runner then stores the ID and
-the new password on the machine (see host_execution.py).
+RustDesk network settings (ID server, relay, public key) live only in
+ForgeVault (`RUSTDESK_SERVER`) and every value can be overridden at run time.
+A successful RustDesk install or password change prints `RUSTDESK_ID=<id>`;
+the runner then stores the ID and the new password on the machine (see
+host_execution.py).
 """
 from __future__ import annotations
 
@@ -27,52 +28,164 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.host_scripts import validate_parameters
+from app.core.remote_support import load_installer_script
 
 logger = logging.getLogger(__name__)
 
-INSTALLER_COMMIT = "6df30b11023eaefe6a36d13bc87f2cfa106e0f20"
 # The RustDesk server (ID server, relay, public key) lives only in ForgeVault
 # (infra/Production), as one JSON secret; a script reads it at run time when
 # those fields are left blank.
 RUSTDESK_SERVER_SECRET = "RUSTDESK_SERVER"
+RUSTDESK_WINDOWS_EXE = "https://github.com/rustdesk/rustdesk/releases/download/1.4.9/rustdesk-1.4.9-x86_64.exe"
+RUSTDESK_WINDOWS_SHA256 = "eaedeb0088e687bf46f7c46a9c6ea5493ce51f3134dfd6acbedb47b5b9136274"
 RUSTDESK_LINUX_DEB = "https://github.com/rustdesk/rustdesk/releases/download/1.4.9/rustdesk-1.4.9-x86_64.deb"
 
 RUSTDESK_ID_MARKER = "RUSTDESK_ID="
 
-_WIN_FETCH_INSTALLER = f"""$ErrorActionPreference = 'Stop'
-$commit = '{INSTALLER_COMMIT}'
-$base = Join-Path $env:ProgramData 'Darckware'
-$dir = Join-Path $base 'remoto'
-$marker = Join-Path $dir '.commit'
-$installed = if (Test-Path $marker) {{ (Get-Content -Raw $marker).Trim() }} else {{ '' }}
-if ($installed -ne $commit -or -not (Test-Path (Join-Path $dir 'install.ps1'))) {{
+_WIN_SECRET_DIR_HELPER = """$ProgressPreference = 'SilentlyContinue'
+function New-SecretDir([string]$Prefix = 's') {
+    $base = Join-Path $env:ProgramData 'Darckware'
     New-Item -ItemType Directory -Force -Path $base | Out-Null
-    $zip = Join-Path $env:TEMP "darckware-remote-$commit.zip"
-    $tmp = Join-Path $base ('x-' + [guid]::NewGuid().ToString('N'))
-    try {{
-        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -UseBasicParsing "https://github.com/darckware/darckware-remote/archive/$commit.zip" -OutFile $zip
-        Expand-Archive -Path $zip -DestinationPath $tmp -Force
-        if (Test-Path $dir) {{ Remove-Item -Recurse -Force $dir }}
-        Move-Item (Join-Path $tmp "darckware-remote-$commit") $dir
-        Set-Content -Path $marker -Value $commit -Encoding ASCII
-    }} finally {{
-        Remove-Item -Recurse -Force $tmp, $zip -ErrorAction SilentlyContinue
-    }}
-    # Older layout: one folder per installer commit.
-    Get-ChildItem $base -Directory -Filter 'darckware-remote-*' | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-}}
-Set-Location $dir
-function New-SecretDir {{
-    $path = Join-Path $base ('s-' + [guid]::NewGuid().ToString('N'))
+    $path = Join-Path $base ($Prefix + '-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $path | Out-Null
-    icacls $path /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' /grant '*S-1-5-18:(OI)(CI)F' | Out-Null
-    if ($LASTEXITCODE -ne 0) {{ throw "Falha ao restringir permissoes da pasta temporaria ($LASTEXITCODE)" }}
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & icacls $path /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' /grant '*S-1-5-18:(OI)(CI)F' 2>&1 | Out-Null
+        $icaclsCode = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $prev }
+    if ($icaclsCode -ne 0) { throw "Falha ao restringir permissoes da pasta temporaria ($icaclsCode)" }
     return $path
+}
+"""
+
+_WIN_TAILSCALE_INSTALL_HELPER = """function Get-TsBackendState([string]$Exe) {
+    if (-not (Test-Path -LiteralPath $Exe)) { return $null }
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $raw = (& $Exe status --json 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($raw)) { return $null }
+        return ($raw | ConvertFrom-Json).BackendState
+    } catch { return $null } finally { $ErrorActionPreference = $prev }
+}
+function Test-ViaTailscale {
+    if ($env:SSH_CONNECTION -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.') { return $true }
+    $conns = @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue | Where-Object {
+        ($_.LocalPort -eq 22 -or $_.LocalPort -eq 3389) -and
+        ($_.RemoteAddress -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.' -or
+         $_.LocalAddress -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.')
+    })
+    return ($conns.Count -gt 0)
+}
+function Install-AndConnectTailscale([string]$AuthKey, [string]$Hostname, [string]$SecDir) {
+    $ts = Join-Path $env:ProgramFiles 'Tailscale\\tailscale.exe'
+    if (Get-Service -Name 'Tailscale' -ErrorAction SilentlyContinue) {
+        Set-Service -Name 'Tailscale' -StartupType Automatic -ErrorAction SilentlyContinue
+        if ((Get-Service -Name 'Tailscale').Status -ne 'Running') { Start-Service -Name 'Tailscale' -ErrorAction SilentlyContinue }
+    }
+    if ((Get-TsBackendState $ts) -eq 'Running') {
+        "Tailscale ja conectado: $((& $ts ip -4) -join ' ')"
+        return
+    }
+    if (-not $AuthKey) { throw 'Informe a chave de autenticacao da Tailscale' }
+    if (-not (Test-Path -LiteralPath $ts)) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $rawArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+        $arch = if ($rawArch -eq 'ARM64') { 'arm64' } else { 'amd64' }
+        $msi = Join-Path $SecDir "tailscale-setup-$arch.msi"
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 "https://pkgs.tailscale.com/stable/tailscale-setup-latest-$arch.msi" -OutFile $msi
+        $sig = Get-AuthenticodeSignature -FilePath $msi
+        if ($sig.Status -ne 'Valid' -or -not ($sig.SignerCertificate.Subject -match '(^|,\\s*)CN=(")?Tailscale Inc\\.?\\2(,|$)')) {
+            throw "Assinatura digital invalida do instalador Tailscale (Status=$($sig.Status))"
+        }
+        $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" /quiet /norestart TS_UNATTENDEDMODE=always"
+        if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "msiexec falhou ao instalar Tailscale (codigo $($p.ExitCode))" }
+    }
+    Set-Service -Name 'Tailscale' -StartupType Automatic
+    if ((Get-Service -Name 'Tailscale').Status -ne 'Running') { Start-Service -Name 'Tailscale' }
+    Start-Sleep -Seconds 3
+    $keyFile = Join-Path $SecDir 'ts-auth.key'
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText($keyFile, $AuthKey, $utf8NoBom)
+    $ErrorActionPreference = 'Continue'
+    $out = & $ts up "--auth-key=file:$keyFile" "--hostname=$Hostname" '--unattended=true' 2>&1 | ForEach-Object { [string]$_ }
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($code -ne 0 -and (($out -join ' ') -match '401 Unauthorized|already in use by')) {
+        if (Test-ViaTailscale) {
+            throw 'Conflito 401 da Tailscale detectado durante sessao via Tailscale; execute localmente ou na sessao proprietaria.'
+        }
+        Stop-Service -Name 'Tailscale' -Force -ErrorAction SilentlyContinue
+        Get-Process -Name 'tailscale-ipn' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Set-Service -Name 'Tailscale' -StartupType Automatic
+        Start-Service -Name 'Tailscale'
+        Start-Sleep -Seconds 5
+        $ErrorActionPreference = 'Continue'
+        $out = & $ts up "--auth-key=file:$keyFile" "--hostname=$Hostname" '--unattended=true' 2>&1 | ForEach-Object { [string]$_ }
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($code -ne 0) { throw 'Conflito 401 da Tailscale persistiu; execute na sessao do usuario proprietario.' }
+    } elseif ($code -ne 0) {
+        throw "tailscale up falhou (codigo $code)"
+    }
+    "Tailscale conectado: $((& $ts ip -4) -join ' ')"
+}
+"""
+
+_WIN_RUSTDESK_INSTALL_HELPER = f"""function Install-RustDeskOfficial([string]$SecDir) {{
+    $exe = Join-Path $env:ProgramFiles 'RustDesk\\rustdesk.exe'
+    if (Test-Path -LiteralPath $exe -PathType Leaf) {{
+        'RustDesk ja instalado.'
+        return
+    }}
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $setup = Join-Path $SecDir 'rustdesk-1.4.9-x86_64.exe'
+    Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 '{RUSTDESK_WINDOWS_EXE}' -OutFile $setup
+    $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($hash -cne '{RUSTDESK_WINDOWS_SHA256}') {{
+        throw "Hash SHA-256 invalido para o instalador oficial do RustDesk ($hash)"
+    }}
+    $sig = Get-AuthenticodeSignature -FilePath $setup
+    if ($sig.Status -ne 'Valid' -or -not ($sig.SignerCertificate.Subject -match 'PURSLANE')) {{
+        throw "Assinatura digital invalida do instalador RustDesk (Status=$($sig.Status))"
+    }}
+    $p = Start-Process -FilePath $setup -ArgumentList @('--silent-install') -PassThru -WindowStyle Hidden -ErrorAction Stop
+    try {{
+        if (-not $p.WaitForExit(120000)) {{ throw 'Instalador do RustDesk nao encerrou em 120 segundos' }}
+        if ($null -eq $p.ExitCode -or [int]$p.ExitCode -ne 0) {{ throw "Instalador do RustDesk falhou (codigo $($p.ExitCode))" }}
+    }} finally {{ $p.Dispose() }}
+    $deadline = (Get-Date).AddSeconds(120)
+    while (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {{
+        if ((Get-Date) -ge $deadline) {{ throw 'Executavel do RustDesk nao apareceu apos a instalacao silenciosa' }}
+        Start-Sleep -Seconds 1
+    }}
+    'RustDesk instalado com sucesso.'
 }}
-function Invoke-Installer([string[]]$InstallerArgs) {{
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'install.ps1') @InstallerArgs
-    if ($LASTEXITCODE -ne 0) {{ throw "O instalador da Darckware terminou com codigo $LASTEXITCODE" }}
+function Set-RustDeskRouterRoute([string]$TargetIp, [string]$GatewayIp, [bool]$ConfirmReplace) {{
+    if ($TargetIp -notmatch '^\\d{{1,3}}(\\.\\d{{1,3}}){{3}}$') {{ throw "IPv4 invalido para o servidor RustDesk: $TargetIp" }}
+    if ($GatewayIp -notmatch '^\\d{{1,3}}(\\.\\d{{1,3}}){{3}}$') {{ throw "IPv4 invalido para o roteador local: $GatewayIp" }}
+    $prefix = "$TargetIp/32"
+    $existing = @(Get-NetRoute -DestinationPrefix $prefix -PolicyStore PersistentStore -ErrorAction SilentlyContinue)
+    if ($existing.Count -gt 0) {{
+        if (@($existing | Where-Object {{ $_.NextHop -ceq $GatewayIp }}).Count -eq $existing.Count) {{
+            "Rota persistente ja configurada: $prefix via $GatewayIp"
+            return
+        }}
+        if (-not $ConfirmReplace) {{
+            throw "Ja existe rota para $prefix apontando para $($existing[0].NextHop); marque SUBSTITUIR_ROTA=sim para substituir."
+        }}
+        foreach ($r in $existing) {{
+            Remove-NetRoute -DestinationPrefix $prefix -InterfaceIndex $r.InterfaceIndex -NextHop $r.NextHop `
+                -PolicyStore PersistentStore -Confirm:$false -ErrorAction Stop | Out-Null
+        }}
+    }}
+    $gwRoutes = @(Find-NetRoute -RemoteIPAddress $GatewayIp -ErrorAction Stop)
+    if ($gwRoutes.Count -eq 0) {{ throw "Nenhuma interface ativa alcanca o roteador $GatewayIp" }}
+    $ifIndex = [int]$gwRoutes[0].InterfaceIndex
+    New-NetRoute -DestinationPrefix $prefix -InterfaceIndex $ifIndex -NextHop $GatewayIp `
+        -RouteMetric 5 -PolicyStore PersistentStore -ErrorAction Stop | Out-Null
+    "Rota persistente criada: $prefix via $GatewayIp (interface $ifIndex)"
 }}
 """
 
@@ -116,16 +229,6 @@ function Ensure-RustDeskService {
         Start-Sleep -Seconds 2
     }
     'RustDesk: servico em execucao'
-}
-function Set-RustDeskDeploymentConfig([switch]$UpdateRoute) {
-    $cfgPath = Join-Path $dir 'config\\deployment.json'
-    $cfg = Get-Content -Raw $cfgPath | ConvertFrom-Json
-    $cfg.rustdesk.idServer = $RUSTDESK_ID_SERVER
-    $cfg.rustdesk.relayServer = $RUSTDESK_RELAY_SERVER
-    $cfg.rustdesk.publicKey = $RUSTDESK_KEY
-    if ($UpdateRoute) { $cfg.route.destinationPrefix = "$RUSTDESK_ID_SERVER/32" }
-    $cfg | ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 $cfgPath
-    return $cfg
 }
 function Get-RustDeskServerOptions {
     @(
@@ -196,18 +299,44 @@ function Get-RustDeskId {
 }
 """
 
-_SH_PRELUDE = """set -e
+_SH_PRELUDE_SOFT = """set -e
 SUDO=""
 [ "$(id -u)" -eq 0 ] || SUDO="sudo -n"
+"""
+
+_SH_PRELUDE = """set -e
+SUDO=""
+if [ "$(id -u)" -ne 0 ]; then
+    if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+        SUDO="sudo -n"
+    else
+        echo "Execute como root ou com sudo: sudo sh <arquivo>" >&2
+        exit 10
+    fi
+fi
 """
 
 _SH_TAILSCALE_UP = """if command -v tailscale >/dev/null 2>&1 && tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
     echo "Tailscale ja conectado: $(tailscale ip -4)"
 else
     [ -n "$TAILSCALE_AUTHKEY" ] || { echo "Informe a chave de autenticacao da Tailscale" >&2; exit 2; }
-    command -v tailscale >/dev/null 2>&1 || curl -fsSL https://tailscale.com/install.sh | $SUDO sh
+    if ! command -v tailscale >/dev/null 2>&1; then
+        if command -v curl >/dev/null 2>&1; then
+            curl -fsSL https://tailscale.com/install.sh | $SUDO sh
+        elif command -v wget >/dev/null 2>&1; then
+            wget -qO- https://tailscale.com/install.sh | $SUDO sh
+        else
+            echo "curl ou wget necessario para instalar a Tailscale" >&2; exit 15
+        fi
+    fi
+    $SUDO systemctl enable --now tailscaled >/dev/null 2>&1 || true
     HN="${TAILSCALE_HOSTNAME:-$(hostname | tr 'A-Z' 'a-z')}"
-    $SUDO tailscale up --authkey="$TAILSCALE_AUTHKEY" --hostname="$HN"
+    TS_KEY_TMP=$(mktemp /tmp/fh-tskey.XXXXXX)
+    chmod 600 "$TS_KEY_TMP"
+    trap 'rm -f "$TS_KEY_TMP"' EXIT INT TERM
+    printf '%s' "$TAILSCALE_AUTHKEY" > "$TS_KEY_TMP"
+    $SUDO tailscale up --auth-key="file:$TS_KEY_TMP" --hostname="$HN"
+    rm -f "$TS_KEY_TMP"
     echo "Tailscale conectado: $(tailscale ip -4)"
 fi
 """
@@ -216,7 +345,13 @@ _SH_RUSTDESK_SETUP = f"""if ! command -v rustdesk >/dev/null 2>&1; then
     command -v apt-get >/dev/null 2>&1 || {{ echo "Instalacao automatica so em Debian/Ubuntu" >&2; exit 2; }}
     [ "$(uname -m)" = "x86_64" ] || {{ echo "Arquitetura $(uname -m) nao suportada" >&2; exit 2; }}
     TMP=$(mktemp -d)
-    curl -fsSL -o "$TMP/rustdesk.deb" {RUSTDESK_LINUX_DEB}
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL -o "$TMP/rustdesk.deb" {RUSTDESK_LINUX_DEB}
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO "$TMP/rustdesk.deb" {RUSTDESK_LINUX_DEB}
+    else
+        rm -rf "$TMP"; echo "curl ou wget necessario para baixar o RustDesk" >&2; exit 15
+    fi
     $SUDO apt-get install -y -qq "$TMP/rustdesk.deb"
     rm -rf "$TMP"
 fi
@@ -344,7 +479,7 @@ ADV=$(echo "$PREFS" | tr -d ' \\t\\n' | grep -o '"AdvertiseRoutes":\\[[^]]*\\]' 
 echo "=== Configuracao atual"
 echo "Sub-redes anunciadas: ${ADV:-nenhuma}"
 echo "$PREFS" | grep -q '"RouteAll": *true' && echo "Usa sub-redes da tailnet: sim" || echo "Usa sub-redes da tailnet: nao"
-echo "IP na tailnet: $(tailscale ip -4)"
+echo "IP na tailnet: $(tailscale ip -4 2>/dev/null || echo 'nao conectado')"
 """
 
 _WIN_REQUIRE_ADMIN = """$ErrorActionPreference = 'Stop'
@@ -426,8 +561,7 @@ SYSTEM_SCRIPTS: list[dict] = [
              "default": _KEEP, "options": _YES_NO_KEEP},
             _ACCOUNT_STATE_PARAM, _UNLOCK_PARAM,
         ],
-        "content": """$ErrorActionPreference = 'Stop'
-if (-not $USER_LOGIN) { throw 'Informe o login' }
+        "content": _WIN_REQUIRE_ADMIN + """if (-not $USER_LOGIN) { throw 'Informe o login' }
 if ($USER_LOGIN -eq 'darckware') { throw 'A conta darckware muda de senha pela rotacao da maquina (a senha fica na ForgeVault)' }
 $user = Get-LocalUser -Name $USER_LOGIN -ErrorAction SilentlyContinue
 if (-not $user) { throw "Conta local $USER_LOGIN nao existe nesta maquina (conta de dominio nao e alterada aqui)" }
@@ -515,24 +649,19 @@ echo "Senha de $USER_LOGIN alterada"
         "risk": "change",
         "timeout_seconds": 900,
         "description": (
-            "Instala o Tailscale (instalador oficial validado pelo darckware-remote) e conecta a máquina à "
-            "tailnet com a chave informada. Se já estiver conectada, não mexe na conexão."
+            "Instala o Tailscale diretamente do repositório oficial (MSI validado por assinatura digital "
+            "Tailscale Inc., sem Winget) e conecta a máquina à tailnet em modo Unattended com tratamento "
+            "seguro de conflito 401. Se já estiver conectada, não mexe na conexão."
         ),
         "parameters": _TAILSCALE_PARAMS,
-        "content": _WIN_FETCH_INSTALLER + """
-$ts = Join-Path $env:ProgramFiles 'Tailscale\\tailscale.exe'
-if (Test-Path $ts) {
-    $state = (& $ts status --json 2>$null | ConvertFrom-Json).BackendState
-    if ($state -eq 'Running') { "Tailscale ja conectado: $((& $ts ip -4) -join ' ')"; exit 0 }
-}
-if (-not $TAILSCALE_AUTHKEY) { throw 'Informe a chave de autenticacao da Tailscale' }
+        "content": _WIN_REQUIRE_ADMIN + _WIN_SECRET_DIR_HELPER + _WIN_TAILSCALE_INSTALL_HELPER + """
 $hn = if ($TAILSCALE_HOSTNAME) { $TAILSCALE_HOSTNAME } else { $env:COMPUTERNAME.ToLower() }
-$sec = New-SecretDir
+$sec = New-SecretDir 'ts'
 try {
-    [IO.File]::WriteAllText((Join-Path $sec 'ts.txt'), $TAILSCALE_AUTHKEY)
-    Invoke-Installer @('-NonInteractive', '-InstallTailscale', '-TailscaleHostname', $hn, '-TailscaleAuthKeyFile', (Join-Path $sec 'ts.txt'))
-} finally { Remove-Item -Recurse -Force $sec -ErrorAction SilentlyContinue }
-"Tailscale conectado: $((& $ts ip -4) -join ' ')"
+    Install-AndConnectTailscale $TAILSCALE_AUTHKEY $hn $sec
+} finally {
+    Remove-Item -LiteralPath $sec -Recurse -Force -ErrorAction SilentlyContinue
+}
 """,
     },
     {
@@ -551,8 +680,7 @@ try {
         "parameters": [],
         # The restart runs as a CIM-created process: a child of this SSH session
         # would be killed with it, and the session itself rides on the tailnet.
-        "content": """$ErrorActionPreference = 'Stop'
-if (-not (Get-Service Tailscale -ErrorAction SilentlyContinue)) { throw 'A Tailscale nao esta instalada nesta maquina' }
+        "content": _WIN_REQUIRE_ADMIN + """if (-not (Get-Service Tailscale -ErrorAction SilentlyContinue)) { throw 'A Tailscale nao esta instalada nesta maquina' }
 $key = 'HKLM:\\SOFTWARE\\Policies\\Tailscale'
 $current = (Get-ItemProperty $key -ErrorAction SilentlyContinue).UnattendedMode
 if ($current -eq 'always') { 'Modo autonomo ja ativo (UnattendedMode=always)'; exit 0 }
@@ -598,7 +726,7 @@ if ($r.ReturnValue -ne 0) { throw "Politica gravada, mas o reinicio do servico f
         "timeout_seconds": 120,
         "description": _TAILSCALE_ADJUST_DESCRIPTION,
         "parameters": _TAILSCALE_ADJUST_PARAMS,
-        "content": _SH_PRELUDE + _SH_TAILSCALE_ADJUST,
+        "content": _SH_PRELUDE_SOFT + _SH_TAILSCALE_ADJUST,
     },
     {
         "system_key": "rustdesk_install:windows",
@@ -608,30 +736,20 @@ if ($r.ReturnValue -ne 0) { throw "Politica gravada, mas o reinicio do servico f
         "risk": "change",
         "timeout_seconds": 900,
         "description": (
-            "Instala o RustDesk (instalador oficial validado pelo darckware-remote), configura o servidor de "
-            "ID/Relay e a Key da Darckware. A senha permanente é opcional; sem ela, a estação exige aprovação "
-            "manual de cada conexão. Quando informada, a senha e o ID ficam guardados no cadastro da máquina. "
-            "Requer a máquina conectada à tailnet e execução com direitos de Administrador."
+            "Instala o RustDesk 1.4.9 diretamente da release oficial (validando SHA-256 e assinatura digital "
+            "PURSLANE), configura o servidor de ID/Relay e a Key da Darckware. A senha permanente é opcional; "
+            "sem ela, a estação exige aprovação manual de cada conexão. Quando informada, a senha e o ID ficam "
+            "guardados no cadastro da máquina. Requer a máquina conectada à tailnet e PowerShell como Administrador."
         ),
         "parameters": [*_RUSTDESK_NETWORK_PARAMS, _RUSTDESK_PASSWORD_OPTIONAL],
-        "content": _WIN_REQUIRE_ADMIN + _WIN_FETCH_INSTALLER + _WIN_RUSTDESK_CLI + """
-$cfg = Set-RustDeskDeploymentConfig
-$installerArgs = @('-NonInteractive', '-InstallRustDesk', '-ConnectivityMode', 'LocalTailscale')
-$installerConfigured = $false
-$sec = New-SecretDir
+        "content": _WIN_REQUIRE_ADMIN + _WIN_SECRET_DIR_HELPER + _WIN_RUSTDESK_INSTALL_HELPER + _WIN_RUSTDESK_CLI + """
+$sec = New-SecretDir 'rd'
 try {
-    if ($RUSTDESK_PASSWORD) {
-        $passwordPath = Join-Path $sec 'rd.txt'
-        [IO.File]::WriteAllText($passwordPath, $RUSTDESK_PASSWORD)
-        $installerArgs += @('-RustDeskPasswordFile', $passwordPath)
-    }
-    try { Invoke-Installer $installerArgs; $installerConfigured = $true } catch {
-        # The installer may stop at its service wait, before configuring anything; finish it below.
-        if (-not (Test-Path (Join-Path $env:ProgramFiles 'RustDesk\\rustdesk.exe'))) { throw }
-        "Aviso do instalador: $($_.Exception.Message) -- o ForgeHub conclui o servico e a configuracao."
-    }
-} finally { Remove-Item -Recurse -Force $sec -ErrorAction SilentlyContinue }
-Initialize-RustDeskServer $installerConfigured
+    Install-RustDeskOfficial $sec
+} finally {
+    Remove-Item -LiteralPath $sec -Recurse -Force -ErrorAction SilentlyContinue
+}
+Initialize-RustDeskServer $false
 Set-RustDeskAccessMode
 $id = Get-RustDeskId
 "RUSTDESK_ID=$id"
@@ -647,7 +765,7 @@ $id = Get-RustDeskId
         "description": (
             "Instala o RustDesk 1.4.9 (Debian/Ubuntu, x86_64) e configura o servidor de ID/Relay e a Key. A senha "
             "permanente é opcional; sem ela, a estação exige aprovação manual de cada conexão. Só para máquinas "
-            "com interface gráfica — não instalar em servidor sem tela."
+            "com interface gráfica — não instalar em servidor sem tela. O modo roteador existe só no Windows."
         ),
         "parameters": [*_RUSTDESK_NETWORK_PARAMS, _RUSTDESK_PASSWORD_OPTIONAL],
         "content": _SH_PRELUDE + _SH_RUSTDESK_INSTALL,
@@ -660,12 +778,12 @@ $id = Get-RustDeskId
         "risk": "change",
         "timeout_seconds": 1200,
         "description": (
-            "O instalador darckware-remote com as mesmas opções da tela dele: Tailscale e RustDesk, só "
-            "Tailscale ou só RustDesk. Só RustDesk chega ao servidor pela Tailscale desta máquina ou por um host "
-            "Tailscale da rede local configurado como roteador de sub-rede (cria a rota do servidor RustDesk via "
-            "o IP dele). A senha permanente do RustDesk é opcional; sem ela, cada conexão exige aprovação na "
-            "máquina. No fim valida Tailscale, rota, serviço e portas do RustDesk e mostra o ID. Roda por SSH ou "
-            "colado no PowerShell como Administrador. Quando informada, a senha e o ID ficam no cadastro da máquina."
+            "Instalador autônomo Windows para Tailscale e RustDesk, só Tailscale ou só RustDesk (downloads "
+            "oficiais validados por SHA-256 e assinatura digital, sem depender de repositório externo). Só "
+            "RustDesk chega ao servidor pela Tailscale desta máquina ou por um host Tailscale da rede local "
+            "configurado como roteador de sub-rede (cria a rota /32 do servidor RustDesk via o IP dele). A senha "
+            "permanente do RustDesk é opcional; sem ela, cada conexão exige aprovação na máquina. No fim valida "
+            "Tailscale, rota, serviço e portas do RustDesk e mostra o ID."
         ),
         "parameters": [
             _COMPONENTS_PARAM, *_TAILSCALE_PARAMS_OPTIONAL,
@@ -676,49 +794,30 @@ $id = Get-RustDeskId
              "default": "nao", "options": ["nao", "sim"]},
             *_RUSTDESK_NETWORK_PARAMS, _RUSTDESK_PASSWORD_OPTIONAL,
         ],
-        "content": _WIN_REQUIRE_ADMIN + _WIN_FETCH_INSTALLER + _WIN_RUSTDESK_CLI + """
+        "content": _WIN_REQUIRE_ADMIN + _WIN_SECRET_DIR_HELPER + _WIN_TAILSCALE_INSTALL_HELPER + _WIN_RUSTDESK_INSTALL_HELPER + _WIN_RUSTDESK_CLI + """
 $wantTs = $COMPONENTES -ne 'somente_rustdesk'
 $wantRd = $COMPONENTES -ne 'somente_tailscale'
 $router = $COMPONENTES -eq 'somente_rustdesk' -and $CONEXAO_RUSTDESK -eq 'roteador_subrede'
-if ($wantTs -and -not $TAILSCALE_AUTHKEY) { throw 'Informe a chave de autenticacao da Tailscale' }
 if ($router -and -not ($ROUTER_IP -match '^\\d{1,3}(\\.\\d{1,3}){3}$')) { throw 'Informe o IPv4 do host roteador na rede local' }
-$cfg = Set-RustDeskDeploymentConfig -UpdateRoute
 $hn = if ($TAILSCALE_HOSTNAME) { $TAILSCALE_HOSTNAME } else { $env:COMPUTERNAME.ToLower() }
-$installerArgs = @('-NonInteractive')
-$sec = New-SecretDir
+$sec = New-SecretDir 'ra'
 try {
     if ($wantTs) {
-        [IO.File]::WriteAllText((Join-Path $sec 'ts.txt'), $TAILSCALE_AUTHKEY)
-        $installerArgs += @('-InstallTailscale', '-TailscaleHostname', $hn, '-TailscaleAuthKeyFile', (Join-Path $sec 'ts.txt'))
+        Install-AndConnectTailscale $TAILSCALE_AUTHKEY $hn $sec
     }
     if ($wantRd) {
-        $installerArgs += '-InstallRustDesk'
-        if ($RUSTDESK_PASSWORD) {
-            $passwordPath = Join-Path $sec 'rd.txt'
-            [IO.File]::WriteAllText($passwordPath, $RUSTDESK_PASSWORD)
-            $installerArgs += @('-RustDeskPasswordFile', $passwordPath)
+        if ($router) {
+            Set-RustDeskRouterRoute $RUSTDESK_ID_SERVER $ROUTER_IP ($SUBSTITUIR_ROTA -eq 'sim')
         }
-        if (-not $wantTs) {
-            if ($router) {
-                $installerArgs += @('-ConnectivityMode', 'Router', '-RouterIp', $ROUTER_IP)
-                if ($SUBSTITUIR_ROTA -eq 'sim') { $installerArgs += '-ConfirmRouteReplacement' }
-            } else { $installerArgs += @('-ConnectivityMode', 'LocalTailscale') }
-        }
+        Install-RustDeskOfficial $sec
     }
-    $installerError = $null
-    $installerConfigured = $false
-    try { Invoke-Installer $installerArgs; $installerConfigured = $true } catch {
-        # Tolerated only to finish RustDesk below; a Tailscale part still fails the run at the end.
-        if (-not ($wantRd -and (Test-Path (Join-Path $env:ProgramFiles 'RustDesk\\rustdesk.exe')))) { throw }
-        $installerError = $_.Exception.Message
-        "Aviso do instalador: $installerError -- o ForgeHub conclui o servico e a configuracao do RustDesk."
-    }
-} finally { Remove-Item -Recurse -Force $sec -ErrorAction SilentlyContinue }
-if ($wantRd) {
-    Initialize-RustDeskServer $installerConfigured
+} finally {
+    Remove-Item -LiteralPath $sec -Recurse -Force -ErrorAction SilentlyContinue
 }
-if ($installerError -and $wantTs) { throw "O instalador da Darckware falhou: $installerError" }
-if ($wantRd) { Set-RustDeskAccessMode }
+if ($wantRd) {
+    Initialize-RustDeskServer $false
+    Set-RustDeskAccessMode
+}
 
 '=== Validacao'
 $failed = @()
@@ -735,7 +834,7 @@ if ($router) {
 if ($wantRd) {
     $svc = Get-Service -Name 'RustDesk' -ErrorAction SilentlyContinue
     if ($svc -and $svc.Status -eq 'Running') { 'Servico RustDesk: em execucao' } else { 'Servico RustDesk: PARADO ou ausente'; $failed += 'Servico RustDesk' }
-    foreach ($port in $cfg.rustdesk.tcpPorts) {
+    foreach ($port in 21116, 21117) {
         $okPort = (Test-NetConnection $RUSTDESK_ID_SERVER -Port $port -WarningAction SilentlyContinue).TcpTestSucceeded
         "Porta $($RUSTDESK_ID_SERVER):$($port): $(if ($okPort) { 'acessivel' } else { 'SEM resposta' })"
         if (-not $okPort) { $failed += "Porta $port" }
@@ -759,7 +858,7 @@ if ($failed.Count) { throw "Validacao falhou: $($failed -join ', ')" }
             "para Debian/Ubuntu x86_64 com servidor de ID/Relay e Key). A senha RustDesk é opcional; sem ela, "
             "cada conexão exige aprovação na máquina. No fim valida a Tailscale, as portas do servidor RustDesk "
             "e mostra o ID. Roda por SSH ou colado num terminal com sudo. RustDesk só em máquina com interface "
-            "gráfica; o modo roteador do darckware-remote existe só no Windows."
+            "gráfica; o modo roteador existe só no Windows."
         ),
         "parameters": [_COMPONENTS_PARAM, *_TAILSCALE_PARAMS_OPTIONAL, *_RUSTDESK_NETWORK_PARAMS, _RUSTDESK_PASSWORD_OPTIONAL],
         "content": _SH_PRELUDE + """WANT_TS=1; WANT_RD=1
@@ -810,8 +909,7 @@ echo "Validacao concluida"
             {"name": "RUSTDESK_ID_SERVER", "label": "Servidor de ID", "required": True,
              "vault_secret": RUSTDESK_SERVER_SECRET, "vault_field": "id_server"},
         ],
-        "content": r"""$ErrorActionPreference = 'Stop'
-$exe = Join-Path $env:ProgramFiles 'RustDesk\rustdesk.exe'
+        "content": _WIN_REQUIRE_ADMIN + r"""$exe = Join-Path $env:ProgramFiles 'RustDesk\rustdesk.exe'
 if (-not (Test-Path $exe)) { throw 'O RustDesk nao esta instalado nesta maquina' }
 $profile = if ($PERFIS -eq 'dominio_e_privado') { 'Domain,Private' } else { 'Any' }
 $group = 'Darckware RustDesk'
@@ -864,7 +962,7 @@ if ($id -notmatch '^\\d{6,15}$') { throw "O RustDesk nao devolveu um ID valido (
             "Não altera nada na máquina; útil quando o RustDesk não foi instalado pelo ForgeHub."
         ),
         "parameters": [],
-        "content": _SH_PRELUDE + """command -v rustdesk >/dev/null 2>&1 || { echo "O RustDesk nao esta instalado nesta maquina" >&2; exit 2; }
+        "content": _SH_PRELUDE_SOFT + """command -v rustdesk >/dev/null 2>&1 || { echo "O RustDesk nao esta instalado nesta maquina" >&2; exit 2; }
 echo "Servico RustDesk: $(systemctl is-active rustdesk 2>/dev/null || echo desconhecido)"
 ID=$($SUDO rustdesk --get-id 2>/dev/null | tr -d '[:space:]')
 echo "$ID" | grep -Eq '^[0-9]{6,15}$' || { echo "O RustDesk nao devolveu um ID valido ('$ID')" >&2; exit 1; }
@@ -883,7 +981,7 @@ echo "RUSTDESK_ID=$ID"
             "autenticação por senha ou aprovação local; o cadastro só é atualizado depois de confirmar a operação."
         ),
         "parameters": [_RUSTDESK_PASSWORD_PARAM],
-        "content": "$ErrorActionPreference = 'Stop'\n" + _WIN_RUSTDESK_CLI + """
+        "content": _WIN_REQUIRE_ADMIN + _WIN_RUSTDESK_CLI + """
 $r = Invoke-RustDesk @('--password', $RUSTDESK_PASSWORD)
 if ($r.Code -ne 0 -or $r.Out -notmatch '(?m)^Done!$') { throw 'O RustDesk nao confirmou a senha permanente' }
 $approval = Invoke-RustDesk @('--option', 'approve-mode', 'password-click')
@@ -1329,6 +1427,52 @@ if (-not $ok) { throw "Porta $($ALVO_HOST):$($ALVO_PORTA): SEM resposta em $TEMP
     },
 ]
 SYSTEM_SCRIPTS += MONITORING_SCRIPTS
+
+# ForgeHub Remote Support Installer v1.0 (first-access standalone hybrid scripts).
+# Loaded from the single-source `remote-support/` package so downloadable files
+# and library scripts never drift.
+_REMOTE_SUPPORT_PARAMS = [
+    {
+        "name": "TAILSCALE_AUTHKEY",
+        "label": "Auth Key do Tailscale (tskey-auth-...; vazio = solicitar no terminal)",
+        "secret": True,
+    },
+    {
+        "name": "DARCKWARE_PASSWORD",
+        "label": "Senha do usuário darckware (mín. 12 caracteres com maiúscula, minúscula, número e símbolo; vazio = solicitar no terminal)",
+        "secret": True,
+    },
+]
+for _rs_platform, _rs_desc in (
+    (
+        "windows",
+        "Primeiro acesso completo (Remote Support Installer v1.0) sem precisar informar máquina: "
+        "instala Tailscale oficial (MSI assinado + Unattended + tratamento de conflito 401), "
+        "OpenSSH Server e Client, cria/valida o usuário administrativo darckware (SID S-1-5-32-544, "
+        "preservando senha se já existir), define PowerShell como shell padrão SSH e configura a regra "
+        "Darckware-SSH-Tailscale. Preencha Auth Key e senha para baixar o .ps1 pronto ou deixe em branco "
+        "para o instalador pedir no terminal.",
+    ),
+    (
+        "linux",
+        "Primeiro acesso completo (Remote Support Installer v1.0) sem precisar informar máquina: "
+        "instala Tailscale oficial, OpenSSH Server e Client, cria/valida o usuário administrativo darckware "
+        "(grupos sudo/wheel sem NOPASSWD, preservando senha se já existir) e configura o firewall ativo "
+        "(UFW, firewalld, nftables ou iptables) na interface tailscale0. Preencha Auth Key e senha para "
+        "baixar o .sh pronto ou deixe em branco para o instalador pedir no terminal.",
+    ),
+):
+    SYSTEM_SCRIPTS.append({
+        "system_key": f"remote_support_installer:{_rs_platform}",
+        "name": "Suporte Remoto — Primeiro Acesso",
+        "platform": _rs_platform,
+        "category": "acesso_remoto",
+        "risk": "change",
+        "timeout_seconds": 1200,
+        "description": _rs_desc,
+        "parameters": _REMOTE_SUPPORT_PARAMS,
+        "content": load_installer_script(_rs_platform),
+    })
 
 # The exact same assets can be run locally when SSH is not ready yet.
 for _platform, _extension in (("windows", "ps1"), ("linux", "sh")):

@@ -74,8 +74,16 @@ vi.mock("@/hooks/useHostInventory", async (importOriginal) => ({
 vi.mock("./ExecutionsCard", () => ({ ExecutionsCard: () => null }));
 vi.mock("./TailnetPolicyCard", () => ({ TailnetPolicyCard: () => null }));
 vi.mock("./ExecutionComposer", () => ({
-  ExecutionComposer: ({ initialSystem, initialMachineIds }: { initialSystem?: string | null; initialMachineIds?: string[] }) =>
-    <p>composer:{initialSystem ?? "none"}:{(initialMachineIds ?? []).join(",") || "none"}</p>,
+  ExecutionComposer: ({ initialSystem, initialPlatform, initialMachineIds }: { initialSystem?: string | null; initialPlatform?: string | null; initialMachineIds?: string[] }) =>
+    <p>composer:{initialSystem ?? "none"}:{initialPlatform ?? "auto"}:{(initialMachineIds ?? []).join(",") || "none"}</p>,
+}));
+vi.mock("./InstallersPanel", () => ({
+  InstallersPanel: ({ onOpenGenerator }: { onOpenGenerator: (p: "windows" | "linux") => void }) => (
+    <div>
+      <p>installers-panel</p>
+      <button type="button" onClick={() => onOpenGenerator("windows")}>gen:win</button>
+    </div>
+  ),
 }));
 vi.mock("./ScriptLibrary", () => ({ ScriptLibrary: () => <p>library</p> }));
 vi.mock("./SchedulesPanel", () => ({ SchedulesPanel: () => <p>schedules</p> }));
@@ -263,16 +271,23 @@ describe("Remote Access page", () => {
   it("Ações: a system script opens the execution screen with it, and with the row's machine chosen", () => {
     renderAt("");
     fireEvent.click(screen.getByRole("button", { name: "qa:tailscale" }));
-    expect(screen.getByText("composer:tailscale_install:none")).toBeInTheDocument();
+    expect(screen.getByText("composer:tailscale_install:auto:none")).toBeInTheDocument();
     expect(screen.getByTestId("where").textContent).toContain("system=tailscale_install");
+    fireEvent.click(screen.getByRole("tab", { name: "Instaladores" }));
+    expect(screen.getByText("installers-panel")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "gen:win" }));
+    expect(screen.getByText("composer:remote_support_installer:windows:none")).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("tab", { name: "Biblioteca" }));
     expect(screen.getByText("library")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "browser-back" }));
     fireEvent.click(screen.getByRole("button", { name: "browser-back" }));
+    fireEvent.click(screen.getByRole("button", { name: "browser-back" }));
+    fireEvent.click(screen.getByRole("button", { name: "browser-back" }));
     expect(screen.getByRole("tab", { name: "Máquinas" })).toHaveAttribute("aria-selected", "true");
     fireEvent.click(screen.getByRole("button", { name: "qa:rustdesk:m7" }));
-    expect(screen.getByText("composer:rustdesk_install:m7")).toBeInTheDocument();
+    expect(screen.getByText("composer:rustdesk_install:auto:m7")).toBeInTheDocument();
     expect(screen.getByTestId("where").textContent).toContain("machine=m7");
   });
 
