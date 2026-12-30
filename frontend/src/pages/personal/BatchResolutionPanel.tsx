@@ -38,6 +38,12 @@ export function BatchResolutionView({ vm }: { vm: BatchResolutionViewModel }) {
   const outcome = latest?.outcome ?? null;
   const nothing = data.pending_items === 0 && data.pending_questions === 0;
 
+  const needsYou = vm.applicable.length > 0 || Boolean(outcome?.questions.some(q => q.open));
+  const summaryBlock = latest?.summary ? <details className="rounded-md bg-muted/40 p-3 text-sm">
+        <summary className="cursor-pointer font-medium">{t("agentTasks.batch.summary")}</summary>
+        <div className="mt-2 break-words"><Markdown content={latest.summary} /></div>
+      </details> : null;
+
   const rowList = (rows: BatchRow[], extra?: (row: BatchRow) => React.ReactNode) => <ul className="space-y-1 text-sm">
     {rows.map(row => <li key={row.number} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
       {link(row)}<Badge variant="outline">{verb(row.verb)}</Badge>
@@ -71,11 +77,11 @@ export function BatchResolutionView({ vm }: { vm: BatchResolutionViewModel }) {
         <Link className="text-primary underline-offset-2 hover:underline" to={`/demands?message=${latest.task_id}`}>{t("agentTasks.batch.openTask")}</Link>
       </p>
       {outcome?.status === "failed" && <p role="alert" className="text-sm text-destructive">{t("agentTasks.batch.failed", { error: outcome.error ?? "" })}</p>}
-      {latest.summary && <details className="rounded-md bg-muted/40 p-3 text-sm">
-        <summary className="cursor-pointer font-medium">{t("agentTasks.batch.summary")}</summary>
-        <div className="mt-2 break-words"><Markdown content={latest.summary} /></div>
-      </details>}
-      {outcome && outcome.status === "completed" && <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* A finished batch with nothing left for him folds, so the list below stays in sight (2026-12-29). */}
+      {outcome?.status === "completed" ? <details key={`${latest.task_id}-${needsYou}`} open={needsYou} className="space-y-3">
+        <summary className="cursor-pointer text-sm font-medium">{t("agentTasks.batch.result", { owner: outcome.owner.length, questions: outcome.questions.length, applied: outcome.applied.length })}</summary>
+        {summaryBlock}
+      <div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="space-y-2">
           <h4 className="text-sm font-semibold">{t("agentTasks.batch.forYou", { count: outcome.owner.length })}</h4>
           {outcome.owner.length === 0 ? <p className="text-sm text-muted-foreground">{t("agentTasks.batch.none")}</p>
@@ -105,7 +111,8 @@ export function BatchResolutionView({ vm }: { vm: BatchResolutionViewModel }) {
           <h4 className="text-sm font-semibold">{t("agentTasks.batch.notApplied", { count: outcome.skipped.length + outcome.unanswered.length })}</h4>
           {rowList([...outcome.skipped, ...outcome.unanswered.map(r => ({ ...r, detail: t("agentTasks.batch.noLine") }))])}
         </div>}
-      </div>}
+      </div>
+      </details> : summaryBlock}
     </div>}
     <ConfirmDialog open={pending !== null} variant="default" icon="warning"
       title={pending?.kind === "answer" ? t("agentTasks.batch.confirmAnswerTitle", { number: pending.number }) : t("agentTasks.batch.confirmApplyTitle", { count: pending?.kind === "apply" ? pending.numbers.length : 0 })}

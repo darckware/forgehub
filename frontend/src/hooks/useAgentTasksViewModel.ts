@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { demandRuleText } from "@/lib/demandRuleError";
 import { apiClient, ApiError } from "@/lib/api";
-import { demandKeys, useAgentWork, useAgentWorkAnalysis, type Demand, type AgentWorkItem } from "./useDemands";
+import { demandKeys, useAgentWork, useAgentWorkAnalysis, useDispatchQueue, type Demand, type AgentWorkItem, type DispatchQueueState } from "./useDemands";
 import { useAgents } from "./useAgent";
 import { useProjects } from "./useProject";
 import { useTasks, useTaskDependencies } from "./useTask";
@@ -25,6 +25,8 @@ export type WorkTab = typeof WORK_TABS[number];
  * "deve aparecer os filtros"): one list, so both name and count the same things. */
 export const SITUATIONS = ["stuck", "approvals", "answers", "incubations", "running", "waiting"] as const;
 export type Situation = typeof SITUATIONS[number];
+/** Where work "em andamento" really is, from the dispatcher's own plan. */
+export type WorkProgress = { kind: "running"; since: string | null } | { kind: "queued"; state: DispatchQueueState; until: string | null } | { kind: "unscheduled" };
 const SITUATION_TARGET: Record<Situation, { tab: WorkTab; view?: WorkView }> = {
   stuck: { tab: "decisions" }, approvals: { tab: "approvals" }, answers: { tab: "answers" },
   incubations: { tab: "incubation" }, running: { tab: "tasks", view: "processing" }, waiting: { tab: "tasks", view: "waiting" },
@@ -134,6 +136,15 @@ export function useAgentTasksViewModel() {
   // The URL is the source of truth, so a later ?brief= link opens it too (independent review).
   const briefId = params.get("brief");
   const listed = tab !== "answers";
+  const dispatchQueue = useDispatchQueue(tab === "tasks");
+  /** null when the plan can't say (still loading, cut short, or a failure being checked): the plain state shows. */
+  const progress = (item: AgentWorkItem): WorkProgress | null => {
+    if (tab !== "tasks" || item.operator_state !== "processing") return null;
+    if (workState(item) === "running") return { kind: "running", since: dispatchQueue.data?.running.find(entry => entry.id === item.id)?.dispatched_at ?? null };
+    const row = dispatchQueue.data?.queue.find(entry => entry.id === item.id);
+    if (row?.state) return { kind: "queued", state: row.state, until: row.until ?? null };
+    return workState(item) === "queued" && !item.scheduled_at ? { kind: "unscheduled" } : null;
+  };
   const query = useAgentWork(tab === "approvals" ? { group, view, page: requestedPage, page_size: 25 } : { group, view, search: debouncedSearch, context, agent_id: agent === "all" ? undefined : agent,
     created_from: day(from, false), created_to: day(to, true), page: requestedPage, page_size: 25 }, listed);
   // One action for the whole screen (2026-11-14, Marcelo: "esse botão serve para todas as tarefas dos
@@ -264,7 +275,7 @@ export function useAgentTasksViewModel() {
     brief, briefId, setBriefId, elsewhere,
     /** 503: on-demand analysis switched off (MESSAGE_ANALYSIS_ON_DEMAND_ENABLED). */
     elsewhereOff: elsewhere.error instanceof ApiError && elsewhere.error.status === 503,
-    situation, openSituation,
+    situation, openSituation, progress,
     summary: { stuck: decisionsCount, approvals: approvalsCount, answers: questions.length, incubations: incubationsCount,
       running: approvalsQueue.data?.counts?.processing ?? 0, waiting: approvalsQueue.data?.counts?.waiting ?? 0 },
     approvalsCount, decisionsCount, answersCount: questions.length, queueCount, taskApprovals, missionPending,

@@ -27,6 +27,16 @@ function vm(over: Partial<BatchResolutionViewModel> = {}): BatchResolutionViewMo
 const open = (model: BatchResolutionViewModel) => render(<MemoryRouter><BatchResolutionView vm={model} /></MemoryRouter>);
 
 describe("BatchResolutionView", () => {
+  it("folds a finished batch once nothing in it waits for Marcelo", () => {
+    const model = vm();
+    const { unmount } = open(model);
+    expect(screen.getByText(/^Resultado: /).closest("details")).toHaveAttribute("open");
+    unmount();
+    const latest = model.data!.latest!;
+    open(vm({ applicable: [], data: { ...model.data!, latest: { ...latest, outcome: { ...latest.outcome!, questions: [] } } } }));
+    expect(screen.getByText(/^Resultado: .*0 perguntas, 1 aplicadas/).closest("details")).not.toHaveAttribute("open");
+  });
+
   it("starts a batch with the chosen resolver", () => {
     const model = vm();
     open(model);
