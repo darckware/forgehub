@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -322,7 +322,9 @@ async def run_routine_sync_pass(db: AsyncSession) -> int:
             select(AgentRoutineRun, AgentDemand)
             .outerjoin(AgentDemand, AgentDemand.id == AgentRoutineRun.demand_id)
             .where(
-                AgentRoutineRun.status.in_(("scheduled", "running")),
+                # A cancelled run whose task was restored is open again.
+                or_(AgentRoutineRun.status.in_(("scheduled", "running")),
+                    and_(AgentRoutineRun.status == "cancelled", AgentDemand.status != "archived")),
                 # Audit runs have no task; core/audit_routines.py closes them.
                 AgentRoutineRun.audit_batch_id.is_(None),
             )
@@ -333,15 +335,20 @@ async def run_routine_sync_pass(db: AsyncSession) -> int:
     for run, demand in rows:
         if demand is None:
             new_status, detail = "failed", "the routine's message was deleted"
-        elif demand.status == "archived" and demand.dispatch_status not in (*_DISPATCH_TO_RUN, "waiting_quota"):
-            # Archived before it ran: it never will. Left "scheduled" it read as overdue
-            # forever (ECO-066, auditoria de 29/12/2026).
-            new_status, detail = "cancelled", "a tarefa da rotina foi arquivada antes de executar"
+        elif demand.status == "archived" and demand.dispatch_status not in _DISPATCH_TO_RUN:
+            # Archived (also while waiting for quota): it will not run. Left "scheduled" it read
+            # as overdue forever (ECO-066, auditoria de 29/12/2026). One that already ran once
+            # spent budget and didn't finish, so it is a failure, never "cancelled before running".
+            if demand.dispatch_attempts:
+                new_status, detail = "failed", "a tarefa da rotina foi arquivada depois de iniciar, sem concluir"
+            else:
+                new_status, detail = "cancelled", "a tarefa da rotina foi arquivada antes de executar"
         else:
             new_status = _DISPATCH_TO_RUN.get(demand.dispatch_status or "", "scheduled")
-            detail = demand.dispatch_error if new_status == "failed" else run.detail
+            detail = demand.dispatch_error if new_status == "failed" else None if run.status == "cancelled" else run.detail
         if new_status != run.status:
             run.status, run.detail = new_status, detail
+            run.finished_at = None
             if new_status in ROUTINE_RUN_TERMINAL_STATUSES:
                 run.finished_at = now
                 if demand is not None and new_status in ("completed", "failed"):

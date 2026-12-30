@@ -237,11 +237,12 @@ FROM observed
 """
 
 # ECO-077 (29/12/2026): no routine occurrence waits on a Messages task that was archived before
-# it ran -- it would never run and read as overdue forever (the sync pass now cancels them).
+# it ran (10 min for the sync pass) -- it would never run and read as overdue forever (the sync pass now cancels them).
 ROUTINE_ARCHIVED_QUERY = """
 SELECT json_build_object('open_runs', count(*),
  'archived_task', count(*) FILTER (WHERE d.status='archived'
- AND coalesce(d.dispatch_status,'') NOT IN ('dispatched','running','completed','failed','waiting_quota')))
+ AND coalesce(d.dispatch_status,'') NOT IN ('dispatched','running','completed','failed')
+ AND d.updated_at < now()-interval '10 minutes'))
 FROM company.agent_routine_runs x LEFT JOIN company.agent_demands d ON d.id=x.demand_id
 WHERE x.status IN ('scheduled','running') AND x.audit_batch_id IS NULL
 """

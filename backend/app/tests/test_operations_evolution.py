@@ -28,6 +28,18 @@ def test_execution_signals_keep_unknown_cost_separate_from_zero():
     ("Sem seção de prova; a evidência ficou para amanhã.", False),
     ("Evidência ficou para amanhã.", False),
     ("- Evidência: snapshot 42 ok", True),
+    ("## Evidência do teste\nverde", True),
+    ("## Evidências da execução\nverde", True),
+    ("## Evidências coletadas\nverde", True),
+    ("## Evidência e resultado\nverde", True),
+    ("## Evidência — resultado\nverde", True),
+    ("**Evidências coletadas**\nverde", True),
+    ("Evidência (verificada): verde", True),
+    ("Evidência\nverde", True),
+    ("## Evidências coletadas\n\n", False),
+    ("**Evidências** não coletadas.", False),
+    ("*Evidência* ficou para depois", False),
+    ("evidência" + " " * 1500 + "x", False),
 ])
 def test_evidence_heading_as_agents_write_it(result, expected):
     demand = SimpleNamespace(dispatched_at=None, task_execution_at=None, dispatch_result=result)

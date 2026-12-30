@@ -1267,8 +1267,8 @@ async def run_routine_now(routine_id: str, idempotency_key: str | None = None) -
 async def list_routine_runs(routine_id: str | None = None, agent_id: str | None = None,
                             limit: int = 50) -> list[dict[str, Any]]:
     """Recent occurrences of routines, newest first: status (scheduled,
-    running, completed, failed, missed, skipped_budget), the Messages task
-    number, detail and whether it is overdue."""
+    running, completed, failed, missed, skipped_budget, cancelled = its task was
+    archived before running), the Messages task number, detail and whether it is overdue."""
     return await _factory_call("GET", _query("/api/v1/operations/agent/runs", routine_id=routine_id,
                                              agent_id=agent_id, limit=str(limit)))
 

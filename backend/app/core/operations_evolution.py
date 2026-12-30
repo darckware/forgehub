@@ -28,12 +28,32 @@ class RoutineChangeProposal:
     new_state: dict[str, Any]
 
 
-# Headings as agents actually write them (29/12/2026): "## Evidência", "**Evidência**",
-# "*Evidências:*", "Evidência:" -- bold/italic markers and the plural were read as no evidence.
-_EVIDENCE_HEADER = re.compile(
-    r"(?:^|\n)[ \t]*(?:[-•][ \t]*)?(?:#{1,4}[ \t]*)?[*_]{0,2}[ \t]*evid[eê]ncias?[ \t]*"
-    r"(?::|[*_]{1,2}|(?=\n|$))[ \t]*[*_]{0,2}[ \t]*:?[ \t]*\n?",
-    re.IGNORECASE)
+# The evidence section as agents actually write it (29/12/2026). A "#" heading or a whole bold/italic
+# line may carry more title ("## Evidências coletadas"); a plain line needs a colon or dash, so prose
+# ("a evidência ficou para amanhã", "**Evidências** não coletadas.") is never proof. Matched per line.
+_EVIDENCE_TITLE = re.compile(r"#{1,6}[ \t]*[*_]{0,2}evid[eê]ncias?\b([^\n:]*)(?::(.*))?$", re.IGNORECASE)
+_EVIDENCE_BOLD = re.compile(r"(?:[-•*][ \t]+)?([*_]{1,2})evid[eê]ncias?\b[^*_:\n]*\1$", re.IGNORECASE)
+_EVIDENCE_LABEL = re.compile(
+    r"(?:(?:[-•*]|\d{1,2}[.)])[ \t]+)?[*_]{0,2}evid[eê]ncias?"
+    r"(?: \([^)\n]{1,60}\)| d[aeo]s? [^:\n]{1,40}| coletadas?)?[*_]{0,2}(?:[ \t]?:| [—–-] )(.*)$", re.IGNORECASE)
+_EVIDENCE_BARE = re.compile(r"evid[eê]ncias?$", re.IGNORECASE)
+
+
+def has_evidence(result: str) -> bool:
+    """Whether the result has an evidence section with something written in it."""
+    lines = [line.strip() for line in result.splitlines()]
+    for index, line in enumerate(lines):
+        if len(line) > 2000 or "evid" not in line[:40].lower():
+            continue
+        title, label = _EVIDENCE_TITLE.match(line), _EVIDENCE_LABEL.match(line)
+        if not (title or label or _EVIDENCE_BOLD.match(line) or _EVIDENCE_BARE.match(line)):
+            continue
+        inline = (title.group(2) if title else label.group(1) if label else None) or ""
+        if inline.strip("*_ \t") or any(lines[index + 1:]):
+            return True
+    return False
+
+
 _NO_ACTION = re.compile(r"\bnada a fazer\b|\bsem (?:ação|acao|alterações|alteracoes)\b", re.IGNORECASE)
 _EVIDENCE_INSTRUCTION = "\n\nAo concluir, inclua uma seção 'Evidência' com o que foi verificado e o resultado concreto."
 
@@ -43,14 +63,12 @@ def execution_signals(demand: Any) -> ExecutionSignals:
     started = demand.dispatched_at
     finished = demand.task_execution_at
     duration = max(0, round((finished - started).total_seconds() * 1000)) if started and finished else None
-    match = _EVIDENCE_HEADER.search(result)
-    evidence = bool(match and result[match.end():].strip())
     return ExecutionSignals(
         duration_ms=duration,
         # The bridge does not persist ForgeRouter usage for a Messages run.
         # Unknown cost must remain unknown, never silently become $0.
         cost_usd=None,
-        evidence_received=evidence,
+        evidence_received=has_evidence(result),
         no_action=bool(_NO_ACTION.search(result)),
     )
 

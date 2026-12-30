@@ -226,7 +226,9 @@ async def test_sync_copies_messages_outcome_onto_run(agent, far_future_tasks):
     assert run.no_action is True
 
 
-async def test_sync_cancels_a_run_whose_task_was_archived_before_running(agent, far_future_tasks):
+@pytest.mark.parametrize("dispatch_status, attempts, expected", [
+    (None, 0, "cancelled"), ("waiting_quota", 0, "cancelled"), ("waiting_quota", 1, "failed"), (None, 1, "failed")])
+async def test_sync_closes_a_run_whose_task_was_archived(dispatch_status, attempts, expected, agent, far_future_tasks):
     """Auditoria 29/12/2026: left "scheduled" it read as overdue forever (ECO-066/ECO-077)."""
     now = datetime.now(UTC).replace(minute=5, second=0, microsecond=0)
     routine = await _routine(agent, last_occurrence_at=now - timedelta(minutes=10))
@@ -235,14 +237,23 @@ async def test_sync_cancels_a_run_whose_task_was_archived_before_running(agent, 
     run = (await _runs(routine.id))[0]
     async with AsyncSessionLocal() as db:
         demand = await db.get(AgentDemand, run.demand_id)
-        demand.status, demand.dispatch_status = "archived", None
+        demand.status, demand.dispatch_status, demand.dispatch_attempts = "archived", dispatch_status, attempts
         await db.commit()
     async with AsyncSessionLocal() as db:
         assert await ops.run_routine_sync_pass(db) >= 1
     run = (await _runs(routine.id))[0]
-    assert run.status == "cancelled"
+    assert run.status == expected
     assert run.finished_at is not None
     assert "arquivada" in run.detail
+    if expected == "cancelled":
+        # Restored and approved later, it runs after all: the run follows its task again.
+        async with AsyncSessionLocal() as db:
+            demand = await db.get(AgentDemand, run.demand_id)
+            demand.status, demand.dispatch_status = "new", None
+            await db.commit()
+            await ops.run_routine_sync_pass(db)
+        run = (await _runs(routine.id))[0]
+        assert (run.status, run.finished_at, run.detail) == ("scheduled", None, None)
 
 
 def test_compose_routine_message_includes_charter_and_policy():
