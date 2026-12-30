@@ -511,3 +511,17 @@ async def test_a_review_goes_ahead_of_older_work_for_its_evaluator(world, monkey
     assert task.id in started
     assert older_id not in started
     assert (await _get(older_id)).dispatch_status is None
+
+
+async def test_a_verifier_never_skips_the_original_tasks_authorization(world):
+    source = await _waiting(world, needed="atualizar a matriz")
+    child = await _waiting(world, needed="conferir a matriz")
+    async with AsyncSessionLocal() as db:
+        (await db.get(AgentDemand, child)).reply_to_id = source
+        await db.commit()
+    await _pass()
+    async with AsyncSessionLocal() as db:
+        events = (await db.scalars(select(AuditEvent).where(AuditEvent.entity_id == child,
+            AuditEvent.event_type == review.EV_ESCALATED))).all()
+    assert any("tarefa original" in (e.payload or {}).get("why", "") for e in events)
+    assert (await _get(child)).approval_status == "pending"

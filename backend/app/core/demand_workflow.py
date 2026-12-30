@@ -133,6 +133,21 @@ async def ensure_workflow_allowed(db, demand):
         and demand.approval_status == "approved"
         and demand.approved_content_hash == approval_fingerprint(demand)
     )
+    await _ensure_sources_authorized(db, demand, self_approved=self_approved)
+
+
+async def source_authorization_missing(db, demand) -> str | None:
+    """Why an agent (verifier or batch resolver) may not approve this reply or diagnosis: its source
+    still waits for, or was refused, an authorization. An approval of the child skips that check, so
+    only Marcelo's own may do it (MSG-080, 29/12/2026)."""
+    try:
+        await _ensure_sources_authorized(db, demand, self_approved=False)
+    except WorkflowBlocked as exc:
+        return str(exc.detail)
+    return None
+
+
+async def _ensure_sources_authorized(db, demand, *, self_approved: bool) -> None:
     # A continuation/diagnosis does not inherit missing source authorization
     # unless the operator explicitly approved the child task itself.
     # Refresh persisted source facts even if selection already loaded them.

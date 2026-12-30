@@ -116,6 +116,17 @@ async def test_owner_receives_thought_and_it_becomes_a_task(client: AsyncClient,
     assert body["scheduled_at"] is not None
 
 
+async def test_owner_cannot_receive_what_marcelo_refused(client: AsyncClient, pair):
+    demand_id = await _incubate(pair)
+    async with AsyncSessionLocal() as session:
+        demand = await session.get(AgentDemand, demand_id)
+        demand.requires_approval, demand.approval_status = True, "rejected"
+        await session.commit()
+    response = await client.post(f"/api/v1/demands/{demand_id}/incubation:receive",
+                                 params={"agent": pair["owner_slug"]}, headers=_bridge_headers())
+    assert response.status_code == 409, response.text
+
+
 async def test_owner_drops_thought_with_reason_and_row_survives(client: AsyncClient, pair):
     demand_id = await _incubate(pair)
     response = await client.post(

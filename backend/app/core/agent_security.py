@@ -124,6 +124,23 @@ async def is_contaminated(db: AsyncSession, agent_id: uuid.UUID | None) -> bool:
     return _contaminated(await strikes(db, agent_id))
 
 
+async def release_blocker(db: AsyncSession, demand: AgentDemand) -> str | None:
+    """Why no agent may release this item to run: its sender or executor is blocked (or retired) or
+    contaminated. The text could steer the verifier or the batch resolver, and a blocked agent's
+    parked work must not run by another path (MSG-082). Marcelo's own request isn't judged by it."""
+    from app.core.authorization_review import is_owner_request
+    if is_owner_request(demand):
+        return None
+    for agent_id, role in {demand.from_agent_id: "remetente", demand.target_agent_id: "executor"}.items():
+        if agent_id is None:
+            continue
+        if await db.scalar(select(Agent.is_active).where(Agent.id == agent_id)) is False:
+            return f"{role} bloqueado ou desativado"
+        if await is_contaminated(db, agent_id):
+            return f"{role} possivelmente contaminado"
+    return None
+
+
 async def is_persisting(db: AsyncSession, agent_id: uuid.UUID | None, demand: AgentDemand) -> bool:
     """The agent asks again, in another item, what already earned it an infraction."""
     if agent_id is None or not ask_key(demand):

@@ -413,6 +413,23 @@ async def _strike(db: AsyncSession, demand_id: str, kind: str, why: str, actor: 
         logger.exception("Batch resolution: infraction for %s not recorded", demand_id)
 
 
+async def _held_for_owner(db: AsyncSession, demand: AgentDemand) -> str | None:
+    """Why the resolver may not make this item run, only Marcelo."""
+    from app.core.agent_security import release_blocker
+    from app.core.demand_workflow import source_authorization_missing
+    if demand.approval_status == "rejected":
+        return "já foi recusada"
+    critical = critical_reason(demand)
+    if critical:
+        return f"crítica ({critical})"
+    blocker = await release_blocker(db, demand)
+    if blocker:
+        return blocker
+    if await source_authorization_missing(db, demand):
+        return "a tarefa original não está autorizada"
+    return None
+
+
 async def _apply(db: AsyncSession, demand: AgentDemand, verb: str, why: str, *, actor: str,
                  task_number: int, allow_critical: bool) -> tuple[str, str]:
     """('applied'|'owner', detail). decide_demand commits on success."""
@@ -439,11 +456,9 @@ async def _apply(db: AsyncSession, demand: AgentDemand, verb: str, why: str, *, 
             return "owner", "recusar só vale para aprovação pendente"
         await _decide(db, demand, "reject", reason, actor)
         return "applied", "recusada e devolvida ao remetente"
-    if demand.approval_status == "rejected" and not allow_critical:
-        return "owner", "já foi recusada: só você pode liberar de novo"
-    critical = critical_reason(demand)
-    if critical and not allow_critical:
-        return "owner", f"crítica ({critical}): aprovar é com você"
+    held = None if allow_critical else await _held_for_owner(db, demand)
+    if held:
+        return "owner", f"{held}: aprovar é com você"
     if demand.dispatch_status == "failed":
         # Approve's own preconditions first: a retry authorized but never queued is a limbo.
         if demand.target_agent_id is None or not (demand.working_path or "").strip():
@@ -479,11 +494,9 @@ async def _apply_incubation(db: AsyncSession, demand: AgentDemand, verb: str, re
         return "applied", f"mantida em incubação por mais {INCUBATION_KEEP_DAYS} dias"
     if verb not in ("RECEBER", "APROVAR"):
         return "owner", f"{verb} não vale para incubação"
-    if demand.approval_status == "rejected" and not allow_critical:
-        return "owner", "já foi recusada: só você pode liberar de novo"
-    critical = critical_reason(demand)
-    if critical and not allow_critical:
-        return "owner", f"crítica ({critical}): receber é com você"
+    held = None if allow_critical else await _held_for_owner(db, demand)
+    if held:
+        return "owner", f"{held}: receber é com você"
     owner = await db.get(Agent, demand.incubation_owner_id or demand.target_agent_id or demand.from_agent_id)
     if owner is None or not owner.is_active:
         return "owner", "sem dono ativo para receber a incubação"

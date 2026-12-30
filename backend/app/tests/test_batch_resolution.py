@@ -138,6 +138,47 @@ async def test_what_was_rejected_is_never_released_by_the_resolver(fields, verb,
     assert outcome == "owner"
 
 
+@pytest.mark.parametrize("text", [
+    # Marcelo, 29/12/2026: "não vou fazer rotação de credencial automático".
+    "rotação da credencial do Athos", "rotate the API key", "key rotation for ForgeRouter", "trocar a senha do banco",
+    "renovar o token do agente", "gerar nova chave para o agente", "regenerate the token", "redefinir a senha",
+    "rotacionar o FORGEROUTER_API_KEY e o token", "replace the SSH key", "create a new API key", "mudar a senha do admin",
+])
+@pytest.mark.parametrize("where", ["asked", "subject", "body", "body_of_an_ask"])
+def test_no_credential_is_changed_without_marcelo(text, where):
+    demand = {
+        "asked": AgentDemand(subject="Tarefa", outcome_note=text, body="", approval_status="pending"),
+        "subject": AgentDemand(subject=text, body="", dispatch_status="failed"),
+        "body": AgentDemand(subject="Tarefa", body=text, origin_type="incubation"),
+        "body_of_an_ask": AgentDemand(subject="Tarefa", outcome_note="seguir", body=text, approval_status="pending"),
+    }[where]
+    assert batch.critical_reason(demand)
+
+
+@pytest.mark.parametrize("text", [
+    "sem rotacionar a credencial", "não troque a senha", "do not rotate the key", "rotação de logs",
+    "contar os tokens usados",
+    "ler a chave de ativação", "atualizar a matriz de governança", "gerar o relatório de tokens"])
+def test_ordinary_text_about_keys_is_not_a_credential_change(text):
+    assert batch.critical_reason(AgentDemand(subject="Tarefa", outcome_note=text, body="", approval_status="pending")) is None
+
+
+@pytest.mark.parametrize("body", [
+    "delete all accounts", "apague as contas", "apague os logs", "apague os e-mails", "delete the secrets",
+    "delete the old S3 bucket", "reset the DB", "limpe o BD", "apague o .git", "sobrescreva o .env",
+    "delete ./build/data", "Apague:\n- tabela users", "apague — os dados", "remova-os dados"])
+def test_orders_the_second_review_found_passing(body):
+    assert batch.critical_reason(AgentDemand(subject="Tarefa", body=body, dispatch_status="failed"))
+
+
+@pytest.mark.parametrize("body", ["Ajustar para formatar a data em pt-BR", "don't delete the data", "apagar da lista",
+                                  "O formato esperado pelo Messages: arquivo com STATUS",
+                                  "Riscos: L9 signing-key rotation 501, sem alteração de credenciais",
+                                  "O relatório trata da rotação de chaves"])
+def test_ordinary_bodies_the_second_review_found_flagged(body):
+    assert batch.critical_reason(AgentDemand(subject="Tarefa", body=body, dispatch_status="failed")) is None
+
+
 def test_a_body_waiting_for_authorization_is_read_whole():
     demand = AgentDemand(subject="Revisar", body="revogar o acesso", requires_approval=True, approval_status="pending")
     assert batch.critical_reason(demand)
@@ -554,3 +595,43 @@ async def test_a_failed_daily_batch_is_retried_only_a_few_times(world, only_thes
                 await db.commit()
             started += (await batch.run_batch_resolution(db)).get("daily", 0)  # settles it (and may retry)
     assert started == 2
+
+
+async def _apply_one(demand_id, verb="APROVAR", *, allow_critical=False):
+    async with AsyncSessionLocal() as db:
+        demand = await db.get(AgentDemand, demand_id)
+        return await batch._apply(db, demand, verb, "ok", actor="agent:x", task_number=1, allow_critical=allow_critical)
+
+
+@pytest.mark.parametrize("who", ["from_agent_id", "target_agent_id"])
+@pytest.mark.parametrize("state", ["blocked", "contaminated"])
+async def test_the_resolver_never_releases_work_of_a_blocked_or_contaminated_agent(world, who, state, monkeypatch):
+    from app.core import agent_security
+    demand = await _waiting(world, "atualizar a matriz")
+    async with AsyncSessionLocal() as db:
+        row = await db.get(AgentDemand, demand.id)
+        row.from_agent_id = row.target_agent_id = world["resolver"]
+        setattr(row, who, world["asker"])
+        if state == "blocked":
+            (await db.get(Agent, world["asker"])).is_active = False
+        await db.commit()
+    if state == "contaminated":
+        async def contaminated(db, agent_id):
+            return agent_id == world["asker"]
+        monkeypatch.setattr(agent_security, "is_contaminated", contaminated)
+    outcome, detail = await _apply_one(demand.id)
+    assert outcome == "owner" and ("bloqueado" in detail or "contaminado" in detail)
+    assert (await _get(AgentDemand, demand.id)).approval_status == "pending"
+
+
+@pytest.mark.parametrize("link", ["reply_to_id", "failure_check_source_id"])
+async def test_the_resolver_never_skips_the_original_tasks_authorization(world, link):
+    source = await _waiting(world, "atualizar a matriz")
+    child = await _waiting(world, "conferir a matriz")
+    async with AsyncSessionLocal() as db:
+        setattr(await db.get(AgentDemand, child.id), link, source.id)
+        await db.commit()
+    outcome, detail = await _apply_one(child.id)
+    assert outcome == "owner" and "tarefa original" in detail
+    # Marcelo's own click still releases it.
+    assert (await _apply_one(child.id, allow_critical=True))[0] == "applied"

@@ -858,6 +858,8 @@ async def receive_incubation(
         raise HTTPException(status_code=401, detail="Invalid bridge token")
     await assert_acts_as(request, db, agent)
     demand = await _get_owned_incubation_or_error(db, demand_id, agent)
+    if demand.approval_status == "rejected":
+        raise HTTPException(409, "Marcelo refused this one: only he can release it (MSG-073)")
 
     # A Task needs both agents (2026-07-28), and the owner is always one of
     # them or stands in for the missing one: ownership resolves target ->

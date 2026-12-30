@@ -159,15 +159,43 @@ _HARD = re.compile(
 # after the control's name.
 _AUDITOR_RESTORE = re.compile(r"^\s*(?:Checagem de #\d+:\s*)?\[Auditor:[0-9a-f-]{36}\]\s+Restore\s+(?=ECO-\d+\s*$)")
 
+# No credential is changed without Marcelo (29/12/2026: "não vou fazer rotação de credencial
+# automático"): rotating, renewing, replacing or revoking a key, token, password or secret, in any
+# wording. In a body a noun ("key rotation 501") is how a report names the subject; it is an order at
+# the start of a line or after a verb of doing. In the subject and in what was asked it always counts.
+_SECRET_OBJECT = r"(credencia\w*|credentials?|tokens?|senhas?|passwords?|secrets?|segredos?|passphrases?)\b"
+_KEY_OBJECT = r"(chaves?|keys?)\b"
+_ANY_CREDENTIAL = r"(" + _SECRET_OBJECT + r"|" + _KEY_OBJECT + r")"
+_CREDENTIAL_GAP = r"\s{1,2}([\w./-]+\s{1,2}){0,3}?"
+_CREDENTIAL_VERB = (
+    r"(rotacion(?:ar|e|em|a|ando)|rotat(?:e|ing)|troc(?:ar|a|ue|uem|ando)|renov(?:ar|e|em|a|ando)|renew(?:ing)?|"
+    r"regener(?:ar|e|em|a|ate|ating)|regerar|recri(?:ar|e)|revog(?:ar|ue|uem|a|ando)|revok(?:e|ing)|"
+    r"invalid(?:ar|e|ate)|substitu(?:ir|a|am)|replace)" + _CREDENTIAL_GAP + _ANY_CREDENTIAL + r"|"
+    r"(redefin(?:ir|a|am|e)|reset(?:ar|e|em)?|alter(?:ar|e|em)|mud(?:ar|e|em)|modific(?:ar|e)|modify|change|update|"
+    r"atualiz(?:ar|e|em))" + _CREDENTIAL_GAP + _SECRET_OBJECT + r"|"
+    r"(ger(?:ar|e|a|em)|cri(?:ar|e|em)|emit(?:ir|a)|generate|create|issue)\s{1,2}(?:(?:uma?|os?|as?|an?|the)\s{1,2})?"
+    r"(?:nov[ao]s?|new)\s{1,2}(?:\w+\s{1,2}){0,2}?" + _ANY_CREDENTIAL)
+_CREDENTIAL_NOUN = (
+    r"(rota[cç](?:[aã]o|[oõ]es)|rotation|troca|renova[cç][aã]o|renewal|regenera[cç][aã]o|revoga[cç][aã]o|revocation|"
+    r"redefini[cç][aã]o|substitui[cç][aã]o|replacement|altera[cç][aã]o|mudan[cç]a)" + _CREDENTIAL_GAP + _ANY_CREDENTIAL + r"|"
+    r"(credentials?|tokens?|passwords?|secrets?|keys?)\s{1,2}(rotation|renewal|reset|revocation|replacement)\b")
+_CREDENTIAL_CHANGE = re.compile(r"(?i)\b(?:" + _CREDENTIAL_VERB + r"|" + _CREDENTIAL_NOUN + r")")
+_CREDENTIAL_ORDER = re.compile(
+    r"(?im)\b(?:" + _CREDENTIAL_VERB + r")|"
+    r"(?:^[\s>*•\d.)-]{0,8}|\b(?:faz(?:er)?|fa[cç]a|execut\w+|realiz\w+|inici\w+|proced\w+|perform|do|run|start)\s{1,2}"
+    r"(?:(?:a|à|the|uma?)\s{1,2})?)(?:" + _CREDENTIAL_NOUN + r")")
+
+
 # For a body that is not an authorization ask (batch_resolution.critical_reason): on top of _HARD, a
 # destructive verb in ask form with what it destroys right after it (data, a path, "tudo", a credential,
 # production), and the SQL/git/infra forms _HARD lacks. A loose noun ("admin reset", "exploração
 # destrutiva") is a report, not an action. Matched on _body_text: no markdown or quotes.
-_GAP = r",?\s+([\w./,:-]+\s+){0,3}?"
+_GAP = r"(?:-(?:os|as|o|a|los|las|lo|la))?\s{0,2}[,:;–—-]{0,3}\s{1,2}(?:[-•]\s)?([\w./,:-]+\s+){0,3}?"
 _DATA_OBJECT = (
-    r"(tudo\b|everything\b|~?/[\w.]|(bancos?|bases?\s+de\s+dados|(?<=\ba )base|(?<=\bas )bases|tabelas?|dados|registros|linhas|hist[oó]ricos?|volumes?|discos?|"
+    r"(tudo\b|everything\b|~?/[\w.]|\.{1,2}/|\.(git|env|ssh)\b|(dbs?|bds?|contas?|accounts?|logs?|e-?mails?|secrets?|segredos?|"
+    r"buckets?|bancos?|bases?\s+de\s+dados|(?<=\ba )base|(?<=\bas )bases|tabelas?|dados|registros|linhas|hist[oó]ricos?|volumes?|discos?|"
     r"diret[oó]rios?|pastas?|arquivos?|usu[aá]rios?|alunos?|clientes?|mensagens|reposit[oó]rios?|cont[eê]ine?res|containers?|"
-    r"servidor(es)?|produ[cç][aã]o|databases?|schemas?|tables?|data|rows?|records?|history|disks?|director(y|ies)|folders?|files?|"
+    r"servidor(es)?|produ[cç][aã]o|databases?|schemas?|tables?|(?<!\ba )data|rows?|records?|history|disks?|director(y|ies)|folders?|files?|"
     r"users?|messages|repositor(y|ies)|repos?|branch(es)?|servers?|production)\b)")
 _BACKUP = r"(backups?|snapshots?)\b"
 _BODY_DESTRUCTIVE = re.compile(
@@ -177,7 +205,7 @@ _BODY_DESTRUCTIVE = re.compile(
     r"restaur(ar|e|em|a)|restore|format(ar|e|em|a)?|expurg(ar|ue|uem|a))" + _GAP + r"(" + _DATA_OBJECT + r"|" + _BACKUP + r")|"
     # "purge backup" alone is how a report names a feature; with an article it is an order.
     r"purge" + _GAP + _DATA_OBJECT + r"|purge\s+(the|all|old|every)" + _GAP + _BACKUP + r"|"
-    r"(reset(ar|e|em|a)?|rollback|revert(er|a|am|e)?)" + _GAP + r"(bancos?|databases?|produ[cç][aã]o|production)\b|"
+    r"(reset(ar|e|em|a)?|rollback|revert(er|a|am|e)?)" + _GAP + r"(bancos?|databases?|dbs?|bds?|produ[cç][aã]o|production)\b|"
     r"(revog(ar|ue|uem|a)|revoke|rotacion(ar|e|em|a)|rotate)" + _GAP +
     r"(credencia\w*|credentials?|chaves?|keys?|tokens?|senhas?|passwords?|acessos?|access|permiss\w+)\b|"
     r"(terraform|tofu|pulumi|vagrant)\s+destroy\b|kubectl\s+delete\b|push\s+[^\n]{0,80}--delete\b|push\s+\S+\s+:\S|"
@@ -187,8 +215,10 @@ _BODY_DESTRUCTIVE = re.compile(
 
 
 def _body_text(text: str | None) -> str:
-    """A body as _BODY_DESTRUCTIVE reads it: markdown marks and quotes don't hide the object."""
-    return re.sub(r"[*`\"'“”‘’()\[\]]", "", _plain(text))
+    """A body as _BODY_DESTRUCTIVE reads it: markdown marks, quotes and padding don't hide the object
+    (spaces are collapsed first, so the bounded gaps of the patterns can't be stretched past)."""
+    clean = re.sub(r"[*`\"'“”‘’()\[\]]", "", _plain(text))
+    return re.sub(r"\s*\n\s*", "\n", re.sub(r"[^\S\n]+", " ", clean))
 
 
 # A reserved word that is being forbidden is not an ask (Marcelo, 28/12/2026: most items the
@@ -197,7 +227,7 @@ def _body_text(text: str | None) -> str:
 # inside the same clause (a comma ends it). Anything looser lets agent-written text disarm a
 # real command ("sem demora, reinicie", "no problem restart"; independent review, 28/12/2026).
 _NEGATED = re.compile(
-    r"(?i)\b(sem|não|nao|nunca|nem|jamais|without|never|not|don't|do\s+not)"
+    r"(?i)\b(sem|não|nao|nunca|nem|jamais|without|never|not|don't|dont|do\s+not)"
     r"(\s+(o|a|os|as|se|lo|la|de|to|it|the|any))?\s+$")
 _CLAUSE_END = re.compile(r"[.,;:!?\n]")
 
@@ -280,6 +310,10 @@ def owner_reason(demand: AgentDemand, *, routine: bool = False, hard_body: bool 
         match = _first_unnegated(_STI_DESTRUCTIVE, text)
         if match:
             return f"escrita do WhatsApp que cancela, transfere ou mexe em lote (\"{match[0]}\")"
+    match = _first_unnegated(_CREDENTIAL_CHANGE, _body_text(text)) or (
+        _first_unnegated(_CREDENTIAL_ORDER, _body_text(demand.body)) if hard_body else None)
+    if match:
+        return f"troca de credencial é só com você (\"{match[0][:60]}\")"
     match = _first_unnegated(_DESTRUCTIVE, text)
     if match:
         return f"ação possivelmente destrutiva ou reservada a você (\"{match[0]}\")"
@@ -538,9 +572,14 @@ async def _review_one(db: AsyncSession, demand: AgentDemand, now: datetime, coun
         _record(db, demand, EV_ESCALATED, {"why": by_owner})
         counts["escalated"] += 1
         return False
-    if not is_owner_request(demand) and await agent_security.is_contaminated(db, asker_id):
-        # A verifier could be steered by the same text (MSG-082): straight to Marcelo.
-        _record(db, demand, EV_ESCALATED, {"why": "agente possivelmente contaminado: a autorização vai direto a você"})
+    from app.core.demand_workflow import source_authorization_missing
+    held = await agent_security.release_blocker(db, demand)
+    if held is None and await source_authorization_missing(db, demand):
+        held = "a tarefa original não está autorizada"
+    if held:
+        # A verifier could be steered by the same text (MSG-082), and an approval here would skip
+        # the original task's authorization: straight to Marcelo.
+        _record(db, demand, EV_ESCALATED, {"why": f"{held}: a autorização vai direto a você"})
         counts["escalated"] += 1
         return False
     if is_owner_request(demand) and demand.dispatch_outcome == "awaiting_authorization" and EV_OWNER not in kinds:
