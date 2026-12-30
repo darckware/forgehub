@@ -320,6 +320,8 @@ async def work_item(db, demand, state, wait_summary=None):
                     reason = "execution_context_missing"
         elif action in ("postpone", "drop") and demand.origin_type != "incubation":
             reason = "not_incubation"
+        if reason is None and action == "archive" and continuation is not None:
+            reason = "continuation_open"
         if reason:
             blocked[action] = reason
         else:
@@ -329,7 +331,7 @@ async def work_item(db, demand, state, wait_summary=None):
     continuity = await continuity_blocker(db, demand, direct_moodle=direct_moodle)
     for action in CONTINUITY_ACTIONS:
         reason = continuity
-        if reason is None and action == "continue" and continuation is not None:
+        if reason is None and continuation is not None:
             reason = "continuation_open"
         if reason is None and action == "continue" and (not demand.from_agent_id or not demand.target_agent_id
                                                         or not (demand.working_path or "").startswith("/")):

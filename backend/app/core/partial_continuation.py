@@ -15,6 +15,7 @@ goes to the batch resolver (MSG-080). Its original closes with it.
 work finish?" (deliveries, evidence, routines, dependencies) must keep hearing no.
 """
 import logging
+import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import and_, exists, func, or_, select
@@ -27,6 +28,7 @@ from app.db.models.governance import AuditEvent
 
 logger = logging.getLogger(__name__)
 PARTIAL = "partial"
+SETTLED = "partial_continuation"
 
 
 def waiting_continuation_sql(demand=AgentDemand):
@@ -52,6 +54,14 @@ async def assert_no_open_continuation(db, demand) -> None:
 
 
 def wait_for(db, source, child, *, actor, event="partial_continuation") -> None:
+    """The original waits for `child`, which answers for both from here on."""
+    if child.dispatch_status is None and child.agent_run_id is None and child.approval_status != "approved":
+        # Whoever asked gets one answer, from the run that finishes the work.
+        child.requires_response = bool(child.requires_response or source.requires_response)
+        if source.channel and source.channel != "agent" and child.channel in (None, "agent"):
+            child.channel, child.channel_ref = source.channel, source.channel_ref
+    # No "falhou" alert for work that goes on; given back if the continuation never answers.
+    source.feedback_sent_at = datetime.now(timezone.utc)
     source.dispatch_outcome = PARTIAL
     source.done_by_id = child.id
     source.scheduled_at = None
@@ -60,7 +70,7 @@ def wait_for(db, source, child, *, actor, event="partial_continuation") -> None:
                       extra={"continuation_id": str(child.id), "continuation_number": child.number})
 
 
-async def _blocker(db, source) -> str | None:
+async def _blocker(db, source, note: str = "") -> str | None:
     """Why this partial result isn't continued by itself (it follows the flow it always had)."""
     from app.core.agent_security import release_blocker
     from app.core.batch_resolution import EXCLUDED_AREAS
@@ -93,7 +103,17 @@ async def _blocker(db, source) -> str | None:
     if await release_blocker(db, source):
         return "agent_security"
     # Destructive or malicious: nothing of it runs again without Marcelo (MSG-073).
-    return "critical" if _critical(source) else None
+    return "critical" if _critical(source) or _critical_rest(source, note) else None
+
+
+def _critical_rest(source, note: str) -> bool:
+    """What is missing is a new ask, so it is read as one: "falta apagar os registros" never
+    queues itself, wherever the agent wrote it (review 30/12)."""
+    from app.core.authorization_review import _BODY_DESTRUCTIVE, _body_text, _first_unnegated, owner_reason
+    from app.core.batch_resolution import critical_reason
+    ask = AgentDemand(subject=source.subject, body=source.body, outcome_note=note, context_area=source.context_area)
+    return bool(owner_reason(ask, routine=True, hard_body=True) or critical_reason(source)
+                or _first_unnegated(_BODY_DESTRUCTIVE, _body_text(source.dispatch_result)))
 
 
 async def _agent_continuation(db, source) -> tuple[bool, AgentDemand | None]:
@@ -123,7 +143,10 @@ async def continue_partial(db, source, note: str | None) -> AgentDemand | None:
     # Never kept in outcome_note: the batch reads that field as "what was asked" and would then
     # skip the body when looking for a destructive action (critical_reason).
     await db.flush()
-    blocker = await _blocker(db, source)
+    note = (note or "").strip()[:2000]
+    if note.startswith("<") and note.endswith(">"):
+        note = ""  # the contract's own model line, echoed
+    blocker = await _blocker(db, source, note)
     if blocker:
         logger.info("Partial result of #%s not continued by itself: %s", source.number, blocker)
         return None
@@ -133,23 +156,30 @@ async def continue_partial(db, source, note: str | None) -> AgentDemand | None:
             wait_for(db, source, own, actor="system")
         return own
     from app.core.demand_continuity import _new_continuation
-    note = (note or "").strip()[:2000]
-    if note.startswith("<") and note.endswith(">"):
-        note = ""  # the contract's own model line, echoed
     missing = note or "O que o último resultado registrado, abaixo, aponta como pendente."
     child = await _new_continuation(db, source, missing, actor="system")
-    # Whoever asked for an answer gets it from the run that finishes the work, once.
-    child.requires_response = source.requires_response
     child.requested_by = "system:partial_continuation"
-    if source.channel and source.channel != "agent":
-        child.channel, child.channel_ref = source.channel, source.channel_ref
-        source.feedback_sent_at = datetime.now(timezone.utc)
     wait_for(db, source, child, actor="system")
     return child
 
 
+async def _outcome_of(db, child) -> tuple[bool, AgentDemand | None]:
+    """(was the work done, the open continuation that took this one's place) for an ended child."""
+    from app.core.message_triage import verified_delivery
+    if child.dispatch_status == "completed" and child.dispatch_outcome != "waiting_reply":
+        return True, None
+    if child.done_by_id is not None or await verified_delivery(db, child) is not None:
+        return True, None
+    # "Continuar" on the continuation itself: the original follows the new one.
+    payload = await db.scalar(select(AuditEvent.payload).where(
+        AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == child.id,
+        AuditEvent.event_type == "demand_archive").order_by(AuditEvent.created_at.desc()).limit(1))
+    next_id = (payload or {}).get("continuation_id") if child.status == "archived" else None
+    return False, await db.get(AgentDemand, uuid.UUID(next_id)) if next_id else None
+
+
 async def settle_partial_originals(db) -> int:
-    """Close each original whose continuation ended: finished, archived or refused. Commits."""
+    """Close each original whose continuation ended: finished, archived, converted or refused. Commits."""
     child = aliased(AgentDemand)
     rows = (await db.execute(
         select(AgentDemand, child).join(child, child.id == AgentDemand.done_by_id)
@@ -157,21 +187,30 @@ async def settle_partial_originals(db) -> int:
                AgentDemand.status != "archived",
                or_(and_(child.dispatch_status == "completed",
                         func.coalesce(child.dispatch_outcome, "") != "waiting_reply"),
-                   child.status == "archived",
+                   child.status.in_(("archived", "converted")),
                    and_(child.dispatch_status.is_(None), child.agent_run_id.is_(None),
                         child.approval_status == "rejected")))
         .order_by(AgentDemand.number).limit(100)
         .with_for_update(of=AgentDemand, skip_locked=True).execution_options(populate_existing=True))).all()
     for source, done in rows:
         extra = {"continuation_id": str(done.id), "continuation_number": done.number}
-        if done.dispatch_status == "completed":
+        finished, successor = await _outcome_of(db, done)
+        if successor is not None and successor.id != source.id:
+            wait_for(db, source, successor, actor="system")
+            continue
+        if finished:
             reason = f"Concluída pela continuação #{done.number}"
         else:
             # Nobody did the rest: the link must not read as "done by".
             source.done_by_id = None
-            how = "recusada" if done.status != "archived" else "encerrada sem concluir"
+            how = {"archived": "encerrada sem concluir", "converted": "convertida em outro item"}.get(done.status, "recusada")
             reason = f"Continuação #{done.number} {how}" + (f": {done.decision_reason}" if done.decision_reason else "")
-        archive_with_reason(db, source, actor="system", source="partial_continuation", reason=reason, extra=extra)
+            if done.feedback_sent_at is None and source.channel and source.channel != "agent":
+                # The continuation never answered whoever asked from outside: this outcome does.
+                from app.core.feedback import deliver_feedback
+                source.feedback_sent_at = None
+                await deliver_feedback(db, source)
+        archive_with_reason(db, source, actor="system", source=SETTLED, reason=reason, extra=extra)
         source.scheduled_at = None
     if rows:
         await db.commit()

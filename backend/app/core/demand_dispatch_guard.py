@@ -70,6 +70,10 @@ async def reserve_dispatch(db, demand, target_agent_id, command_text):
         raise WorkflowBlocked("Awaiting quota reset and safe continuation review")
     if requires_reconciliation(current):
         raise WorkflowBlocked("Reconcile the previous run before retrying")
+    from app.core.partial_continuation import PARTIAL, assert_no_open_continuation
+    await assert_no_open_continuation(db, current)  # MSG-075: the continuation does this work
+    if current.dispatch_outcome == PARTIAL:
+        current.dispatch_outcome = current.done_by_id = None
     if current.dispatch_status == "failed" and effective_dispatch_attempts(current) >= (current.retry_limit or DISPATCH_MAX_ATTEMPTS):
         raise WorkflowBlocked("Attempt limit reached; investigate the failure before another execution")
     # An inactive agent never runs, from any path -- the scheduled pass, a click, a reprocess

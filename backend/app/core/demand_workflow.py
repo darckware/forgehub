@@ -108,6 +108,8 @@ def archive_with_reason(db, demand, *, actor, reason, source, extra=None):
     reason = (reason or "").strip()
     if not reason:
         raise ValueError("An archive needs a reason")
+    if demand.dispatch_outcome == "partial" and source not in ("partial_continuation", "done_by"):
+        demand.done_by_id = None  # put away while its continuation was open: nobody did it yet
     demand.status = "archived"
     demand.decision_reason = reason[:4000]
     record_transition(db, demand, "archive", actor=actor,
@@ -342,6 +344,8 @@ async def decide_demand(db, demand, payload, *, actor):
         demand.status = "archived"
         demand.scheduled_at = None
     elif payload.action == "archive":
+        from app.core.partial_continuation import assert_no_open_continuation
+        await assert_no_open_continuation(db, demand)
         demand.status = "archived"
         demand.scheduled_at = None
     else:
