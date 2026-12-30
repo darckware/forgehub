@@ -10,7 +10,7 @@ import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentSecurityPanel } from "@/components/agentSecurity/AgentSecurityPanel";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
-import { QUESTION_FILTERS, WORK_TABS, useAgentTasksViewModel, workState, type QuestionFilter, type WorkTab } from "@/hooks/useAgentTasksViewModel";
+import { QUESTION_FILTERS, SITUATIONS, WORK_TABS, useAgentTasksViewModel, workState, type QuestionFilter, type Situation, type WorkTab } from "@/hooks/useAgentTasksViewModel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -32,6 +32,7 @@ export function AgentTasksTab() {
   const [question, setQuestion] = useState<{ id: string; text: string } | null>(null);
   const [answer, setAnswer] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
+  const listStart = useRef<HTMLDivElement>(null);
   const shown = vm.items;
   const selected = vm.selected;
   const action = vm.confirmation?.action;
@@ -137,23 +138,17 @@ export function AgentTasksTab() {
     : vm.questionAnalysis.error ? t("agentTasks.analysis.questionsFailed") : vm.questionAnalysis.loading ? t("agentTasks.analysis.questionsRunning") : null;
   const withQuestions = (text: string) => questionPart ? `${text} · ${questionPart}` : text;
   const listTab = vm.tab === "tasks" || vm.tab === "decisions" || vm.tab === "incubation";
-  const statusFilterTab = vm.tab === "tasks" || vm.tab === "incubation";
   const approvalsEmpty = vm.tab === "approvals" && !vm.query.isLoading && !vm.query.isError && vm.approvalsCount === 0;
 
-  // What needs attention at a glance (2026-11-19); each tile opens its tab.
-  const tiles = [
-    { key: "stuck", value: vm.summary.stuck, tab: "decisions" as WorkTab, alert: vm.summary.stuck > 0 },
-    { key: "approvals", value: vm.summary.approvals, tab: "approvals" as WorkTab, alert: vm.summary.approvals > 0 },
-    { key: "answers", value: vm.summary.answers, tab: "answers" as WorkTab, alert: vm.summary.answers > 0 },
-    { key: "incubations", value: vm.summary.incubations, tab: "incubation" as WorkTab, alert: false },
-    { key: "running", value: vm.summary.running, tab: "tasks" as WorkTab, alert: false },
-    { key: "waiting", value: vm.summary.waiting, tab: "tasks" as WorkTab, alert: false },
-  ];
+  // What needs attention at a glance (2026-11-19). A card opens its list and brings it into
+  // view: the batch panel sits between them, so the click looked like it did nothing (2026-12-29).
+  const needsMarcelo: Situation[] = ["stuck", "approvals", "answers"];
+  const openCard = (key: Situation) => { vm.openSituation(key); listStart.current?.scrollIntoView?.({ block: "start", behavior: "smooth" }); };
   const summaryStrip = <div role="group" aria-label={t("agentTasks.summary.label")} className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-    {tiles.map(tile => <button key={tile.key} type="button" onClick={() => tile.key === "running" || tile.key === "waiting" ? vm.openTasksView(tile.key === "running" ? "processing" : "waiting") : vm.setTab(tile.tab)}
-      className={`rounded-md border p-3 text-left transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 ${tile.alert ? "border-amber-400 bg-amber-50 dark:bg-amber-950/30" : ""}`}>
-      <span className="block text-xs text-muted-foreground">{t(`agentTasks.summary.${tile.key}`)}</span>
-      <span className="block text-2xl font-semibold tabular-nums">{tile.value}</span>
+    {SITUATIONS.map(key => <button key={key} type="button" aria-pressed={vm.situation === key} onClick={() => openCard(key)}
+      className={`rounded-md border p-3 text-left transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 ${needsMarcelo.includes(key) && vm.summary[key] > 0 ? "border-amber-400 bg-amber-50 dark:bg-amber-950/30" : ""} ${vm.situation === key ? "ring-2 ring-primary" : ""}`}>
+      <span className="block text-xs text-muted-foreground">{t(`agentTasks.summary.${key}`)}</span>
+      <span className="block text-2xl font-semibold tabular-nums">{vm.summary[key]}</span>
     </button>)}
   </div>;
 
@@ -245,13 +240,20 @@ export function AgentTasksTab() {
     </div>}
     {vm.notice && <p role="status" className="text-sm">{t("agentTasks.saved")}</p>}
     {vm.promotedTask && <Link className="text-sm underline" to={`/demands?message=${vm.promotedTask.id}`}>{t("agentTasks.viewPromotedTask", { number: vm.promotedTask.number })}</Link>}
+    <div ref={listStart} className="scroll-mt-4" />
     <p className="text-sm text-muted-foreground">{t(`agentTasks.tabDescriptions.${vm.tab}`)}</p>
     {vm.tab === "answers" && questionSection}
     {vm.tab === "approvals" && !approvalsEmpty && vm.queueCount > 0 && <h3 className="font-semibold">{t("agentTasks.approvalSections.queue", { count: vm.queueCount })}</h3>}
     {approvalsEmpty && <p className="text-sm text-muted-foreground">{t("agentTasks.approvalSections.empty")}</p>}
-    {listTab && <div className="flex flex-wrap gap-2">
-      {statusFilterTab && <Select aria-label={t("agentTasks.view")} value={vm.view} onChange={e => vm.setView(e.target.value)} className="w-full sm:w-56">
-        {vm.views.map(view => <option key={view} value={view}>{t(`agentTasks.views.${view}`)}{vm.counts[view] !== undefined ? ` (${vm.counts[view]})` : ""}</option>)}
+    <div className="flex flex-wrap gap-2">
+      <Select aria-label={t("agentTasks.view")} value={vm.situation ?? vm.view} onChange={e => vm.openSituation(e.target.value as Situation)} className="w-full sm:w-56">
+        {SITUATIONS.map(key => <option key={key} value={key}>{t(`agentTasks.summary.${key}`)} ({vm.summary[key]})</option>)}
+        {/* An old link can open a view no card has: name it instead of showing a wrong one. */}
+        {!vm.situation && <option value={vm.view}>{t(`agentTasks.views.${vm.view}`)}</option>}
+      </Select>
+      {listTab && <>
+      {vm.tab === "incubation" && <Select aria-label={t("agentTasks.incubationStage")} value={vm.view} onChange={e => vm.setView(e.target.value)} className="w-full sm:w-56">
+        {vm.views.map(view => <option key={view} value={view}>{t(view === "incubation" ? "agentTasks.incubationOpen" : `agentTasks.views.${view}`)}{vm.counts[view] !== undefined ? ` (${vm.counts[view]})` : ""}</option>)}
       </Select>}
       <Select aria-label={t("agentTasks.context")} value={vm.context} onChange={e => vm.setContext(e.target.value)} className="w-full sm:w-56">
         <option value="all">{t("agentTasks.allContexts")}</option>
@@ -262,9 +264,10 @@ export function AgentTasksTab() {
       </Select>
       <Input ref={searchInput} aria-label={t("agentTasks.search")} placeholder={t("agentTasks.search")} value={vm.search} onChange={e => vm.setSearch(e.target.value)} onCompositionStart={() => vm.setComposing(true)} onCompositionEnd={() => vm.setComposing(false)} className="min-w-0 sm:max-w-xs" />
       {vm.search && <Button variant="outline" onClick={() => { vm.setSearch(""); searchInput.current?.focus(); }}>{t("agentTasks.clearSearch")}</Button>}
-      <label className="space-y-1 text-sm">{t("agentTasks.createdFrom")}<Input type="date" value={vm.from} onChange={e => vm.setFrom(e.target.value)} /></label>
-      <label className="space-y-1 text-sm">{t("agentTasks.createdTo")}<Input type="date" value={vm.to} min={vm.from || undefined} onChange={e => vm.setTo(e.target.value)} /></label>
-    </div>}
+      <label className="space-y-1 text-sm">{t("agentTasks.createdFrom")}<Input type="date" className="dark:[color-scheme:dark]" value={vm.from} onChange={e => vm.setFrom(e.target.value)} /></label>
+      <label className="space-y-1 text-sm">{t("agentTasks.createdTo")}<Input type="date" className="dark:[color-scheme:dark]" value={vm.to} min={vm.from || undefined} onChange={e => vm.setTo(e.target.value)} /></label>
+      </>}
+    </div>
     {vm.selectedIds.length > 0 && <div className="flex flex-wrap items-center gap-2" role="region" aria-label={t("agentTasks.bulkSelection")}>
       <span className="text-sm">{t("agentTasks.selectedCount", { count: vm.selectedIds.length })}</span>
       {/* The same buttons as each task (29/12/2026, Marcelo: "tem que interagir de acordo com os botões

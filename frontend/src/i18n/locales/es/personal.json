@@ -353,6 +353,8 @@
   "agentTasks": {
     "description": "Decide sobre tareas e incubaciones. La aprobación libera la cola; la ejecución respeta las dependencias y la capacidad disponible.",
     "view": "Estado",
+    "incubationStage": "Etapa de la incubación",
+    "incubationOpen": "Todas abiertas",
     "context": "Proyecto o área",
     "allContexts": "Todos los proyectos y áreas",
     "unclassified": "Sin proyecto ni área",
