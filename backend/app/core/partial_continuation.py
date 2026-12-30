@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 # running it with nobody looking.
 _DESTRUCTIVE_REST = re.compile(
     r"(?i)\b(apag|exclu[ií]|exclus|delet|delec|remov|remo[cç]|elimin|esvazi|derrub|descart|destru|limp(ar|e|a|eza)\b|expurg|"
-    r"purg|zerar|substitu|sobrescrev|restaur|revert|revers|cancel|desativ|deslig|bloque|suspend|suspens|revog|rotacion|"
+    r"desmatric|desinstal|baixa\b|purg|zerar|substitu|sobrescrev|restaur|revert|revers|cancel|desativ|deslig|bloque|suspend|suspens|revog|rotacion|"
     r"troc(ar|a)\b|matar\b|encerr|reinici|drop|truncat|wipe|reset|rollback|senha|credencia|token|produ[cç][aã]o\b|deploy)")
 _PENDING = re.compile(r"(?i)\b(falt|penden|rest(a|am|ou|ante)|precis|pr[oó]xim|por fazer|n[aã]o (foi|foram|fiz|conclu))")
 PARTIAL = "partial"

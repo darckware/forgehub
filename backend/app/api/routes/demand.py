@@ -3156,7 +3156,7 @@ async def add_return_message(db: AsyncSession, locked: AgentDemand, agent: Agent
     reply = AgentDemand(
         from_agent=agent.name if agent else "agent",
         from_agent_id=locked.target_agent_id,
-        subject=f"Re: {locked.subject}",
+        subject=f"Re: {locked.subject}"[:255],
         body=locked.dispatch_result if reply_body in (locked.dispatch_result or "") else reply_body,
         # "demand" no longer exists as a Tipo value (2026-07-28, Marcelo:
         # "Tipo=task") -- the return message is itself trackable work
