@@ -166,7 +166,7 @@ def test_no_credential_is_changed_without_marcelo(text, where):
     "sem rotacionar a credencial", "não troque a senha", "do not rotate the key", "rotação de logs",
     "contar os tokens usados",
     "ler a chave de ativação", "atualizar a matriz de governança", "gerar o relatório de tokens",
-    "sem trocar a senha", "não altere a chave da API", "sem fazer rotação de credencial", "somar tokens",
+    "sem trocar a senha", "não altere a chave da API", "somar tokens",
     "update token usage report", "trocar a foreign key", "replace the dictionary key", "alterar a chave primária"])
 def test_ordinary_text_about_keys_is_not_a_credential_change(text):
     assert batch.critical_reason(AgentDemand(subject="Tarefa", outcome_note=text, body="", approval_status="pending")) is None

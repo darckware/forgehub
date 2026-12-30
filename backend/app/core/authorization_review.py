@@ -237,7 +237,7 @@ def _body_text(text: str | None) -> str:
 # real command ("sem demora, reinicie", "no problem restart"; independent review, 28/12/2026).
 _NEGATED = re.compile(
     r"(?i)\b(sem|não|nao|nunca|nem|jamais|without|never|not|don't|dont|do\s+not)"
-    r"(\s+(o|a|os|as|se|lo|la|de|to|it|the|any|(fazer|haver)(\s+a)?))?\s+$")
+    r"(\s+(o|a|os|as|se|lo|la|de|to|it|the|any))?\s+$")
 _CLAUSE_END = re.compile(r"[.,;:!?\n]")
 
 
