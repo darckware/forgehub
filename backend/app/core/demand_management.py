@@ -289,6 +289,8 @@ async def work_item(db, demand, state, wait_summary=None):
             reason = "execution_active"
         elif demand.consolidated_into_id:
             reason = "open_summary"
+        elif demand.is_notice:
+            reason = "notice"
         elif action == "restore":
             if demand.status != "archived":
                 reason = "not_archived"

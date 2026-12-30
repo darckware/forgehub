@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AlertCircle, CheckCircle2, Clock, MessagesSquare, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAgents } from "@/hooks/useAgent";
-import type { Demand } from "@/hooks/useDemands";
+import { answersRequest, type Demand } from "@/hooks/useDemands";
 
 const IN_FLIGHT_STATUSES = new Set(["pending", "dispatched", "running"]);
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -56,7 +56,7 @@ export function DemandsStatsPanel({ demands }: { demands: Demand[] }) {
   const answeredOriginIds = useMemo(() => {
     const ids = new Set<string>();
     for (const d of demands) {
-      if (d.reply_to_id) ids.add(d.reply_to_id);
+      if (answersRequest(d)) ids.add(d.reply_to_id as string);
     }
     return ids;
   }, [demands]);

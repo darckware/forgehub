@@ -154,6 +154,9 @@ export const demandSchema = z.object({
   // message it answers (2026-07-28, replaces the old origin_type="demand"
   // + origin_id link).
   reply_to_id: z.string().nullable(),
+  // MSG-071: only informs (a declared notice or a delivered return); born
+  // archived, never runs, and read-only.
+  is_notice: z.boolean().default(false),
   // Scheduled send -- set together with target_agent_id, dispatched
   // automatically by the backend's poll loop once this time is reached.
   scheduled_at: z.string().nullable(),
@@ -891,4 +894,16 @@ export function useConvertDoc() {
         })
       ),
   });
+}
+
+/** A message its sender declared as only informative (MSG-071); a delivered
+ * return is also `is_notice`, but it is the result of finished work. */
+export function isDeclaredNotice(d: Pick<Demand, "is_notice" | "dispatch_status">): boolean {
+  return d.is_notice && d.dispatch_status === null;
+}
+
+/** Whether this message is the answer another one asked for. A notice about
+ * a request is linked the same way but doesn't answer it. */
+export function answersRequest(d: Pick<Demand, "reply_to_id" | "is_notice" | "dispatch_status">): boolean {
+  return d.reply_to_id !== null && !isDeclaredNotice(d);
 }

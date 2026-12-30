@@ -55,7 +55,7 @@ export interface TaskBrief {
   elsewhere: Elsewhere | null;
   item: AgentWorkItem;
 }
-export type ThreadRole = "original" | "check" | "continuation" | "reply" | "done_by" | "covered";
+export type ThreadRole = "original" | "check" | "continuation" | "reply" | "notice" | "done_by" | "covered";
 export interface ThreadNode { id: string; number: number; subject: string; role: ThreadRole; status: string; dispatch_status: string | null;
   current: boolean; verdict: "completed" | "partial" | "blocked" | null; created_at: string | null; decision_reason: string | null }
 export interface Elsewhere {

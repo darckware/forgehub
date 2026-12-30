@@ -116,6 +116,8 @@ async def thread_of(db, demand):
             return "check"
         if row.continues_id:
             return "continuation"
+        if row.is_notice and row.dispatch_status is None:
+            return "notice"
         if row.reply_to_id:
             return "reply"
         return "done_by"

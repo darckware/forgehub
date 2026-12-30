@@ -65,6 +65,11 @@
     "fromAgentRequired": "Elige el agente De — todo mensaje pertenece a uno.",
     "toAgentSelf": "Él mismo (igual que De)"
   },
+  "notice": {
+    "badge": "Aviso",
+    "returnBadge": "Respuesta",
+    "tooltip": "Solo informa: no ejecuta nada y no se puede modificar. El agente lo recibe una sola vez."
+  },
   "pending": {
     "sigla": "AR",
     "tooltip": "Esperando respuesta - este mensaje pidió una respuesta y ninguno ha llegado todavía"

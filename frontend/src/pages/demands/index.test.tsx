@@ -136,3 +136,13 @@ it("cleans up only finished mail from Entrada, never queued work, and offers no 
   expect(remove).toHaveBeenCalledWith("/api/v1/demands/done");
   remove.mockRestore();
 });
+
+it.each([[null, "Aviso"], ["completed", "Retorno"]])("shows an archived notice (dispatch %s) as information only", (dispatch_status, badge) => {
+  state.rows = [labelItem({ status: "archived", is_notice: true, reply_to_id: "original", dispatch_status, subject: "Guia publicado" })];
+  openLabels();
+  fireEvent.click(screen.getByRole("button", { name: /^Arquivadas/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Athos/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Athos.*Guia publicado/ }));
+  expect(screen.getByText(badge)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Alterar" })).not.toBeInTheDocument();
+});

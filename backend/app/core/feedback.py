@@ -306,7 +306,7 @@ async def deliver_feedback(db: AsyncSession, demand: AgentDemand) -> bool:
                 AgentDemand.command_text == marker,
             ))).scalar_one_or_none()
             if existing is None:
-                db.add(AgentDemand(
+                feedback = AgentDemand(
                     from_agent="Messages",
                     from_agent_id=demand.target_agent_id,
                     target_agent_id=demand.from_agent_id,
@@ -323,7 +323,11 @@ async def deliver_feedback(db: AsyncSession, demand: AgentDemand) -> bool:
                     command_text=marker, requires_response=False,
                     dispatch_status="completed", channel="agent",
                     feedback_sent_at=datetime.now(timezone.utc),
-                ))
+                )
+                if settings.MESSAGE_NOTICES_ENABLED:
+                    from app.core.notices import RETURN_REASON, file_as_notice
+                    file_as_notice(feedback, RETURN_REASON)
+                db.add(feedback)
                 await db.flush()
     if demand.feedback_sent_at is not None:
         return False

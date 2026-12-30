@@ -75,15 +75,33 @@ async def previous_run_interrupted(db, demand) -> bool:
         return False
     last = await db.scalar(select(AgentDemand).where(
         AgentDemand.origin_id == demand.origin_id, AgentDemand.id != demand.id,
+        AgentDemand.failure_check_source_id.is_(None),  # a check only looks at the run
         AgentDemand.dispatched_at.isnot(None)).order_by(AgentDemand.dispatched_at.desc()).limit(1))
     return last is not None and was_interrupted(last)
+
+
+async def _last_approver(db, demand) -> str:
+    return await db.scalar(select(AuditEvent.actor).where(
+        AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == demand.id,
+        AuditEvent.event_type.in_(("demand_approve", "demand_authorize_retry")))
+        .order_by(AuditEvent.created_at.desc()).limit(1)) or ""
+
+
+async def approver_of(db, demand) -> str:
+    """Who gave the authorization in force, for the agent's prompt: never Marcelo for an agent's."""
+    if not demand.requires_approval:
+        return "o Marcelo"
+    actor = await _last_approver(db, demand)
+    if actor.startswith("agent:"):
+        return f"o agente {actor.removeprefix('agent:')}"
+    return "o ForgeHub" if actor.startswith("system") else "o Marcelo"
 
 
 async def authorization_used_by_owner(db, demand) -> bool:
     """The interrupted run was using an authorization no agent gave: only he gives it again."""
     if not (was_interrupted(demand) and demand.requires_approval and demand.approval_status == "pending"):
         return False
-    actor = await db.scalar(select(AuditEvent.actor).where(
-        AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == demand.id,
-        AuditEvent.event_type == "demand_approve").order_by(AuditEvent.created_at.desc()).limit(1))
-    return not (actor or "").startswith(("agent:", "system"))
+    actor = await _last_approver(db, demand)
+    if actor.startswith("system") and (demand.requested_by or "").startswith("owner:"):
+        return True  # his request was the authorization (MSG-077)
+    return not actor.startswith(("agent:", "system"))

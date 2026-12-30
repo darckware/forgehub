@@ -341,7 +341,17 @@ async def _notify_asker_cancelled(db: AsyncSession, question: AgentQuestion, rea
 
     now = datetime.now(timezone.utc)
     sender = (await db.get(Agent, question.relay_agent_id) if question.relay_agent_id else None) or asker
-    demand = await create_demand_and_notify(
+    demand = None
+    if settings.MESSAGE_NOTICES_ENABLED:
+        # MSG-054/MSG-071: news is born archived and reaches the asker once, instead of waiting to be decided.
+        from app.core.notices import NOTICE_REASON, file_as_notice
+        demand = AgentDemand(from_agent=sender.profile_slug or sender.name, from_agent_id=sender.id,
+                             target_agent_id=asker.id, subject=f"[Pergunta #{question.number} cancelada]"[:255],
+                             body=compose_cancellation_message(question, reason), origin_type="task", channel="agent")
+        file_as_notice(demand, NOTICE_REASON)
+        db.add(demand)
+        await db.flush()
+    demand = demand or await create_demand_and_notify(
         db,
         DemandSubmitIn(
             from_agent=sender.profile_slug or sender.name,

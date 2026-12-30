@@ -490,6 +490,7 @@
       "open_summary": "Open the current summary.",
       "archived": "Restore before deciding.",
       "not_archived": "The record is not archived.",
+      "notice": "A notice or reply only informs; there is nothing to decide.",
       "no_recorded_failure": "No failed run is recorded.",
       "no_terminal_failure": "No confirmed terminal failure.",
       "retry_limit": "The attempt limit was reached.",
@@ -710,6 +711,7 @@
       "attempts": "{{count}} of {{limit}} attempts used.",
       "check": "Check",
       "reply": "Reply",
+      "notice": "Notice",
       "mentionedBy": "Later messages that mention this task (a hint, not proof):",
       "consolidated": "Consolidated into summary",
       "noOptions": "No action available here; see below what is blocked.",
@@ -763,6 +765,7 @@
         "check": "Check",
         "continuation": "Continuation",
         "reply": "Reply",
+        "notice": "Notice",
         "done_by": "Done by",
         "covered": "Closed by this one"
       },

@@ -553,6 +553,18 @@ async def submit_demand(
     if not settings.CHAT_BRIDGE_TOKEN or x_bridge_token != settings.CHAT_BRIDGE_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid bridge token")
     caller = await assert_acts_as(request, db, payload.from_agent, payload.from_agent_id)
+    if payload.about_number is not None and not payload.notice:
+        raise HTTPException(422, "about_number only applies to a notice; use continues_number to continue a task")
+    if payload.notice:
+        from app.core.notices import create_notice
+        sender = (await _get_agent_or_404(db, payload.from_agent_id) if payload.from_agent_id
+                  else await _find_agent_by_slug(db, payload.from_agent))
+        recipient = (await _get_agent_or_404(db, payload.target_agent_id) if payload.target_agent_id
+                     else await _get_agent_by_slug_or_404(db, payload.target_agent_slug) if payload.target_agent_slug else None)
+        notice = await create_notice(db, payload, sender=sender, recipient=recipient)
+        await db.commit()
+        await db.refresh(notice)
+        return notice
     # Only an agent proven by its own credential may close what it continues.
     return await create_demand_and_notify(db, payload, continuation_closer_id=caller.id if caller else None)
 
@@ -595,11 +607,12 @@ async def list_pending_for_agent(
         .where(
             or_(AgentDemand.target_agent_id == resolved.id, AgentDemand.incubation_owner_id == resolved.id),
             AgentDemand.agent_processed_at.is_(None),
-            AgentDemand.status != "archived",
+            or_(AgentDemand.status != "archived", AgentDemand.is_notice.is_(True)),
             ~select(MoodleApproval.id).where(MoodleApproval.message_id == AgentDemand.id).exists(),
             # A participant's text never reaches an agent's own inbox, which has every tool.
             AgentDemand.channel.is_distinct_from(GROUP_CHANNEL),
             or_(
+                AgentDemand.is_notice.is_(True),
                 (AgentDemand.origin_type == "incubation") & (AgentDemand.incubation_state == "decision_pending"),
                 (AgentDemand.reply_to_id.isnot(None)) & (AgentDemand.dispatch_status == "completed"),
                 (AgentDemand.origin_type == "task") & AgentDemand.dispatch_status.is_(None)
@@ -638,7 +651,9 @@ async def list_pending_for_agent(
         # A completed return is informational, not another runnable task.
         # Acknowledgement removes it from the inbox while preserving its
         # result and thread. Pending tasks still belong to the dispatcher.
-        if demand.reply_to_id is not None and demand.dispatch_status == "completed":
+        if demand.is_notice:
+            record_transition(db, demand, "notice_delivered", actor=agent, extra={"via": "inbox"})
+        elif demand.reply_to_id is not None and demand.dispatch_status == "completed":
             demand.status = "archived"
             demand.scheduled_at = None
             demand.decision_reason = "Completed return acknowledged; no execution remains pending."
@@ -1274,6 +1289,10 @@ async def update_demand(
                             and payload.model_fields_set <= {"status", "archive_reason"} and payload.status == "archived")
     if moodle is not None and not spent_moodle_archive:
         raise refuse("MOODLE_FLOW_REQUIRED", "Moodle messages cannot be edited outside their approval flow")
+    if demand.is_notice and (payload.model_fields_set - {"group_id", "status", "archive_reason"}
+                             or payload.status not in (None, "archived")):
+        # A record: it can only be filed in a folder.
+        raise refuse("NOTICE_READ_ONLY", "Esta mensagem é só um aviso ou retorno; para pedir trabalho, crie uma nova tarefa.")
     was_archived = demand.status == "archived"
     # Filing into an Arquivados subfolder archives too, so both obey the same rules.
     archiving = not was_archived and (payload.status == "archived"
@@ -1416,6 +1435,7 @@ async def update_demand(
         and demand.dispatch_status is None
         and demand.scheduled_at is None
         and not was_archived
+        and not demand.is_notice
         and not demand.requires_approval
     ):
         # Never dispatched and never scheduled -- auto-schedule now so the
@@ -1464,6 +1484,8 @@ async def update_demand_as_agent(
     caller = await _get_agent_by_slug_or_404(db, payload.agent)
     if demand.from_agent_id != caller.id:
         raise HTTPException(status_code=403, detail="Only the sender can edit this message")
+    from app.core.notices import refuse_change
+    refuse_change(demand)
     if demand.consolidated_into_id:
         raise HTTPException(409, "Consolidated source evidence is read-only; open the current summary")
 
@@ -1516,6 +1538,8 @@ async def archive_demand_as_agent(
     caller = await _get_agent_by_slug_or_404(db, agent)
     if demand.from_agent_id != caller.id:
         raise HTTPException(status_code=403, detail="Only the sender can archive this message")
+    from app.core.notices import refuse_change
+    refuse_change(demand)
 
     if demand.dispatch_status in ("dispatched", "running") or (demand.agent_run_id and demand.dispatch_status is None):
         raise HTTPException(409, "An active execution cannot be archived")
@@ -1927,11 +1951,16 @@ async def _execute_dispatch(
     if agent.runtime_type == "hermes" and not agent.profile_slug:
         raise AgentRunDispatchError(f"Agent '{agent.name}' has no profile_slug for hermes dispatch")
 
+    # Read before the reservation: a failing query here must not leave a reserved run that never started.
+    from app.core.notices import mark_delivered, return_line, undelivered_for_run
+    from app.core.proven_end import approver_of, previous_run_interrupted
+    interrupted, approver = await previous_run_interrupted(db, demand), await approver_of(db, demand)
+    notice_ids, notices = await undelivered_for_run(db, demand, agent)
+
     run_id = await reserve_dispatch(db, demand, target_agent_id, command_text)
     # Reservation refreshes the row under its lock. Build the runner input
     # from that snapshot so a concurrent edit cannot leave stale work here.
-    from app.core.proven_end import previous_run_interrupted
-    prompt = build_thread_prompt(demand, command_text, interrupted=await previous_run_interrupted(db, demand))
+    prompt = build_thread_prompt(demand, command_text, interrupted=interrupted, approver=approver)
     project_path = demand.working_path.strip()
     # This is the external-start boundary. Persist the caller-generated
     # identity before asking the bridge to start it: a read timeout or any
@@ -1956,7 +1985,7 @@ async def _execute_dispatch(
                     restriction['runtime_intent'] = await resolve_runtime_intent(db, attempt.task_id, target_agent_id)
                 except ValueError as exc:
                     raise AgentRunDispatchError(str(exc)) from exc
-        run = await dispatch_agent_run(run_id, agent, with_completion_contract(prompt), project_path, **restriction)
+        run = await dispatch_agent_run(run_id, agent, with_completion_contract(prompt + notices + return_line(demand)), project_path, **restriction)
     except AgentRunDispatchError as exc:
         demand.dispatch_attempts = (demand.dispatch_attempts or 0) + 1
         await _fail_dispatch(db, demand, str(exc), title=f"Dispatch failed: {demand.subject}")
@@ -1966,6 +1995,7 @@ async def _execute_dispatch(
 
     demand.agent_run_id = run["run_id"]
     demand.dispatch_status = "dispatched"
+    await mark_delivered(db, notice_ids, by=f"run:{run['run_id']}")
     # Contingency bookkeeping (2026-08-13): every dispatch carries a deadline
     # and counts as an attempt, so a run that hangs can be failed by the
     # timeout sweep and a message that keeps failing can stop being retried.
@@ -3200,6 +3230,9 @@ async def add_return_message(db: AsyncSession, locked: AgentDemand, agent: Agent
         dispatch_status="completed",
         task_execution_at=locked.task_execution_at,
     )
+    if settings.MESSAGE_NOTICES_ENABLED:
+        from app.core.notices import RETURN_REASON, file_as_notice
+        file_as_notice(reply, RETURN_REASON)
     db.add(reply)
     await db.flush()
 

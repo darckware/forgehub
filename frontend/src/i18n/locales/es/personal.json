@@ -490,6 +490,7 @@
       "open_summary": "Abra el resumen actual.",
       "archived": "Restaure antes de decidir.",
       "not_archived": "El registro no está archivado.",
+      "notice": "Un aviso o respuesta solo informa; no hay nada que decidir.",
       "no_recorded_failure": "No hay ejecución fallida registrada.",
       "no_terminal_failure": "No hay fallo terminal confirmado.",
       "retry_limit": "Se alcanzó el límite de intentos.",
@@ -710,6 +711,7 @@
       "attempts": "{{count}} de {{limit}} intentos usados.",
       "check": "Verificación",
       "reply": "Respuesta",
+      "notice": "Aviso",
       "mentionedBy": "Mensajes posteriores que citan esta tarea (indicio, no prueba):",
       "consolidated": "Consolidada en el resumen",
       "noOptions": "No hay acciones disponibles aquí; vea abajo qué está bloqueado.",
@@ -763,6 +765,7 @@
         "check": "Verificación",
         "continuation": "Continuación",
         "reply": "Respuesta",
+        "notice": "Aviso",
         "done_by": "Hecha por",
         "covered": "Cerrada por esta"
       },

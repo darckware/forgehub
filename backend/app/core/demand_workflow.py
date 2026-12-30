@@ -53,6 +53,8 @@ def dispatch_intent_fingerprint(demand: AgentDemand) -> str:
 
 
 def assert_execution_allowed(demand: AgentDemand) -> None:
+    if getattr(demand, "is_notice", False):
+        raise WorkflowBlocked("A notice or return only informs; it is never executed (MSG-071)")
     if (demand.context_area or "").startswith("agent_action:"):
         # MCP-023: an agent's restart/query request is run by the backend on approval, never by an
         # agent run (review F3: reprocess used to queue one).
@@ -218,8 +220,10 @@ def moodle_archive_allowed(moodle, demand: AgentDemand | None = None, *, now: da
 
 async def decide_demand(db, demand, payload, *, actor):
     from app.core.dispatch_signal import wake_scheduled_dispatch
+    from app.core.notices import refuse_change
     from app.db.models.moodle_approval import MoodleApproval
 
+    refuse_change(demand)
     moodle = await db.scalar(select(MoodleApproval).where(MoodleApproval.message_id == demand.id))
     # A Moodle message is decided only through its own flow. The one exception
     # (2026-11-13 / 2026-11-30, MSG-045 & MSG-065): archiving once that flow is

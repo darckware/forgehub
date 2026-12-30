@@ -306,6 +306,9 @@ class Settings(BaseSettings):
     # MSG-076 (30/12/2026): a run the bridge proves ended (restarted after its start, no process left)
     # frees its agent and becomes unfinished work; nothing is repeated. Off = the operator reconciles it.
     MESSAGE_PROVEN_END_ENABLED: bool = False
+    # MSG-071 (30/12/2026): notices (declared by the sender) and requested returns are born archived and
+    # delivered once. Off = a return stays open in the inbox, and a declared notice is refused.
+    MESSAGE_NOTICES_ENABLED: bool = False
     NIGHT_SEQUENTIAL_DISPATCH_ENABLED: bool = False
     NIGHT_SEQUENTIAL_START_HOUR: int = 19
     NIGHT_SEQUENTIAL_END_HOUR: int = 7

@@ -160,6 +160,9 @@ class DemandSubmitIn(BaseModel):
     # The message number this one continues (2026-11-19, MESSAGES_GUIA.md §13.2):
     # recorded as a link, so the original's thread shows its continuation.
     continues_number: int | None = Field(default=None, ge=1)
+    # MSG-071: only informs; born archived, never runs. ``about_number`` = the message it is about.
+    notice: bool = False
+    about_number: int | None = Field(default=None, ge=1)
     # "Retorno" -- whether this message expects a response back from the
     # recipient. Defaults to False (no response expected).
     requires_response: bool = False
@@ -389,6 +392,7 @@ class DemandOut(BaseModel):
     # on the original) -- points back at the message it answers. See
     # AgentDemand.reply_to_id's docstring.
     reply_to_id: uuid.UUID | None
+    is_notice: bool = False
     scheduled_at: datetime | None
     # Set once the target agent itself pulls this item via GET
     # .../pending -- see AgentDemand.agent_processed_at's docstring. Never

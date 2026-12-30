@@ -604,7 +604,7 @@ def build_message_edges(
         key=lambda item: (item.updated_at, item.created_at, str(item.id)),
         reverse=True,
     ):
-        if reply.reply_to_id in parent_ids:
+        if reply.reply_to_id in parent_ids and not (reply.is_notice and reply.dispatch_status is None):
             replies_by_parent.setdefault(reply.reply_to_id, reply)
     edges: list[ActivityMessageEdgeOut] = []
     for demand in rows:

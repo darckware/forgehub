@@ -65,6 +65,11 @@
     "fromAgentRequired": "Pick the From agent — every message belongs to one.",
     "toAgentSelf": "Itself (same as From)"
   },
+  "notice": {
+    "badge": "Notice",
+    "returnBadge": "Reply",
+    "tooltip": "Information only: it runs nothing and can't be changed. The agent receives it once."
+  },
   "pending": {
     "sigla": "AR",
     "tooltip": "Awaiting Reply -- this message asked for a response and none has arrived yet"

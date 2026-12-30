@@ -168,6 +168,8 @@ def _format_message(demand: dict[str, Any], *, body: str = "none") -> str:
         f"#{demand.get('number', '?')} [{demand.get('origin_type')}] {demand.get('subject')}",
         f"  From: {demand.get('from_agent') or '(unknown)'}",
     ]
+    if demand.get("is_notice"):
+        lines.append("  Notice/return: information only. Nothing to execute or answer")
     if demand.get("requires_response"):
         lines.append("  Reply expected: yes (a return message routes back to the sender)")
     # Two independent axes: the read/convert lifecycle and the execution one.
@@ -208,6 +210,24 @@ def _format_message(demand: dict[str, Any], *, body: str = "none") -> str:
     return "\n".join(lines)
 
 
+async def _send_notice(sender: str, to_agent: str | None, subject: str, body: str, about: int | None,
+                       *, asked: list[str]) -> str:
+    if not to_agent or to_agent == sender:
+        return "Nothing sent: a notice needs another agent in to_agent."
+    if asked:
+        return f"Nothing sent: a notice asks for nothing, so it can't take {', '.join(asked)}."
+    payload = {"from_agent": sender, "target_agent_slug": to_agent, "subject": subject, "body": body,
+               "origin_type": "task", "notice": True}
+    if about is not None:
+        payload["about_number"] = about
+    demand = await _call("POST", "/api/v1/demands/submit", json=payload)
+    if not demand.get("is_notice"):
+        return (f"Warning: ForgeHub filed #{demand.get('number')} as a normal task, not as a notice. "
+                "Tell Marcelo; don't send it again.")
+    return (f"Notice #{demand.get('number')} filed for {to_agent!r}. It is archived, nothing runs, "
+            "and it is delivered once.")
+
+
 @mcp.tool()
 async def send_agent_message(
     subject: str,
@@ -223,6 +243,8 @@ async def send_agent_message(
     working_path: str | None = None,
     requires_approval: bool = False,
     continues: int | None = None,
+    notice: bool = False,
+    about: int | None = None,
 ) -> str:
     """Send a message through ForgeHub's Agent Message channel (the canonical
     agent-to-agent communication mechanism of the Hermes ecosystem).
@@ -277,6 +299,16 @@ async def send_agent_message(
             so the original's thread shows this continuation; when you are
             that original's sender or executor and it failed, it is closed as
             "Continuada por #N". Send only what is still missing.
+        notice: True when the message only informs and asks for nothing. It is
+            born archived, never runs, and `to_agent` reads it once: in its
+            inbox or together with its next task of the same thread. Needs
+            `to_agent`; doesn't take requires_response, requires_approval,
+            scheduled_at or continues. Never send a notice as a normal
+            message: that one is a Task and starts a run.
+        about: with notice=True, the number of the message it is about.
+
+    If the task you are running asks for a reply (requires_response), your
+    final answer already is that reply: don't send another message.
 
     Prefer this over a tracked task for a direct handoff or request that
     doesn't need ownership and a lifecycle.
@@ -284,6 +316,12 @@ async def send_agent_message(
     try:
         sender = _resolve_agent(from_agent)
         recipient = to_agent or sender
+        if notice:
+            return await _send_notice(sender, to_agent, subject, body, about, asked=[name for name, value in (
+                ("requires_response", requires_response), ("requires_approval", requires_approval),
+                ("scheduled_at", scheduled_at), ("continues", continues)) if value])
+        if about is not None:
+            return "Nothing sent: `about` only goes with notice=True; to continue a task use `continues`."
 
         payload: dict[str, Any] = {
             "from_agent": sender,

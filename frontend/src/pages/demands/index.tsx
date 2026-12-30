@@ -61,7 +61,9 @@ import {
   downloadDemandAttachment,
   isIncomingItem,
   isSystemInboxItem,
+  answersRequest,
   canReprocess,
+  isDeclaredNotice,
   DISPATCH_MAX_ATTEMPTS,
   useArchiveDemands,
   useCleanupArchived,
@@ -382,6 +384,11 @@ function ReadingPane({
                 {t("pending.sigla")}
               </Badge>
             )}
+            {demand.is_notice && (
+              <Badge variant="secondary" title={t("notice.tooltip")}>
+                {t(isDeclaredNotice(demand) ? "notice.badge" : "notice.returnBadge")}
+              </Badge>
+            )}
             <Badge variant={STATUS_BADGE[demand.status].variant}>{t(`reading.status.${demand.status}`)}</Badge>
           </span>
         </div>
@@ -393,9 +400,11 @@ function ReadingPane({
         <DemandContextPanel demand={demand} demands={allDemands} projectName={projectName} onOpen={onOpen} />
         <div className="mt-3"><MessageLabels demand={demand} executorName={executorName} detail /></div>
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <Button size="sm" variant="outline" className="gap-1.5" onClick={onEdit}>
-            <Pencil className="h-3.5 w-3.5" /> {t("editButton")}
-          </Button>
+          {!demand.is_notice && (
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={onEdit}>
+              <Pencil className="h-3.5 w-3.5" /> {t("editButton")}
+            </Button>
+          )}
           {/* Promover Backlog -> Task: tirar do estacionamento é o único
               caminho para o item virar executável. Task nunca fica sem
               agente (2026-07-27, regra do backend em _require_task_target),
@@ -730,7 +739,7 @@ export default function DemandsPage() {
   const answeredOriginIds = useMemo(() => {
     const ids = new Set<string>();
     for (const d of demands ?? []) {
-      if (d.reply_to_id) ids.add(d.reply_to_id);
+      if (answersRequest(d)) ids.add(d.reply_to_id as string);
     }
     return ids;
   }, [demands]);

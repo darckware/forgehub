@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeInboxTotalCount, isIncomingItem, isExecutionOpen, executionStage, isRetentionEligible, type Demand } from "./useDemands";
+import { answersRequest, isDeclaredNotice, computeInboxTotalCount, isIncomingItem, isExecutionOpen, executionStage, isRetentionEligible, type Demand } from "./useDemands";
 
 function row(overrides: Partial<Demand>): Demand {
   return {
@@ -122,5 +122,15 @@ describe("computeInboxTotalCount", () => {
     expect(
       computeInboxTotalCount([row({ target_agent_id: "agent-b", from_agent_id: "agent-b", dispatch_status: null })])
     ).toBe(1);
+  });
+});
+
+describe("notices and returns (MSG-071)", () => {
+  it("a delivered return answers the request, a notice about it doesn't", () => {
+    const answer = row({ reply_to_id: "original", is_notice: true, status: "archived", dispatch_status: "completed" });
+    const notice = row({ reply_to_id: "original", is_notice: true, status: "archived", dispatch_status: null });
+    expect([answersRequest(answer), isDeclaredNotice(answer)]).toEqual([true, false]);
+    expect([answersRequest(notice), isDeclaredNotice(notice)]).toEqual([false, true]);
+    expect(answersRequest(row({ reply_to_id: null }))).toBe(false);
   });
 });

@@ -344,6 +344,9 @@ class AgentDemand(Base, TimestampMixin):
     reply_to_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("company.agent_demands.id", ondelete="SET NULL"), nullable=True
     )
+    # MSG-071: only informs (a declared notice or a delivered return). Born archived, never runs;
+    # agent_processed_at is its one delivery. See core/notices.py.
+    is_notice: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     context_area: Mapped[str | None] = mapped_column(String(100), nullable=True)
     consolidated_into_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("company.agent_demands.id", ondelete="RESTRICT"), nullable=True, index=True
@@ -558,6 +561,13 @@ class AgentDemand(Base, TimestampMixin):
             "origin_type <> 'incubation' OR matures_at IS NOT NULL",
             name="ck_agent_demands_matures_at",
         ),
+        CheckConstraint(
+            "NOT is_notice OR (agent_run_id IS NULL AND scheduled_at IS NULL"
+            " AND (dispatch_status IS NULL OR dispatch_status = 'completed'))",
+            name="ck_agent_demands_notice_never_runs",
+        ),
+        Index("ix_agent_demands_undelivered_notice", "target_agent_id",
+              postgresql_where=text("is_notice AND agent_processed_at IS NULL")),
         Index(
             "ix_agent_demands_dispatch_deadline",
             "dispatch_deadline_at",
