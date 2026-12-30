@@ -98,8 +98,8 @@ _CHECK_ROWS = (
     ('ECO-072', 'configuration', 'athos', 'Production switches match deploy/production-flags.env on main; every agent runs the published ForgeHub MCP (/root/.forgehub/mcp/current)', 55, True),
     ('ECO-073', 'security', 'aegis', 'Agents serving people outside (Lara, Maia) reach only the ForgeHub MCP tools of the servers marked for them on the Agentes e MCP do ForgeHub screen', 55, True),
     ('ECO-074', 'security', 'aegis', 'Hermes agents Git repository (/root/project/hermes-agents) has no symlinks or secrets, pre-commit hook active, sync cron healthy and Google Drive offsite backup target enabled', 60, True),
-    ('ECO-075', 'agents', 'athos', 'Messages controls run: authorization review and batch resolution loops enabled and healthy', 55, True),
-    ('ECO-076', 'operations', 'athos', 'No routine occurrence waits on a Messages task archived before it ran', 55, True),
+    ('ECO-076', 'agents', 'athos', 'Messages controls run: authorization review and batch resolution loops enabled and healthy', 55, True),
+    ('ECO-077', 'operations', 'athos', 'No routine occurrence waits on a Messages task archived before it ran', 55, True),
 )
 
 def _ids(*numbers: int) -> tuple[str, ...]:

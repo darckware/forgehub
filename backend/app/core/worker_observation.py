@@ -23,7 +23,7 @@ WORKER_INTERVALS = {
     'routine-poll': 60,
     'mission-cycle-poll': 60,
     'machine-status-poll': 900,
-    # Messages controls (ECO-075, 29/12/2026): an agent's authorization is verified by
+    # Messages controls (ECO-076, 29/12/2026): an agent's authorization is verified by
     # another agent and pending work is batch-resolved only while these two loops run.
     'authorization-review-poll': 60,
     'batch-resolution-poll': 60,

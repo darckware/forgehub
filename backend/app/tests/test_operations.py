@@ -227,7 +227,7 @@ async def test_sync_copies_messages_outcome_onto_run(agent, far_future_tasks):
 
 
 async def test_sync_cancels_a_run_whose_task_was_archived_before_running(agent, far_future_tasks):
-    """Auditoria 29/12/2026: left "scheduled" it read as overdue forever (ECO-066/ECO-076)."""
+    """Auditoria 29/12/2026: left "scheduled" it read as overdue forever (ECO-066/ECO-077)."""
     now = datetime.now(UTC).replace(minute=5, second=0, microsecond=0)
     routine = await _routine(agent, last_occurrence_at=now - timedelta(minutes=10))
     async with AsyncSessionLocal() as db:

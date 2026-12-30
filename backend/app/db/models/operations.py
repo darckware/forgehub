@@ -51,7 +51,7 @@ CHARTER_ESCALATIONS = ("telegram_direct", "via_athos")
 ROUTINE_KINDS = ("monitoring", "maintenance", "improvement", "report", "coordination", "audit")
 AUDIT_ROUTINE_FREQUENCIES = ("daily", "weekly", "monthly", "quarterly")
 # "cancelled" (29/12/2026, auditoria): its Messages task was archived before it ran, so it
-# will never run; it is neither a failure nor a miss (ECO-066/ECO-076).
+# will never run; it is neither a failure nor a miss (ECO-066/ECO-077).
 ROUTINE_RUN_STATUSES = ("scheduled", "running", "completed", "failed", "missed", "skipped_budget", "cancelled")
 ROUTINE_RUN_TERMINAL_STATUSES = ("completed", "failed", "missed", "skipped_budget", "cancelled")
 QUESTION_STATUSES = ("pending", "answered", "cancelled")

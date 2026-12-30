@@ -1958,8 +1958,8 @@ CHECKS = {
     "ECO-072": check_versioned_runtime_sources,
     "ECO-073": check_external_agents_limited,
     "ECO-074": check_hermes_agents_repo,
-    "ECO-075": lambda: check_module_health("message_controls"),
-    "ECO-076": lambda: check_module_health("routine_archived"),
+    "ECO-076": lambda: check_module_health("message_controls"),
+    "ECO-077": lambda: check_module_health("routine_archived"),
 }
 
 

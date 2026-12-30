@@ -221,7 +221,7 @@ SELECT json_build_object('enabled',(SELECT count(*) FROM company.agent_routines 
 FROM company.agent_routine_runs x JOIN company.agent_routines r ON r.id=x.routine_id
 """
 
-# ECO-075 (29/12/2026): the Messages controls Marcelo relies on -- an agent's authorization is
+# ECO-076 (29/12/2026): the Messages controls Marcelo relies on -- an agent's authorization is
 # verified by another agent (MSG-077/078) and pending work is batch-resolved (MSG-080). Production
 # runs both (deploy/production-flags.env), so disabled is a failure, not a policy.
 MESSAGE_CONTROLS_QUERY = """
@@ -236,7 +236,7 @@ SELECT json_build_object('registered', count(*), 'disabled', count(*) FILTER (WH
 FROM observed
 """
 
-# ECO-076 (29/12/2026): no routine occurrence waits on a Messages task that was archived before
+# ECO-077 (29/12/2026): no routine occurrence waits on a Messages task that was archived before
 # it ran -- it would never run and read as overdue forever (the sync pass now cancels them).
 ROUTINE_ARCHIVED_QUERY = """
 SELECT json_build_object('open_runs', count(*),

@@ -45,7 +45,7 @@ def test_owner_registers_all_workers_and_explicitly_disabled_mission_feature():
     asyncio.run(initializer(rows)(background_enabled=True, mission_enabled=False))
     assert len(rows) == 7
     assert rows['mission-cycle-poll'] == {'enabled':False, 'status':'disabled'}
-    # ECO-075 (29/12/2026): each Messages control follows its own switch.
+    # ECO-076 (29/12/2026): each Messages control follows its own switch.
     assert rows['authorization-review-poll'] == {'enabled':True, 'status':'starting'}
     assert rows['batch-resolution-poll'] == {'enabled':False, 'status':'disabled'}
     assert rows['feedback-poll'] == {'enabled':True, 'status':'starting'}

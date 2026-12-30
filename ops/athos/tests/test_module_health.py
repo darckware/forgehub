@@ -38,7 +38,7 @@ def test_workers_require_all_five_observations():
 
 
 def test_message_controls_must_both_run_enabled():
-    # ECO-075 (29/12/2026): production runs both loops, so a disabled one is a failure.
+    # ECO-076 (29/12/2026): production runs both loops, so a disabled one is a failure.
     check = m.CHECKS['message_controls']
     assert check.evaluate(dict(registered=2, disabled=0, unhealthy=0))[0]
     assert not check.evaluate(dict(registered=1, disabled=0, unhealthy=0))[0]
