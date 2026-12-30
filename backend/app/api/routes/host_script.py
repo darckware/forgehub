@@ -260,12 +260,42 @@ async def render_script_text(
     script_id: uuid.UUID, payload: ScriptRenderRequest, db: AsyncSession = Depends(get_db),
     admin: User = Depends(get_current_admin),
 ):
-    """The script with its parameters filled in, to paste on a machine that
-    has no SSH yet (through RustDesk). Contains the parameter values as
-    typed -- secrets included -- so it is audited and never stored."""
+    """The script with its parameters filled in, to paste or download for a
+    machine that has no SSH yet. Contains the parameter values as typed --
+    secrets included -- so it is audited and never stored. When a Tailscale
+    installer leaves TAILSCALE_AUTHKEY blank and provides TAILSCALE_TAG, a
+    single-use non-preauthorized key is minted via the Tailscale API."""
+    from app.api.routes.host_execution import _TAG_RE, wants_minted_auth_key
+
     script = await _get_script(db, script_id)
-    command, shell, _secrets = await prepare_script_run(script, payload.parameter_values)
-    _audit(db, "host_script", script.id, "rendered_for_copy", admin.username, {"version": script.current_version})
+    values = dict(payload.parameter_values or {})
+    audit_payload: dict[str, object] = {"version": script.current_version}
+    if wants_minted_auth_key(script, values):
+        tag = str(values.get("TAILSCALE_TAG") or "").strip()
+        if tag:
+            if not _TAG_RE.match(tag):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Inform the Tailscale tag for the generated key (e.g. tag:gatling-users)",
+                )
+            from app.core.tailscale_api import create_auth_key, load_api_key
+
+            api_key = await load_api_key(db)
+            if not api_key:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "Paste the machine's Tailscale auth key, or register the Tailscale API credential "
+                        "(Remote Access › Tailscale network) so ForgeHub generates one"
+                    ),
+                )
+            values["TAILSCALE_AUTHKEY"] = await create_auth_key(
+                api_key, tag, f"forgehub render {tag}", preauthorized=False
+            )
+            audit_payload["tailscale_auth_key_minted"] = True
+            audit_payload["tag"] = tag
+    command, shell, _secrets = await prepare_script_run(script, values)
+    _audit(db, "host_script", script.id, "rendered_for_copy", admin.username, audit_payload)
     await db.commit()
     return ScriptRendered(script_id=script.id, version=script.current_version, shell=shell, script=command)
 

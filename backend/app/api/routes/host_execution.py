@@ -416,8 +416,14 @@ async def prepare_script_run(script: HostScript, values: dict | None) -> tuple[s
     if script.archived:
         raise HTTPException(status_code=409, detail="This script is archived")
     values = dict(values or {})
+    skip_rustdesk_vault = str(values.get("COMPONENTES") or "").strip() == "somente_tailscale"
+    effective_params: list[dict] = []
     revealed: dict[str, str] = {}
     for p in script.parameters:
+        if skip_rustdesk_vault and p.get("vault_secret") == "RUSTDESK_SERVER":
+            effective_params.append({**p, "required": False})
+            continue
+        effective_params.append(p)
         if not p.get("vault_secret") or str(values.get(p["name"]) or "").strip() or p.get("default"):
             continue
         name = p["vault_secret"]
@@ -431,7 +437,7 @@ async def prepare_script_run(script: HostScript, values: dict | None) -> tuple[s
                 raise HTTPException(status_code=503, detail=f"ForgeVault: {name} has no field '{field}'") from exc
         values[p["name"]] = str(value)
     try:
-        resolved, secrets = resolve_values(script.parameters, values)
+        resolved, secrets = resolve_values(effective_params, values)
     except ScriptError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return render_script(script.platform, script.content, resolved), shell_for(script.platform), secrets

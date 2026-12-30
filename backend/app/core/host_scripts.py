@@ -138,8 +138,12 @@ def render_script(platform: str, content: str, values: dict[str, str]) -> str:
         return content
     if platform == "windows":
         prelude = "".join(f"${name} = {_ps_quote(value)}\n" for name, value in values.items())
-    else:
-        prelude = "".join(f"{name}={shlex.quote(value)}\n" for name, value in values.items())
+        return prelude + content
+    prelude = "".join(f"{name}={shlex.quote(value)}\n" for name, value in values.items())
+    if content.startswith("#!"):
+        first_nl = content.find("\n")
+        if first_nl != -1:
+            return content[: first_nl + 1] + prelude + content[first_nl + 1 :]
     return prelude + content
 
 

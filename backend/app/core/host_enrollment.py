@@ -77,22 +77,53 @@ def windows_script(name: str, tag: str, auth_key: str, password: str, public_key
 # Rodar UMA vez no PowerShell como administrador. Pode repetir sem problema.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {{
+    throw 'Execute no PowerShell aberto como Administrador'
+}}
 
 # 1) Tailscale instalado e na rede da Darckware ({tag})
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $ts = "$env:ProgramFiles\\Tailscale\\tailscale.exe"
 if (-not (Test-Path $ts)) {{
-    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {{ 'arm64' }} else {{ 'amd64' }}
+    $rawArch = if ($env:PROCESSOR_ARCHITEW6432) {{ $env:PROCESSOR_ARCHITEW6432 }} else {{ $env:PROCESSOR_ARCHITECTURE }}
+    $arch = if ($rawArch -eq 'ARM64') {{ 'arm64' }} else {{ 'amd64' }}
     $msi = "$env:TEMP\\tailscale-setup.msi"
-    Invoke-WebRequest -UseBasicParsing "https://pkgs.tailscale.com/stable/tailscale-setup-latest-$arch.msi" -OutFile $msi
-    $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" /quiet /norestart TS_UNATTENDEDMODE=always"
-    if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {{ throw "msiexec falhou ao instalar Tailscale (codigo $($p.ExitCode))" }}
+    try {{
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 "https://pkgs.tailscale.com/stable/tailscale-setup-latest-$arch.msi" -OutFile $msi
+        $sig = Get-AuthenticodeSignature -FilePath $msi
+        if ($sig.Status -ne 'Valid' -or -not ($sig.SignerCertificate.Subject -match 'Tailscale Inc\\.?')) {{
+            throw "Assinatura digital invalida do instalador Tailscale (Status=$($sig.Status))"
+        }}
+        $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" /quiet /norestart TS_UNATTENDEDMODE=always"
+        if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {{ throw "msiexec falhou ao instalar Tailscale (codigo $($p.ExitCode))" }}
+    }} finally {{
+        Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue
+    }}
     Start-Sleep -Seconds 5
 }}
+Set-Service Tailscale -StartupType Automatic -ErrorAction SilentlyContinue
+if ((Get-Service Tailscale -ErrorAction SilentlyContinue).Status -ne 'Running') {{ Start-Service Tailscale }}
 $state = (& $ts status --json 2>$null | ConvertFrom-Json).BackendState
 if ($state -ne 'Running') {{
-    & $ts up --authkey={auth_key} --hostname={name} --unattended
-    if ($LASTEXITCODE -ne 0) {{ throw "tailscale up falhou ($LASTEXITCODE)" }}
+    $ErrorActionPreference = 'Continue'
+    $tsOut = & $ts up --authkey={auth_key} --hostname={name} --unattended 2>&1 | ForEach-Object {{ [string]$_ }}
+    $tsCode = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($tsCode -ne 0 -and (($tsOut -join ' ') -match '401 Unauthorized|already in use by')) {{
+        if ($env:SSH_CONNECTION -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.') {{
+            throw 'Conflito 401 da Tailscale detectado durante sessao via Tailscale; execute localmente ou na sessao proprietaria.'
+        }}
+        Stop-Service Tailscale -Force -ErrorAction SilentlyContinue
+        Get-Process -Name 'tailscale-ipn' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Set-Service Tailscale -StartupType Automatic
+        Start-Service Tailscale
+        Start-Sleep -Seconds 5
+        & $ts up --authkey={auth_key} --hostname={name} --unattended
+        if ($LASTEXITCODE -ne 0) {{ throw "tailscale up falhou apos recuperacao 401 ($LASTEXITCODE)" }}
+    }} elseif ($tsCode -ne 0) {{
+        throw "tailscale up falhou ($tsCode)"
+    }}
 }} else {{
     & $ts set --hostname={name}
     if ($LASTEXITCODE -ne 0) {{ throw "tailscale set falhou ($LASTEXITCODE)" }}
@@ -106,15 +137,33 @@ if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {{
         Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
     }}
 }}
+if (-not (Test-Path "$env:SystemRoot\\System32\\OpenSSH\\ssh.exe")) {{
+    $clientCap = Get-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0 -ErrorAction SilentlyContinue
+    if ($clientCap -and $clientCap.State -ne 'Installed') {{
+        Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0 | Out-Null
+    }}
+}}
 Set-Service sshd -StartupType Automatic
 Start-Service sshd
 New-Item -Path 'HKLM:\\SOFTWARE\\OpenSSH' -Force | Out-Null
 New-ItemProperty -Path 'HKLM:\\SOFTWARE\\OpenSSH' -Name DefaultShell `
     -Value "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -PropertyType String -Force | Out-Null
 Disable-NetFirewallRule -Name OpenSSH-Server-In-TCP -ErrorAction SilentlyContinue
+$tsAlias = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+    Where-Object {{ $_.InterfaceAlias -like '*Tailscale*' -or $_.IPAddress -match '^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.' }} |
+    Select-Object -First 1 -ExpandProperty InterfaceAlias)
 if (-not (Get-NetFirewallRule -Name sshd-tailnet -ErrorAction SilentlyContinue)) {{
-    New-NetFirewallRule -Name sshd-tailnet -DisplayName 'OpenSSH (somente tailnet)' -Direction Inbound `
-        -Protocol TCP -LocalPort 22 -RemoteAddress {TAILNET_CIDR} -Action Allow | Out-Null
+    $fwParams = @{{
+        Name = 'sshd-tailnet'
+        DisplayName = 'OpenSSH (somente tailnet)'
+        Direction = 'Inbound'
+        Protocol = 'TCP'
+        LocalPort = 22
+        RemoteAddress = '{TAILNET_CIDR}'
+        Action = 'Allow'
+    }}
+    if ($tsAlias) {{ $fwParams.InterfaceAlias = $tsAlias }}
+    New-NetFirewallRule @fwParams | Out-Null
 }}
 
 # 3) Conta {LOGIN} (administradora) com senha unica desta estacao + chave do ForgeHub
@@ -175,23 +224,39 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 if [ "$(id -u)" -ne 0 ]; then echo "Rode como root (ou com sudo)." >&2; exit 1; fi
 
 # 1) Tailscale instalado e na rede da Darckware ({tag})
-command -v tailscale >/dev/null 2>&1 || curl -fsSL https://tailscale.com/install.sh | sh
+if ! command -v tailscale >/dev/null 2>&1; then
+    if command -v curl >/dev/null 2>&1; then curl -fsSL https://tailscale.com/install.sh | sh
+    elif command -v wget >/dev/null 2>&1; then wget -qO- https://tailscale.com/install.sh | sh
+    else echo "curl ou wget necessario para instalar a Tailscale" >&2; exit 15
+    fi
+fi
+systemctl enable --now tailscaled >/dev/null 2>&1 || true
 if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
     tailscale set --hostname={name}
 else
     tailscale up --authkey={auth_key} --hostname={name}
 fi
 
-# 2) Servidor SSH ligado; com ufw ativo, so pela tailnet
+# 2) Servidor SSH ligado; firewall liberado pela tailnet
 if ! command -v sshd >/dev/null 2>&1 && [ ! -x /usr/sbin/sshd ]; then
-    if command -v apt-get >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq openssh-server
-    elif command -v dnf >/dev/null 2>&1; then dnf install -y -q openssh-server
+    if command -v apt-get >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq openssh-server openssh-client
+    elif command -v dnf >/dev/null 2>&1; then dnf install -y -q openssh-server openssh-clients
+    elif command -v yum >/dev/null 2>&1; then yum install -y -q openssh-server openssh-clients
     elif command -v zypper >/dev/null 2>&1; then zypper -q install -y openssh
     fi
 fi
 systemctl enable --now ssh 2>/dev/null || systemctl enable --now sshd
 if command -v ufw >/dev/null 2>&1 && ufw status | grep -q active; then
-    ufw allow from {TAILNET_CIDR} to any port 22 proto tcp
+    ufw allow in on tailscale0 from {TAILNET_CIDR} to any port 22 proto tcp
+elif command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null || true)" = "running" ]; then
+    ZONE=$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null || firewall-cmd --get-default-zone 2>/dev/null || echo public)
+    firewall-cmd --permanent --zone="$ZONE" --add-rich-rule='rule family="ipv4" source address="{TAILNET_CIDR}" port protocol="tcp" port="22" accept' >/dev/null
+    firewall-cmd --reload >/dev/null
+elif command -v nft >/dev/null 2>&1 && (systemctl is-active --quiet nftables 2>/dev/null || [ -n "$(nft list tables 2>/dev/null || true)" ]); then
+    nft delete table inet darckware_remote_support >/dev/null 2>&1 || true
+    printf 'table inet darckware_remote_support {{\\n  chain input {{\\n    type filter hook input priority 0; policy accept;\\n    iifname "tailscale0" ip saddr {TAILNET_CIDR} tcp dport 22 accept\\n  }}\\n}}\\n' | nft -f -
+elif command -v iptables >/dev/null 2>&1 && iptables -S INPUT 2>/dev/null | grep -qE 'DROP|REJECT'; then
+    iptables -C INPUT -i tailscale0 -s {TAILNET_CIDR} -p tcp --dport 22 -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -i tailscale0 -s {TAILNET_CIDR} -p tcp --dport 22 -j ACCEPT
 fi
 
 # 3) Conta {LOGIN} com senha unica desta estacao, sudo sem senha (comandos

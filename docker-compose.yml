@@ -88,6 +88,7 @@ services:
       # bug as host-filesystem-wide, not container-scoped.
       - /:/host-root
       - ./docs/releases/CHANGELOG.md:/app/CHANGELOG.md:ro
+      - ./remote-support:/app/remote-support:ro
       # Crons/Scripts control pages (api/routes/foundation.py,
       # api/routes/cron_scripts.py) read everything through the /profiles
       # mount above: since hermes moved cron back to per-profile stores

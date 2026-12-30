@@ -106,6 +106,10 @@ if (-not (Get-NetFirewallRule -Name sshd-forgehub -ErrorAction SilentlyContinue)
 }}"""
     return f"""# ForgeHub - preparacao da estacao (rodar UMA vez, PowerShell como administrador)
 $ErrorActionPreference = 'Stop'
+$principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {{
+    throw 'Execute no PowerShell aberto como Administrador'
+}}
 
 {_WINDOWS_ADMIN_HELPERS}
 
@@ -115,6 +119,12 @@ $ErrorActionPreference = 'Stop'
 if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {{
     if ((Get-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0).State -ne 'Installed') {{
         Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
+    }}
+}}
+if (-not (Test-Path "$env:SystemRoot\\System32\\OpenSSH\\ssh.exe")) {{
+    $clientCap = Get-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0 -ErrorAction SilentlyContinue
+    if ($clientCap -and $clientCap.State -ne 'Installed') {{
+        Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0 | Out-Null
     }}
 }}
 Set-Service sshd -StartupType Automatic
@@ -283,6 +293,21 @@ def linux_script(
         if tailnet_only
         else f"ufw allow {ssh_port}/tcp"
     )
+    firewalld_cmd = (
+        f"firewall-cmd --permanent --zone=\"$ZONE\" --add-rich-rule='rule family=\"ipv4\" source address=\"{TAILNET_CIDR}\" port protocol=\"tcp\" port=\"{ssh_port}\" accept' >/dev/null"
+        if tailnet_only
+        else f"firewall-cmd --permanent --zone=\"$ZONE\" --add-port={ssh_port}/tcp >/dev/null"
+    )
+    nft_rule = (
+        f"iifname \"tailscale0\" ip saddr {TAILNET_CIDR} tcp dport {ssh_port} accept"
+        if tailnet_only
+        else f"tcp dport {ssh_port} accept"
+    )
+    ipt_args = (
+        f"-i tailscale0 -s {TAILNET_CIDR} -p tcp --dport {ssh_port} -j ACCEPT"
+        if tailnet_only
+        else f"-p tcp --dport {ssh_port} -j ACCEPT"
+    )
     return f"""#!/bin/sh
 # ForgeHub - preparacao da estacao (rodar UMA vez como root: sudo sh preparar.sh)
 set -e
@@ -291,16 +316,26 @@ if [ "$(id -u)" -ne 0 ]; then echo "Rode como root (ou com sudo)." >&2; exit 1; 
 
 # 1) Servidor SSH instalado, ligado e iniciando com a maquina
 if ! command -v sshd >/dev/null 2>&1 && [ ! -x /usr/sbin/sshd ]; then
-    if command -v apt-get >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq openssh-server
-    elif command -v dnf >/dev/null 2>&1; then dnf install -y -q openssh-server
+    if command -v apt-get >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq openssh-server openssh-client
+    elif command -v dnf >/dev/null 2>&1; then dnf install -y -q openssh-server openssh-clients
+    elif command -v yum >/dev/null 2>&1; then yum install -y -q openssh-server openssh-clients
     elif command -v zypper >/dev/null 2>&1; then zypper -q install -y openssh
     fi
 fi
 systemctl enable --now ssh 2>/dev/null || systemctl enable --now sshd
 
-# 2) Firewall: se o ufw estiver ativo, libera o SSH na porta configurada
+# 2) Firewall: libera o SSH na porta configurada conforme o firewall ativo
 if command -v ufw >/dev/null 2>&1 && ufw status | grep -q active; then
     {ufw_rule}
+elif command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null || true)" = "running" ]; then
+    ZONE=$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null || firewall-cmd --get-default-zone 2>/dev/null || echo public)
+    {firewalld_cmd}
+    firewall-cmd --reload >/dev/null
+elif command -v nft >/dev/null 2>&1 && (systemctl is-active --quiet nftables 2>/dev/null || [ -n "$(nft list tables 2>/dev/null || true)" ]); then
+    nft delete table inet darckware_remote_support >/dev/null 2>&1 || true
+    printf 'table inet darckware_remote_support {{\\n  chain input {{\\n    type filter hook input priority 0; policy accept;\\n    {nft_rule}\\n  }}\\n}}\\n' | nft -f -
+elif command -v iptables >/dev/null 2>&1 && iptables -S INPUT 2>/dev/null | grep -qE 'DROP|REJECT'; then
+    iptables -C INPUT {ipt_args} 2>/dev/null || iptables -I INPUT 1 {ipt_args}
 fi
 
 {_linux_account_block(login, password) if password else ""}
