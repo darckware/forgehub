@@ -35,6 +35,7 @@ import { MaintenanceProposalsCard } from "./MaintenanceProposalsCard";
 import { AgentAuthorizationsCard } from "./AgentAuthorizationsCard";
 import type { QuickActions } from "./quickActions";
 import { ExecutionComposer } from "./ExecutionComposer";
+import { InstallersPanel } from "./InstallersPanel";
 import { SchedulesPanel } from "./SchedulesPanel";
 import { ScriptLibrary } from "./ScriptLibrary";
 
@@ -280,7 +281,7 @@ function NetworkTab() {
 
 const MAIN_TABS = ["machines", "agents", "scripts", "network"] as const;
 type MainTab = (typeof MAIN_TABS)[number];
-type ScriptsTab = "run" | "library" | "schedules" | "history";
+type ScriptsTab = "run" | "installers" | "library" | "schedules" | "history";
 
 /** Remote Access (2026-10-16 restructure, docs/architecture/REMOTE_MAINTENANCE_PLAN.md;
  * Agents tab 2026-11-11, REMOTE_ACCESS_SUPPORT_ADJUSTMENTS_PLAN Fase 2 item 4):
@@ -303,6 +304,7 @@ export default function RemoteAccessPage() {
   const tab: MainTab = isAdmin && requested && MAIN_TABS.includes(requested) ? requested : "machines";
   const sub = (params.get("sub") as ScriptsTab) || "run";
   const system = params.get("system");
+  const platform = params.get("platform");
   const machine = params.get("machine");
   const [preparing, setPreparing] = useState<{ serverId?: string } | null>(null);
   const detectOs = useDetectMissingOs();
@@ -340,9 +342,9 @@ export default function RemoteAccessPage() {
         title={t("title")}
         description={t("subtitle")}
       />
-      <Tabs value={tab} onValueChange={(v) => go({ tab: v, sub: null, system: null, machine: null })} className="space-y-6">
+      <Tabs value={tab} onValueChange={(v) => go({ tab: v, sub: null, system: null, platform: null, machine: null })} className="space-y-6">
         {isAdmin && (
-          <TabsList>
+          <TabsList className="flex h-auto flex-wrap justify-start">
             <TabsTrigger value="machines">{t("tabs.machines")}</TabsTrigger>
             <TabsTrigger value="agents">{t("tabs.agents")}</TabsTrigger>
             <TabsTrigger value="scripts">{t("tabs.scripts")}</TabsTrigger>
@@ -384,20 +386,29 @@ export default function RemoteAccessPage() {
         )}
 
         <TabsContent value="scripts" className="space-y-6">
-          <Tabs value={sub} onValueChange={(v) => go({ sub: v, system: null, machine: null })} className="space-y-4">
-            <TabsList>
+          <Tabs value={sub} onValueChange={(v) => go({ sub: v, system: null, platform: null, machine: null })} className="space-y-4">
+            <TabsList className="flex h-auto flex-wrap justify-start">
               <TabsTrigger value="run">{t("tabs.run")}</TabsTrigger>
+              <TabsTrigger value="installers">{t("tabs.installers")}</TabsTrigger>
               <TabsTrigger value="library">{t("tabs.library")}</TabsTrigger>
               <TabsTrigger value="schedules">{t("tabs.schedules")}</TabsTrigger>
               <TabsTrigger value="history">{t("tabs.history")}</TabsTrigger>
             </TabsList>
             <TabsContent value="run">
               <ExecutionComposer
-                key={`${system ?? "free"}:${machine ?? ""}`}
+                key={`${system ?? "free"}:${platform ?? ""}:${machine ?? ""}`}
                 initialSystem={system}
+                initialPlatform={platform}
                 initialMachineIds={machine ? [machine] : undefined}
                 onRan={(execution) => navigate(`/remote-access/executions/${execution.id}`)}
-                onScheduled={() => go({ sub: "schedules", system: null, machine: null })}
+                onScheduled={() => go({ sub: "schedules", system: null, platform: null, machine: null })}
+              />
+            </TabsContent>
+            <TabsContent value="installers">
+              <InstallersPanel
+                onOpenGenerator={(targetPlatform) =>
+                  go({ tab: "scripts", sub: "run", system: "remote_support_installer", platform: targetPlatform, machine: null })
+                }
               />
             </TabsContent>
             <TabsContent value="library"><ScriptLibrary /></TabsContent>

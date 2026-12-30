@@ -447,35 +447,6 @@ class HostPreparationOut(BaseModel):
     message_number: int | None = None
 
 
-class EnrollmentCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    # Becomes the Tailscale device name too, so it must be a DNS label.
-    name: str = Field(min_length=1, max_length=63)
-    os_family: Literal["windows", "linux"]
-    tag: str = Field(min_length=5, max_length=70)
-    darckware_client_id: uuid.UUID | None = None
-    darckware_client_name: str | None = Field(default=None, max_length=255)
-    location: str | None = Field(default=None, max_length=255)
-    group_ids: list[uuid.UUID] = Field(default_factory=list)
-
-
-class EnrollmentOut(BaseModel):
-    server_id: uuid.UUID
-    name: str
-    tag: str
-    language: Literal["powershell", "sh"]
-    script: str
-    auth_key_expires_hours: int
-
-
-class EnrollmentCheckOut(BaseModel):
-    server_id: uuid.UUID
-    state: Literal["waiting", "joined"]
-    tailscale_ipv4: str | None = None
-    tailnet_name: str | None = None
-
-
 class LoginPasswordOut(BaseModel):
     server_id: uuid.UUID
     login: str

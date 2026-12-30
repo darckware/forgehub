@@ -3,7 +3,7 @@
  * useExecutionComposerViewModel. */
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, CalendarClock, Check, ClipboardCopy, Copy, ExternalLink, KeyRound, Loader2, Play, Search, TriangleAlert, X } from "lucide-react";
+import { Bot, CalendarClock, Check, ClipboardCopy, Copy, Download, ExternalLink, KeyRound, Loader2, Play, Search, ShieldAlert, TriangleAlert, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,16 +29,18 @@ export function ExecutionComposer({
   onRan,
   onScheduled,
   initialSystem,
+  initialPlatform,
   initialMachineIds,
 }: {
   onRan: (execution: HostExecutionDetail) => void;
   onScheduled: (schedule: HostSchedule) => void;
   initialSystem?: string | null;
+  initialPlatform?: string | null;
   /** Machines to start selected (a machine row's "Ações" menu). */
   initialMachineIds?: string[];
 }) {
   const { t } = useTranslation("remoteAccess");
-  const vm = useExecutionComposerViewModel({ onRan, onScheduled, initialSystem, initialMachineIds });
+  const vm = useExecutionComposerViewModel({ onRan, onScheduled, initialSystem, initialPlatform, initialMachineIds });
   const [copied, setCopied] = useState(false);
   const [asking, setAsking] = useState(false);
   const apiKey = useTailscaleApiKey();
@@ -197,7 +199,9 @@ export function ExecutionComposer({
                                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> {t("composer.authKey.open")}
                                   </a>
                                   <p className="text-muted-foreground">{t("composer.authKey.help")}</p>
-                                  <p className="font-medium">{t(apiKey.data?.configured ? "composer.authKey.autoOn" : "composer.authKey.autoOff")}</p>
+                                  {vm.script?.parameters.some((param) => param.name === "TAILSCALE_TAG") && (
+                                    <p className="font-medium">{t(apiKey.data?.configured ? "composer.authKey.autoOn" : "composer.authKey.autoOff")}</p>
+                                  )}
                                 </div>
                               )}
                             </>
@@ -311,6 +315,11 @@ export function ExecutionComposer({
                   </div>
                 </fieldset>
               )}
+              {vm.source === "library" && vm.script && vm.selected.size === 0 && (
+                <p className="rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-muted-foreground" role="note">
+                  {t("composer.standaloneReady")}
+                </p>
+              )}
               {vm.problems.length > 0 && (vm.selected.size > 0 || vm.script || vm.command) && (
                 <ul className="space-y-1 text-xs text-amber-600">
                   {[...new Set(vm.problems)].map((p) => (
@@ -320,9 +329,13 @@ export function ExecutionComposer({
               )}
               {vm.rendered && (
                 <div className="space-y-2 rounded-md border border-border p-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-medium">{t("composer.copyTitle")}</p>
-                    <div className="flex gap-1">
+                    <div className="flex flex-wrap gap-1">
+                      <Button type="button" size="sm" variant="outline" className="cursor-pointer gap-1.5" onClick={vm.downloadRendered}>
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        {t("composer.downloadFile", { filename: vm.renderedFilename })}
+                      </Button>
                       <Button type="button" size="sm" variant="outline" className="cursor-pointer gap-1.5" onClick={() => {
                         void navigator.clipboard.writeText(vm.rendered!.script);
                         setCopied(true);
@@ -336,7 +349,19 @@ export function ExecutionComposer({
                       </Button>
                     </div>
                   </div>
-                  <p className="text-xs text-muted-foreground">{t(vm.rendered.shell === "powershell" ? "prepare.step2Windows" : "enroll.step2Linux")}</p>
+                  {vm.hasFilledSecrets && (
+                    <p role="note" className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-300">
+                      <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{t("composer.secretWarning")}</span>
+                    </p>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    {vm.rendered.shell === "powershell"
+                      ? t("composer.runFileWindows", { filename: vm.renderedFilename })
+                      : vm.rendered.script.startsWith("#!/usr/bin/env bash") || vm.rendered.script.startsWith("#!/bin/bash")
+                        ? t("composer.runFileBash", { filename: vm.renderedFilename })
+                        : t("composer.runFileSh", { filename: vm.renderedFilename })}
+                  </p>
                   <pre className="max-h-64 overflow-auto whitespace-pre rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">{vm.rendered.script}</pre>
                 </div>
               )}
@@ -347,10 +372,16 @@ export function ExecutionComposer({
                   <Bot className="h-4 w-4" aria-hidden="true" /> {t("askAgent.button")}
                 </Button>
                 {vm.source === "library" && vm.script && (
-                  <Button type="button" variant="outline" onClick={vm.renderForCopy} disabled={vm.rendering} className="cursor-pointer gap-1.5" title={t("composer.copyHelp")}>
-                    {vm.rendering ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <ClipboardCopy className="h-4 w-4" aria-hidden="true" />}
-                    {t("composer.copyScript")}
-                  </Button>
+                  <>
+                    <Button type="button" variant="outline" onClick={vm.renderAndDownload} disabled={vm.rendering} className="cursor-pointer gap-1.5" title={t("composer.downloadHelp")}>
+                      {vm.rendering ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
+                      {t("composer.downloadScript", { ext: vm.script.platform === "windows" ? ".ps1" : ".sh" })}
+                    </Button>
+                    <Button type="button" variant="outline" onClick={vm.renderForCopy} disabled={vm.rendering} className="cursor-pointer gap-1.5" title={t("composer.copyHelp")}>
+                      {vm.rendering ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <ClipboardCopy className="h-4 w-4" aria-hidden="true" />}
+                      {t("composer.copyScript")}
+                    </Button>
+                  </>
                 )}
                 <Button type="button" onClick={vm.review} disabled={vm.problems.length > 0} className="cursor-pointer">{t("run.review")}</Button>
               </div>

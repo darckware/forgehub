@@ -189,9 +189,8 @@ export interface KnownFailure {
  * from the Windows app, logged in as a person, only answers that person's
  * session; `tailscale status` from any other account -- the `darckware` login
  * ForgeHub runs as -- gets "401 Unauthorized: Tailscale already in use by
- * <owner>". The darckware-remote installer checks Tailscale before touching
- * RustDesk, so "Install RustDesk" fails there until the owner turns on
- * "Run unattended". ForgeHub can't fix it from that account by design. */
+ * <owner>". Tailscale operations fail there until the owner turns on
+ * "Run unattended" or the installer recovers the service locally. */
 export function detectKnownFailure(output: string | null): KnownFailure | null {
   if (!output) return null;
   if (/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(output)) {

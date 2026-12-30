@@ -442,9 +442,6 @@
     "showContent": "Ver la política registrada",
     "hideContent": "Ocultar la política"
   },
-  "enroll": {
-    "step2Linux": "Abra la Terminal, guarde el script como ingressar.sh y ejecute: sudo sh ingressar.sh"
-  },
   "password": {
     "title": "Contraseña de {{name}}",
     "for": "Ver la contraseña de {{name}}",
@@ -460,6 +457,7 @@
     "scripts": "Scripts y ejecuciones",
     "network": "Red Tailscale",
     "run": "Ejecutar",
+    "installers": "Instaladores",
     "library": "Biblioteca",
     "schedules": "Programaciones",
     "history": "Historial",
@@ -575,8 +573,16 @@
     "runNow": "Ejecutar ahora",
     "schedule": "Programar",
     "copyScript": "Copiar script listo",
-    "copyHelp": "Para una máquina aún sin SSH: copia el script con los parámetros completados para pegarlo por RustDesk.",
-    "copyTitle": "Script listo para pegar",
+    "copyHelp": "Para una máquina aún sin SSH: genera el script con los parámetros completados para copiar o enviar al cliente (sin seleccionar máquina).",
+    "copyTitle": "Script listo para ejecución local",
+    "downloadScript": "Descargar {{ext}}",
+    "downloadHelp": "Descarga el archivo completo listo para enviar y ejecutar en la máquina del cliente sin seleccionar máquina.",
+    "downloadFile": "Descargar {{filename}}",
+    "standaloneReady": "Sin máquina seleccionada: ya puede descargar el archivo listo o copiar el script para enviarlo al cliente. Seleccione al menos una máquina para ejecutar por SSH.",
+    "secretWarning": "Atención: este script contiene credenciales completadas. Use una Auth Key de un solo uso y elimine el archivo de la máquina del cliente al finalizar.",
+    "runFileWindows": "Guarde como {{filename}} y ejecute en PowerShell como Administrador: powershell.exe -NoProfile -ExecutionPolicy Bypass -File \".\\{{filename}}\"",
+    "runFileBash": "Guarde como {{filename}} y ejecute en la terminal como root: sudo bash {{filename}}",
+    "runFileSh": "Guarde como {{filename}} y ejecute en la terminal como root: sudo sh {{filename}}",
     "usesDefault": "En blanco, se usa el valor predeterminado del script.",
     "fromVault": "{{fields}}: se leen de ForgeVault ({{secret}}) al ejecutar.",
     "optionNone": "Seleccione...",
@@ -599,6 +605,33 @@
       "tailscale_local": "Por el Tailscale de esta máquina",
       "roteador_subrede": "Por un host Tailscale enrutador de subred en la red local"
     }
+  },
+  "installers": {
+    "title": "Remote Support Installer",
+    "subtitle": "Instaladores independientes para Windows y Linux (Tailscale, OpenSSH, usuario darckware y firewall), scripts de rollback, hashes SHA-256 y documentación.",
+    "loading": "Cargando instaladores...",
+    "loadFailed": "No fue posible cargar los instaladores de soporte remoto.",
+    "downloadFailed": "No fue posible descargar el archivo.",
+    "integrityOk": "SHA-256 verificado",
+    "integrityWarn": "Error en la verificación SHA-256",
+    "generateWindows": "Generar .ps1 (sin máquina)",
+    "generateLinux": "Generar .sh (sin máquina)",
+    "sections": {
+      "installers": "Instaladores puros (modo interactivo)",
+      "rollbacks": "Scripts de rollback"
+    },
+    "kind": {
+      "installer": "Instalador",
+      "rollback": "Rollback"
+    },
+    "shaOk": "SHA-256 OK",
+    "shaInvalid": "SHA-256 no coincide",
+    "copySha": "Copiar hash SHA-256",
+    "download": "Descargar {{filename}}",
+    "docsTitle": "Documentación e historial de versiones",
+    "changelogTab": "Historial de versiones",
+    "loadingDoc": "Cargando documento...",
+    "docLoadFailed": "No fue posible cargar este documento."
   },
   "library": {
     "title": "Biblioteca de scripts",

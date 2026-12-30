@@ -14,6 +14,7 @@ import {
 } from "@/hooks/useHostScripts";
 import { useServers, type Server } from "@/hooks/useServers";
 import { useWorkItems, type WorkItem } from "@/hooks/useClientOps";
+import { triggerBlobDownload } from "@/hooks/useRemoteSupport";
 
 /**
  * The single execution screen (Marcelo, 2026-10-16: "tela única que eu possa
@@ -108,12 +109,16 @@ export interface ExecutionComposerViewModel {
   itemKey: string;
   setItemKey: (value: string) => void;
   // flow
-  /** Script with parameters filled, to paste through RustDesk on a machine
+  /** Script with parameters filled, to paste or download for a machine
    * without SSH yet. */
   rendered: RenderedScript | null;
+  renderedFilename: string;
+  hasFilledSecrets: boolean;
   rendering: boolean;
   renderError: string | null;
   renderForCopy: () => void;
+  renderAndDownload: () => void;
+  downloadRendered: () => void;
   closeRendered: () => void;
   problems: string[];
   review: () => void;
@@ -126,12 +131,40 @@ const TZ = "America/Sao_Paulo";
 /** Typed to run a destructive script or an ad-hoc command on several machines (backend CONFIRMATION_WORD). */
 export const CONFIRMATION_WORD = "CONFIRMAR";
 
+function scriptFilename(script: HostScript | null, shell?: string): string {
+  const isPs = shell ? shell === "powershell" : script?.platform === "windows";
+  const ext = isPs ? "ps1" : "sh";
+  if (script?.system_key === "remote_support_installer:windows") return "install-windows.ps1";
+  if (script?.system_key === "remote_support_installer:linux") return "install-linux.sh";
+  const slug = (script?.name || "script")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48) || "script";
+  return `${slug}.${ext}`;
+}
+
+function buildScriptBlob(content: string, shell: string): Blob {
+  if (shell === "powershell") {
+    // Normalize CRLF and include UTF-8 BOM when non-ASCII values exist so
+    // Windows PowerShell 5.1 parses the downloaded .ps1 without encoding issues.
+    const normalized = content.replace(/\r?\n/g, "\r\n");
+    const hasNonAscii = /[^\x00-\x7F]/.test(normalized);
+    return new Blob([hasNonAscii ? `\uFEFF${normalized}` : normalized], { type: "text/plain;charset=utf-8" });
+  }
+  return new Blob([content], { type: "text/x-shellscript;charset=utf-8" });
+}
+
 export function useExecutionComposerViewModel(handlers: {
   onRan: (execution: HostExecutionDetail) => void;
   onScheduled: (schedule: HostSchedule) => void;
   /** System script action to preselect ("tailscale_install", ...), from the
    * Machines tab buttons; the Windows/Linux variant follows the selection. */
   initialSystem?: string | null;
+  /** Explicit platform variant ("windows" | "linux") when launched without machines. */
+  initialPlatform?: string | null;
   /** Machines to start selected (a machine row's "Ações" menu). */
   initialMachineIds?: string[];
 }): ExecutionComposerViewModel {
@@ -198,9 +231,10 @@ export function useExecutionComposerViewModel(handlers: {
 
   const selectedMachines = machines.filter((m) => selected.has(m.id));
 
-  // A system action picks its variant from the selected machines' OS.
+  // A system action picks its variant from the explicit platform (if given) or the selected machines' OS.
   const [systemAction] = useState(handlers.initialSystem ?? null);
-  const selectionOs = selectedMachines.length > 0 && selectedMachines.every((m) => m.os_family !== "windows") ? "linux" : "windows";
+  const explicitOs = handlers.initialPlatform === "linux" || handlers.initialPlatform === "windows" ? handlers.initialPlatform : null;
+  const selectionOs = explicitOs ?? (selectedMachines.length > 0 && selectedMachines.every((m) => m.os_family !== "windows") ? "linux" : "windows");
   useEffect(() => {
     if (!systemAction || !scriptList) return;
     const variant = systemScriptFor(scriptList, systemAction, selectionOs);
@@ -213,6 +247,11 @@ export function useExecutionComposerViewModel(handlers: {
   const scripts = (scriptList ?? []).filter((s) => !categoryFilter || s.category_id === categoryFilter);
   const script = (scriptList ?? []).find((s) => s.id === scriptId) ?? null;
   const fitCount = script ? selectedMachines.filter((m) => scriptFits(script.platform, m.os_family)).length : selectedMachines.length;
+  const hasFilledSecrets = Boolean(
+    script?.parameters.some((p) => p.secret && Boolean((paramValues[p.name] ?? "").trim())) ||
+      (script?.parameters.some((p) => p.name === "TAILSCALE_TAG") && Boolean((paramValues.TAILSCALE_TAG ?? "").trim())),
+  );
+  const renderedFilename = scriptFilename(script, render.data?.shell);
 
   const clientIds = new Set(selectedMachines.map((m) => m.darckware_client_id ?? ""));
   const clientId = clientIds.size === 1 ? [...clientIds][0] : "";
@@ -272,6 +311,7 @@ export function useExecutionComposerViewModel(handlers: {
     scripts,
     script,
     selectScript: (id) => {
+      render.reset();
       setScriptId(id || null);
       setParamValues({});
       const picked = (scriptList ?? []).find((s) => s.id === id);
@@ -279,7 +319,10 @@ export function useExecutionComposerViewModel(handlers: {
     },
     fitCount,
     paramValues,
-    setParam: (name, value) => setParamValues((cur) => ({ ...cur, [name]: value })),
+    setParam: (name, value) => {
+      render.reset();
+      setParamValues((cur) => ({ ...cur, [name]: value }));
+    },
     command,
     setCommand,
     shell,
@@ -299,12 +342,32 @@ export function useExecutionComposerViewModel(handlers: {
     windowMinutes,
     setWindowMinutes,
     rendered: render.data ?? null,
+    renderedFilename,
+    hasFilledSecrets,
     rendering: render.isPending,
     renderError: render.error?.message ?? null,
     renderForCopy: () => {
       if (!script) return;
       const values = Object.fromEntries(Object.entries(paramValues).filter(([, v]) => v !== ""));
       render.mutate({ id: script.id, parameter_values: values });
+    },
+    renderAndDownload: () => {
+      if (!script) return;
+      const values = Object.fromEntries(Object.entries(paramValues).filter(([, v]) => v !== ""));
+      render.mutate(
+        { id: script.id, parameter_values: values },
+        {
+          onSuccess: (data) => {
+            const filename = scriptFilename(script, data.shell);
+            triggerBlobDownload(buildScriptBlob(data.script, data.shell), filename);
+          },
+        },
+      );
+    },
+    downloadRendered: () => {
+      if (!render.data) return;
+      const filename = scriptFilename(script, render.data.shell);
+      triggerBlobDownload(buildScriptBlob(render.data.script, render.data.shell), filename);
     },
     closeRendered: () => render.reset(),
     canary: canary && selectedMachines.length > 1,

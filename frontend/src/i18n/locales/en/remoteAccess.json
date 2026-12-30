@@ -442,9 +442,6 @@
     "showContent": "Show the recorded policy",
     "hideContent": "Hide the policy"
   },
-  "enroll": {
-    "step2Linux": "Open Terminal, save the script as ingressar.sh and run: sudo sh ingressar.sh"
-  },
   "password": {
     "title": "{{name}} password",
     "for": "Show {{name}}'s password",
@@ -460,6 +457,7 @@
     "scripts": "Scripts and executions",
     "network": "Tailscale network",
     "run": "Run",
+    "installers": "Installers",
     "library": "Library",
     "schedules": "Schedules",
     "history": "History",
@@ -575,8 +573,16 @@
     "runNow": "Run now",
     "schedule": "Schedule",
     "copyScript": "Copy ready script",
-    "copyHelp": "For a machine without SSH yet: copies the script with its parameters filled, to paste through RustDesk.",
-    "copyTitle": "Script ready to paste",
+    "copyHelp": "For a machine without SSH yet: generates the script with filled parameters to copy or send to the client (no machine required).",
+    "copyTitle": "Script ready for local execution",
+    "downloadScript": "Download {{ext}}",
+    "downloadHelp": "Downloads the complete file ready to send and run on the client's machine without selecting a machine.",
+    "downloadFile": "Download {{filename}}",
+    "standaloneReady": "No machine selected: you can already download the ready file or copy the script to send to the client. Select at least one machine to run remotely over SSH.",
+    "secretWarning": "Security notice: this script contains filled credentials. Use a single-use Auth Key and delete the file on the client machine right after running.",
+    "runFileWindows": "Save as {{filename}} and run in an elevated PowerShell: powershell.exe -NoProfile -ExecutionPolicy Bypass -File \".\\{{filename}}\"",
+    "runFileBash": "Save as {{filename}} and run as root in Terminal: sudo bash {{filename}}",
+    "runFileSh": "Save as {{filename}} and run as root in Terminal: sudo sh {{filename}}",
     "usesDefault": "Left blank, the script's default value is used.",
     "fromVault": "{{fields}}: read from ForgeVault ({{secret}}) when it runs.",
     "optionNone": "Select...",
@@ -599,6 +605,33 @@
       "tailscale_local": "Through this machine's Tailscale",
       "roteador_subrede": "Through a Tailscale subnet-router host on the local network"
     }
+  },
+  "installers": {
+    "title": "Remote Support Installer",
+    "subtitle": "Standalone Windows and Linux first-access installers (Tailscale, OpenSSH, darckware user, firewall), rollback scripts, SHA-256 hashes, and documentation.",
+    "loading": "Loading installers...",
+    "loadFailed": "Could not load remote support installers.",
+    "downloadFailed": "Could not download the file.",
+    "integrityOk": "SHA-256 verified",
+    "integrityWarn": "SHA-256 verification failed",
+    "generateWindows": "Generate .ps1 (no machine)",
+    "generateLinux": "Generate .sh (no machine)",
+    "sections": {
+      "installers": "Standalone installers (interactive mode)",
+      "rollbacks": "Rollback scripts"
+    },
+    "kind": {
+      "installer": "Installer",
+      "rollback": "Rollback"
+    },
+    "shaOk": "SHA-256 OK",
+    "shaInvalid": "SHA-256 mismatch",
+    "copySha": "Copy SHA-256 hash",
+    "download": "Download {{filename}}",
+    "docsTitle": "Documentation and version history",
+    "changelogTab": "Version history",
+    "loadingDoc": "Loading document...",
+    "docLoadFailed": "Could not load this document."
   },
   "library": {
     "title": "Script library",
