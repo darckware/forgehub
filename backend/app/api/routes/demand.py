@@ -1370,6 +1370,8 @@ async def update_demand(
         # case -- see InboxGroupTree's drop handler).
         demand.status = "archived"
     if archiving:
+        from app.core.partial_continuation import assert_no_open_continuation
+        await assert_no_open_continuation(db, demand)
         # Recorded like every other archive (2026-11-19): who and why. The
         # Messages screen may send its own reason; otherwise the screen is named.
         from app.core.demand_workflow import archive_with_reason
@@ -1524,6 +1526,8 @@ async def archive_demand_as_agent(
     if requires_reconciliation(demand):
         raise HTTPException(409, {"code": "RECONCILIATION_REQUIRED",
             "message": "The last run's outcome is uncertain; the operator reconciles it first.", "number": demand.number})
+    from app.core.partial_continuation import assert_no_open_continuation
+    await assert_no_open_continuation(db, demand)
     archive_with_reason(db, demand, actor=f"agent:{agent}", source="agent_mcp", reason=reason)
     await db.commit()
     await db.refresh(demand)
@@ -3144,11 +3148,16 @@ async def _finalize_dispatch(
             or locked.from_agent_id == locked.target_agent_id):
         return None
 
+    return await add_return_message(db, locked, agent, reply_body)
+
+
+async def add_return_message(db: AsyncSession, locked: AgentDemand, agent: Agent | None, reply_body: str) -> AgentDemand:
+    """The answer the sender asked for (`requires_response`), as its own message. Caller commits."""
     reply = AgentDemand(
         from_agent=agent.name if agent else "agent",
         from_agent_id=locked.target_agent_id,
         subject=f"Re: {locked.subject}",
-        body=locked.dispatch_result,
+        body=locked.dispatch_result if reply_body in (locked.dispatch_result or "") else reply_body,
         # "demand" no longer exists as a Tipo value (2026-07-28, Marcelo:
         # "Tipo=task") -- the return message is itself trackable work
         # (already done: dispatch_status is set completed below, never

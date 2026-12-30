@@ -30,6 +30,8 @@ async def consolidate_demands(db, payload, *, actor):
             or (source.project_id and source.project_id != payload.project_id)
             or (source.context_area and source.context_area != payload.context_area)):
             raise HTTPException(409, f"Source #{source.number} is active, archived, consolidated or belongs to another context")
+        from app.core.partial_continuation import assert_no_open_continuation
+        await assert_no_open_continuation(db, source)
     owner = await db.get(Agent, payload.owner_agent_id)
     if owner is None or not owner.is_active:
         raise HTTPException(400, "An active owner is required")

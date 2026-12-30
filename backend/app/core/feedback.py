@@ -344,6 +344,11 @@ async def deliver_feedback(db: AsyncSession, demand: AgentDemand) -> bool:
             # retry. The same narrow language detector used at submission is
             # the canonical expression of that request.
             requested = wants_telegram_reply(f"{demand.subject}\n{demand.body}")
+            if not requested and demand.continues_id is not None:
+                # A continuation answers for the original, to the same conversation (MSG-075).
+                original = await db.get(AgentDemand, demand.continues_id)
+                requested = (original is not None and original.channel_ref == demand.channel_ref
+                             and wants_telegram_reply(f"{original.subject}\n{original.body}"))
             delivered = await _deliver_telegram(db, demand) if requested else False
             if not requested:
                 logger.info(

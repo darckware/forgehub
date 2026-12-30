@@ -273,7 +273,8 @@ async def test_a_continuation_closed_as_delivered_counts_as_done(client, consoli
     assert source.status == "archived" and source.decision_reason.startswith("Concluída pela continuação")
 
 
-async def test_the_channel_that_asked_is_answered_once(consolidation_db):
+async def test_an_outside_requester_is_answered_when_the_continuation_never_ran(consolidation_db):
+    from app.core.feedback import deliver_feedback
     db, source, _ = consolidation_db
     await _running(db, source, channel="factory", requires_response=True)
     await _finish(db, source, PARTIAL_REPLY)
@@ -282,8 +283,69 @@ async def test_the_channel_that_asked_is_answered_once(consolidation_db):
     child.status, child.decision_reason = "archived", "não vale mais"
     await db.commit()
     await pc.settle_partial_originals(db)
-    title = Notification.title.contains(source.subject)
-    assert len((await db.scalars(select(Notification.id).where(title))).all()) == 1
+    await db.refresh(source)
+    # Not archived with the answer still owed: the ordinary feedback pass gives it, and retries.
+    assert source.status != "archived" and source.feedback_sent_at is None and await _is_decision(db, source)
+    assert await deliver_feedback(db, source) is True
+    await db.commit()
+
+
+async def test_a_continuation_already_running_still_answers_the_requester(consolidation_db, test_suite_agent):
+    from app.core.demand_continuity import link_continuation
+    db, source, _ = consolidation_db
+    await _running(db, source, channel="telegram", channel_ref="123")
+    mine = AgentDemand(subject="resto", body="b", from_agent="test-suite", from_agent_id=test_suite_agent,
+                       target_agent_id=test_suite_agent, origin_type="task", channel="agent")
+    db.add(mine)
+    await db.flush()
+    await link_continuation(db, mine, source.number, sender_id=test_suite_agent, closer_id=test_suite_agent)
+    mine.dispatch_status, mine.agent_run_id = "running", str(uuid.uuid4())
+    await db.commit()
+    await _finish(db, source, PARTIAL_REPLY)
+    assert source.done_by_id == mine.id and mine.channel == "agent"
+    await _finish(db, mine, "Pronto.\nSTATUS: DONE")
+    await pc.settle_partial_originals(db)
+    await db.refresh(source)
+    await db.refresh(mine)
+    assert source.status == "archived"
+    assert (mine.channel, mine.channel_ref, mine.feedback_sent_at) == ("telegram", "123", None)
+
+
+@pytest.mark.parametrize("path", ["patch", "consolidate"])
+async def test_the_waiting_original_is_not_put_away_by_other_paths(client, consolidation_db, path):
+    db, source, _ = consolidation_db
+    await _running(db, source)
+    await _finish(db, source, PARTIAL_REPLY)
+    if path == "patch":
+        response = await client.patch(f"/api/v1/demands/{source.id}", json={"status": "archived"})
+    else:
+        response = await client.post("/api/v1/demands/consolidate", json={
+            "source_ids": [str(source.id)], "subject": "Resumo", "body": "b", "context_area": "x",
+            "owner_agent_id": str(source.target_agent_id)})
+    assert response.status_code == 409, response.text
+    await db.refresh(source)
+    assert source.status != "archived"
+
+
+@pytest.mark.parametrize("note", [
+    "falta esvaziar a tabela de alunos", "falta derrubar o banco antigo", "falta descartar os registros duplicados",
+    "falta fazer a limpeza dos registros antigos", "falta substituir o banco de produção pela cópia",
+    "falta cancelar as matrículas dos alunos", "falta o deploy",
+])
+async def test_a_destructive_remainder_never_runs_by_itself(consolidation_db, note):
+    db, source, _ = consolidation_db
+    await _running(db, source)
+    await _finish(db, source, f"Feito em parte.\nSTATUS: PARTIAL | {note}")
+    assert await _children(db, source) == [] and await _is_decision(db, source)
+
+
+@pytest.mark.parametrize("line", ["Os clientes duplicados precisam ser excluídos.", "Pendente: a exclusão dos clientes duplicados."])
+@pytest.mark.parametrize("note", ["", " | falta concluir o que listei acima"])
+async def test_a_destructive_remainder_told_only_in_the_result(consolidation_db, line, note):
+    db, source, _ = consolidation_db
+    await _running(db, source)
+    await _finish(db, source, f"{line}\nSTATUS: PARTIAL{note}")
+    assert await _children(db, source) == []
 
 
 async def test_the_result_goes_as_data(consolidation_db):
