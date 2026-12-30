@@ -353,6 +353,8 @@
   "agentTasks": {
     "description": "Delibere sobre tarefas e incubações. A aprovação libera a fila; a execução continua sujeita às dependências e à capacidade disponível.",
     "view": "Situação",
+    "incubationStage": "Etapa da incubação",
+    "incubationOpen": "Todas em aberto",
     "context": "Projeto ou área",
     "allContexts": "Todos os projetos e áreas",
     "unclassified": "Sem projeto ou área",

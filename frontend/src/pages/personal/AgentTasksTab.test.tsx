@@ -66,11 +66,12 @@ describe("operator deliberation", () => {
     expect(screen.getAllByText("Horário não informado pelo provedor")).toHaveLength(2);
     expect(screen.queryByText("Falha")).not.toBeInTheDocument();
   });
-  it("defaults incubations to operator decisions while preserving promotion", () => {
+  it("opens incubations on every open one while preserving promotion", () => {
     mocks.demands.mockReturnValue({ data: { items: [item({ origin_type: "incubation" })], total: 1, page: 1, counts: {}, contexts: [] } });
     open(); fireEvent.click(screen.getByRole("tab", { name: "Incubações" }));
-    expect(mocks.demands).toHaveBeenLastCalledWith(expect.objectContaining({ group: "incubation", view: "decision" }), true);
-    expect((screen.getByRole("combobox", { name: "Situação" }) as HTMLSelectElement).value).toBe("decision");
+    expect(mocks.demands).toHaveBeenLastCalledWith(expect.objectContaining({ group: "incubation", view: "incubation" }), true);
+    expect((screen.getByRole("combobox", { name: "Situação" }) as HTMLSelectElement).value).toBe("incubations");
+    expect((screen.getByRole("combobox", { name: "Etapa da incubação" }) as HTMLSelectElement).value).toBe("incubation");
     expect(screen.getByRole("option", { name: "Em tratamento" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Precisam de atenção" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Revisar backup/ }));
@@ -108,7 +109,7 @@ describe("operator deliberation", () => {
   it("preserves explicit legacy incubation URLs", () => {
     open("/personal?tab=agent-work&workGroup=incubation&incubationView=attention");
     expect(mocks.demands).toHaveBeenLastCalledWith(expect.objectContaining({ group: "incubation", view: "attention" }), true);
-    expect((screen.getByRole("combobox", { name: "Situação" }) as HTMLSelectElement).value).toBe("attention");
+    expect((screen.getByRole("combobox", { name: "Etapa da incubação" }) as HTMLSelectElement).value).toBe("attention");
   });
   it("uses readable instructor context labels without changing filter identity", () => {
     mocks.demands.mockReturnValue({ data: { items: [item()], total: 1, page: 1, counts: {}, contexts: [{ project_id: null, area: "instructor:bcaa8b44-418a-493d-a55b-f80aa3dbf79f" }] } });
@@ -116,6 +117,25 @@ describe("operator deliberation", () => {
     const option = screen.getByRole("option", { name: "Contexto de instrutor" });
     expect(option).toHaveValue("area:instructor:bcaa8b44-418a-493d-a55b-f80aa3dbf79f");
     expect(screen.queryByText(/bcaa8b44/)).not.toBeInTheDocument();
+  });
+  it("offers the summary cards' situations in the select, with the same names and counts", () => {
+    mocks.demands.mockReturnValue({ data: { items: [item()], total: 1, page: 1, page_size: 25, counts: { stuck: 1, approvals_queue: 0, incubation: 1, processing: 7, waiting: 3 }, contexts: [] }, isLoading: false, isError: false });
+    open("/demands?tab=agent-work&workTab=tasks&incubationView=decision&incubationSearch=antiga");
+    const select = screen.getByRole("combobox", { name: "Situação" });
+    expect(within(select).getAllByRole("option").map(option => option.textContent)).toEqual(
+      ["Travadas (1)", "Aprovações (0)", "Perguntas (0)", "Incubação (1)", "Em andamento (7)", "Aguardando (3)"]);
+    const cards = screen.getByRole("group", { name: "Resumo das decisões das tarefas" });
+    expect(within(cards).getByRole("button", { name: /Em andamento/ })).toHaveAttribute("aria-pressed", "true");
+    // The card counts every open incubation, so it opens them all, without that tab's old filters.
+    fireEvent.click(within(cards).getByRole("button", { name: /Incubação/ }));
+    expect(mocks.demands).toHaveBeenLastCalledWith(expect.objectContaining({ group: "incubation", view: "incubation", search: "" }), true);
+    expect(select).toHaveValue("incubations");
+    fireEvent.change(select, { target: { value: "waiting" } });
+    expect(mocks.demands).toHaveBeenLastCalledWith(expect.objectContaining({ group: "tasks", view: "waiting" }), true);
+    fireEvent.change(select, { target: { value: "stuck" } });
+    expect(mocks.demands).toHaveBeenLastCalledWith(expect.objectContaining({ group: "decisions", view: "stuck" }), true);
+    fireEvent.change(select, { target: { value: "answers" } });
+    expect(select).toHaveValue("answers");
   });
   it("defaults to task handling", () => {
     open();
@@ -250,7 +270,7 @@ describe("operator deliberation", () => {
     await waitFor(() => expect(within(strip).getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Em andamento", "Decisões (4)", "Incubações", "Aprovações (6)", "Respostas (1)"]));
     expect(within(strip).getByRole("tab", { name: "Em andamento" })).toHaveAttribute("aria-selected", "true");
     const taskView = screen.getByRole("combobox", { name: "Situação" }) as HTMLSelectElement;
-    expect(taskView.value).toBe("processing");
+    expect(taskView.value).toBe("running");
     expect(within(taskView).queryByRole("option", { name: /Sua decisão/ })).not.toBeInTheDocument();
     // Closed work is not this screen's concern (2026-11-19): no Resolvidas/Arquivadas views.
     expect(within(taskView).queryByRole("option", { name: /Resolvidas|Arquivadas/ })).not.toBeInTheDocument();
@@ -261,7 +281,7 @@ describe("operator deliberation", () => {
 
     fireEvent.click(within(strip).getByRole("tab", { name: "Decisões (4)" }));
     expect(within(strip).getByRole("tab", { name: "Decisões (4)" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByRole("combobox", { name: "Situação" })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Situação" })).toHaveValue("stuck");
     expect(mocks.demands).toHaveBeenLastCalledWith(expect.objectContaining({ group: "decisions", view: "stuck" }), true);
 
     fireEvent.click(within(strip).getByRole("tab", { name: "Aprovações (6)" }));
@@ -271,7 +291,7 @@ describe("operator deliberation", () => {
     expect(screen.getByText("Aprovações Moodle (2)")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Aprovações Moodle" })).toBeInTheDocument();
     expect(screen.getByText(/Aprovação da conclusão da tarefa: /)).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Situação" })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Situação" })).toHaveValue("approvals");
 
     fireEvent.click(within(strip).getByRole("tab", { name: "Respostas (1)" }));
     expect(screen.getByText("Which format?")).toBeInTheDocument();

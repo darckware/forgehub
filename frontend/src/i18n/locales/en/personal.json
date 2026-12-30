@@ -353,6 +353,8 @@
   "agentTasks": {
     "description": "Decide on tasks and incubations. Approval releases work to the queue; dependencies and available capacity still govern execution.",
     "view": "Status",
+    "incubationStage": "Incubation stage",
+    "incubationOpen": "All open",
     "context": "Project or area",
     "allContexts": "All projects and areas",
     "unclassified": "No project or area",

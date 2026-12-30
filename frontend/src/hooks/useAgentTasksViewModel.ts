@@ -21,6 +21,16 @@ export type WorkGroup = "tasks" | "incubation" | "decisions";
 /** One tab strip beside "Analisar e encaminhar" (Marcelo, 2026-11-13). */
 export const WORK_TABS = ["tasks", "decisions", "incubation", "approvals", "answers"] as const;
 export type WorkTab = typeof WORK_TABS[number];
+/** The six situations of the summary cards, also offered by the "Situação" select (2026-12-29, Marcelo:
+ * "deve aparecer os filtros"): one list, so both name and count the same things. */
+export const SITUATIONS = ["stuck", "approvals", "answers", "incubations", "running", "waiting"] as const;
+export type Situation = typeof SITUATIONS[number];
+const SITUATION_TARGET: Record<Situation, { tab: WorkTab; view?: WorkView }> = {
+  stuck: { tab: "decisions" }, approvals: { tab: "approvals" }, answers: { tab: "answers" },
+  incubations: { tab: "incubation" }, running: { tab: "tasks", view: "processing" }, waiting: { tab: "tasks", view: "waiting" },
+};
+const TAB_FILTER_KEYS = ["View", "Search", "Context", "Agent", "From", "To", "Page"];
+const TAB_FILTER_PREFIX: Partial<Record<WorkTab, string>> = { tasks: "work", decisions: "decision", incubation: "incubation", approvals: "approvals" };
 type MoodleApprovalsSummary = { items: unknown[] };
 type BriefRef = { id: string; number: number; subject: string; status: string; dispatch_status: string | null };
 export type StuckReason = "uncertain_run" | "failure_unresolved" | "retry_limit" | "quota_reset_unknown" | "quota_not_resumed"
@@ -106,10 +116,10 @@ export function useAgentTasksViewModel() {
   const rawView = value("workView");
   // "Em andamento" shows what is moving; closed work stays in Messages (2026-11-19,
   // Marcelo: "não interessa as tarefas encerradas").
-  const viewKeys = tab === "incubation" ? ["decision", "processing", "waiting", "resolved", "archived", rawView] : ["processing", "waiting", rawView];
+  const viewKeys = tab === "incubation" ? ["incubation", "decision", "processing", "waiting", "resolved", "archived", rawView] : ["processing", "waiting", rawView];
   const views = WORK_VIEWS.filter(candidate => viewKeys.includes(candidate));
   const view: WorkView = tab === "approvals" ? "approvals_queue" : tab === "decisions" ? "stuck"
-    : WORK_VIEWS.includes(rawView as WorkView) ? rawView as WorkView : tab === "tasks" ? "processing" : "decision";
+    : WORK_VIEWS.includes(rawView as WorkView) ? rawView as WorkView : tab === "tasks" ? "processing" : "incubation";
   const search = value("workSearch") ?? "", context = value("workContext") ?? "all";
   const agent = value("workAgent") ?? "all", from = value("workFrom") ?? "", to = value("workTo") ?? "";
   const requestedPage = Math.max(1, Number(value("workPage")) || 1);
@@ -204,6 +214,21 @@ export function useAgentTasksViewModel() {
   const agentName = (item: Demand) => agents.data?.find(row => row.id === (item.incubation_owner_id ?? item.target_agent_id))?.name ?? item.from_agent;
   const contextName = (item: AgentWorkItem) => readableContext(item.display_context || (projects.data?.find(row => row.id === item.project_id)?.name ?? item.context_area));
   const setTab = (nextTab: WorkTab) => { setSelectedId(null); setSelectedIds([]); setBulkResults([]); setNotice(false); setPromotedTask(null); setConfirmation(null); setParams(prev => { const next = new URLSearchParams(prev); next.set("tab", "agent-work"); next.set("workTab", nextTab); next.delete("workGroup"); next.delete("questionId"); next.delete("brief"); if (nextTab === "decisions") next.delete("workView"); if (nextTab === "tasks" && next.get("workView") === "decision") next.set("workView", "processing"); return next; }); };
+  /** What the list shows now, in the cards' terms; null on an old link's view that no card has. */
+  const situation: Situation | null = tab === "tasks" ? (view === "processing" ? "running" : view === "waiting" ? "waiting" : null)
+    : SITUATIONS.find(key => SITUATION_TARGET[key].tab === tab) ?? null;
+  // The cards count everything, so opening one starts that list without leftover filters.
+  const openSituation = (key: Situation) => {
+    const target = SITUATION_TARGET[key];
+    setTab(target.tab);
+    setParams(prev => { const next = new URLSearchParams(prev);
+      next.set("tab", "agent-work"); next.set("workTab", target.tab);
+      for (const name of ["workGroup", "questionId", "brief"]) next.delete(name);
+      const prefix = TAB_FILTER_PREFIX[target.tab];
+      if (prefix) for (const name of TAB_FILTER_KEYS) next.delete(prefix + name);
+      if (target.view) next.set("workView", target.view); else if (target.tab === "decisions") next.delete("workView");
+      return next; });
+  };
   const counts: Record<string, number> = query.data?.counts ?? {};
   const taskApprovals = (approvals.data ?? []).filter(request => request.target_type === "project_task");
   const queueCount = approvalsQueue.data?.counts?.approvals_queue ?? 0;
@@ -239,9 +264,7 @@ export function useAgentTasksViewModel() {
     brief, briefId, setBriefId, elsewhere,
     /** 503: on-demand analysis switched off (MESSAGE_ANALYSIS_ON_DEMAND_ENABLED). */
     elsewhereOff: elsewhere.error instanceof ApiError && elsewhere.error.status === 503,
-    /** Summary tiles: open "Em andamento" on one of its views. */
-    openTasksView: (nextView: "processing" | "waiting") => { setSelectedId(null); setSelectedIds([]); setParams(prev => { const next = new URLSearchParams(prev);
-      next.set("tab", "agent-work"); next.set("workTab", "tasks"); next.set("workView", nextView); next.delete("workPage"); return next; }); },
+    situation, openSituation,
     summary: { stuck: decisionsCount, approvals: approvalsCount, answers: questions.length, incubations: incubationsCount,
       running: approvalsQueue.data?.counts?.processing ?? 0, waiting: approvalsQueue.data?.counts?.waiting ?? 0 },
     approvalsCount, decisionsCount, answersCount: questions.length, queueCount, taskApprovals, missionPending,
