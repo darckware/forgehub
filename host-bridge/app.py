@@ -68,6 +68,7 @@ from remote_file_transfer import make_transfer_router
 from host_exec import AgentCache, make_host_exec_router
 from forgevault_proxy import VaultClient, make_forgevault_router
 from evidence_probe import make_evidence_router
+from run_liveness import RUN_MARKER_ENV, ended_proof, identity as process_identity, same_process_alive
 from hindsight_retention import read_status as read_hindsight_retention_status
 from server_monitoring import collector as monitoring_collector
 
@@ -101,6 +102,8 @@ AGENT_RUN_STATE_DIR.mkdir(parents=True, exist_ok=True)
 AGENT_RUN_ADAPTER_VERSION = "forgehub-host-runner/v1"
 _agent_runs: dict[str, dict] = {}
 _agent_runs_lock = threading.Lock()
+# A run started before this instant lost its monitor when the previous bridge process ended.
+_BRIDGE_STARTED_AT = datetime.now().isoformat()
 
 # Shared Chromium session for ForgeHub's Workspace. Athos attaches to this
 # exact browser over CDP (browser.cdp_url), while the Workspace polls CDP
@@ -239,6 +242,12 @@ def _pid_alive(pid: int | None) -> bool:
         return False
 
 
+def _run_alive(run: dict) -> bool:
+    """The run's own process, not another one that got its pid (MSG-076)."""
+    alive = same_process_alive(run.get("pid"), run.get("proc_identity"))
+    return _pid_alive(run.get("pid")) if alive is None else alive
+
+
 def _redact_run_output(value: str) -> str:
     value = re.sub(r"(?i)(authorization:\s*bearer\s+)[^\s]+", r"\1[REDACTED]", value)
     value = re.sub(r"(?i)((?:api[_-]?key|auth[_-]?token)\s*[=:]\s*)[^\s,}\"]+", r"\1[REDACTED]", value)
@@ -252,7 +261,7 @@ def _load_agent_runs() -> None:
         try:
             run = json.loads(state_file.read_text())
             if run.get("status") in {"starting", "running"}:
-                if _pid_alive(run.get("pid")):
+                if _run_alive(run):
                     run["status"] = "running"
                     run["reconciled_at"] = datetime.now().isoformat()
                 else:
@@ -1848,6 +1857,7 @@ async def start_agent_run(
             "runtime_contract": runtime_manifest,
             "launch_sha256": hashlib.sha256(json.dumps(command).encode()).hexdigest(),
             "heartbeat_at": datetime.now().isoformat(),
+            "marked": True,
         }
         _persist_agent_run(req.run_id)
 
@@ -1855,7 +1865,7 @@ async def start_agent_run(
         proc = subprocess.Popen(
             command,
             cwd=project_dir,
-            env=env,
+            env={**env, RUN_MARKER_ENV: req.run_id},
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -1865,13 +1875,18 @@ async def start_agent_run(
         if credential_path:
             Path(credential_path).unlink(missing_ok=True)
         with _agent_runs_lock:
-            _agent_runs.pop(req.run_id, None)
+            # Kept as a known failure: nothing ran. Dropping it left the caller with an uncertain run
+            # and a 404 forever (MSG-076).
+            _agent_runs[req.run_id].update(status="failed", error=f"failed to start {req.runtime_type}: {exc}",
+                                           finished_at=datetime.now().isoformat())
+            _persist_agent_run(req.run_id)
         raise HTTPException(status_code=500, detail=f"failed to start {req.runtime_type}: {exc}") from exc
 
     with _agent_runs_lock:
         _agent_runs[req.run_id]["status"] = "running"
         _agent_runs[req.run_id]["process"] = proc
         _agent_runs[req.run_id]["pid"] = proc.pid
+        _agent_runs[req.run_id]["proc_identity"] = process_identity(proc.pid)
         _agent_runs[req.run_id]["heartbeat_at"] = datetime.now().isoformat()
         _persist_agent_run(req.run_id)
     threading.Thread(
@@ -1931,10 +1946,15 @@ async def get_agent_run(
         run = _agent_runs.get(run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="agent run not found")
-        if run.get("status") == "running" and not _pid_alive(run.get("pid")):
+        # With "process" here, this bridge's own monitor is about to record the real outcome.
+        if run.get("status") == "running" and "process" not in run and not _run_alive(run):
             run["status"] = "stale"
             run["error"] = "Recorded process is no longer alive"
             run["finished_at"] = datetime.now().isoformat()
+        if run.get("status") == "stale" and not run.get("ended_proof"):
+            proof = ended_proof(run, bridge_started_at=_BRIDGE_STARTED_AT)
+            if proof:
+                run["ended_proof"] = proof
         run["heartbeat_at"] = datetime.now().isoformat()
         _persist_agent_run(run_id)
         return {key: value for key, value in run.items() if key != "process"}

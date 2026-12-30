@@ -303,6 +303,9 @@ class Settings(BaseSettings):
     # MSG-075 (30/12/2026): a STATUS: PARTIAL opens the sender's one continuation by itself and the
     # original closes when it ends. Off = a partial result is a plain failure, as before.
     MESSAGE_PARTIAL_CONTINUATION_ENABLED: bool = False
+    # MSG-076 (30/12/2026): a run the bridge proves ended (restarted after its start, no process left)
+    # frees its agent and becomes unfinished work; nothing is repeated. Off = the operator reconciles it.
+    MESSAGE_PROVEN_END_ENABLED: bool = False
     NIGHT_SEQUENTIAL_DISPATCH_ENABLED: bool = False
     NIGHT_SEQUENTIAL_START_HOUR: int = 19
     NIGHT_SEQUENTIAL_END_HOUR: int = 7

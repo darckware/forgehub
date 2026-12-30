@@ -1653,7 +1653,8 @@ async def reconcile_message(demand_id: uuid.UUID, db: AsyncSession = Depends(get
         raise HTTPException(409, "The execution changed while reconciling; refresh before trying again")
     if not requires_reconciliation(demand):
         raise HTTPException(409, "Only an execution with an uncertain outcome can be reconciled")
-    if run.get("status") == "stale":
+    from app.core.proven_end import ended_proof
+    if run.get("status") == "stale" and ended_proof(run, run_id) is None:
         db.add(AuditEvent(entity_type="agent_demand", entity_id=demand.id, event_type="demand_reconciled",
                           actor=admin.username, payload={"run_id": demand.agent_run_id, "state": "stale"}))
         await db.commit()
@@ -3010,6 +3011,22 @@ async def _finalize_dispatch(
     run_status = run.get("status")
     await _revoke_dispatch_credential(db, locked, run_status or "failed")
     if run_status == "stale":
+        from app.core.proven_end import INTERRUPTED_ERROR, ended_proof, record_proven_end
+        proof = ended_proof(run, locked.agent_run_id)
+        if proof is not None:
+            # MSG-076: the host proves nothing of this run is left. It frees the agent as
+            # unfinished work; nothing runs again by itself.
+            agent = await db.get(Agent, locked.target_agent_id) if locked.target_agent_id else None
+            historical = locked.status == "archived" or locked.consolidated_into_id is not None
+            locked.dispatch_status = "failed"
+            await record_proven_end(db, locked, proof)
+            locked.dispatch_result = _format_execution_header(locked, agent.name if agent else "agent") + locked.dispatch_result
+            if historical:
+                locked.dispatch_error = INTERRUPTED_ERROR
+                locked.dispatch_deadline_at = None
+            else:
+                await _fail_dispatch(db, locked, INTERRUPTED_ERROR, title=f"Run interrupted: {locked.subject}")
+            return None
         # A missing process after runner recovery says nothing about earlier
         # effects. Preserve the attempt and require reconciliation before replay.
         await _fail_dispatch(db, locked, RECONCILIATION_REQUIRED_ERROR,
@@ -3261,7 +3278,8 @@ async def run_dispatch_completion_pass(db: AsyncSession) -> None:
                 await db.rollback()
                 continue
             reconciling = requires_reconciliation(demand)
-            if reconciling and run.get("status") == "stale":
+            from app.core.proven_end import ended_proof
+            if reconciling and run.get("status") == "stale" and ended_proof(run, run_id) is None:
                 # Still stale on the runner: keep uncertainty preserved without
                 # flooding AuditEvent every 30s. Only confirm_inactive resolves stale.
                 await db.commit()

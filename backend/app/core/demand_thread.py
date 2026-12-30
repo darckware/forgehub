@@ -24,6 +24,11 @@ def build_thread_prompt(demand: AgentDemand, command_text: str | None) -> str:
         if demand.decision_reason:
             note += f" Observação dele: {demand.decision_reason}"
         parts.append(note)
+    from app.core.proven_end import was_interrupted
+    if was_interrupted(demand):
+        parts.append("\nAtenção: a tentativa anterior desta mesma tarefa foi interrompida no meio e pode ter feito "
+                     "parte do trabalho. Antes de agir, verifique o que já existe (arquivos, commits, registros, "
+                     "mensagens enviadas); faça só o que falta e não repita nada já feito.")
     if command_text:
         parts.append(f"\nInstruction: {command_text}")
     return "\n".join(parts)

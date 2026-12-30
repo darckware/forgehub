@@ -526,6 +526,7 @@
       "demand_request_approval": "Aprovação solicitada",
       "demand_record_investigation": "Investigação registrada",
       "demand_confirm_inactive": "Execução confirmada como inativa",
+      "demand_run_end_proven": "Fim da execução comprovado pelo servidor",
       "demand_continuation_opened": "Continuação aberta",
       "demand_origin_verdict": "Checagem decidiu a origem"
     },

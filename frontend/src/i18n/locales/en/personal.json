@@ -526,6 +526,7 @@
       "demand_request_approval": "Approval requested",
       "demand_record_investigation": "Investigation recorded",
       "demand_confirm_inactive": "Run confirmed inactive",
+      "demand_run_end_proven": "Run proven ended by the host",
       "demand_continuation_opened": "Continuation opened",
       "demand_origin_verdict": "Check decided the original"
     },

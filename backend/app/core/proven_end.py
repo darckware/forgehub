@@ -1,0 +1,68 @@
+"""A run the host proves ended doesn't hold its agent forever (MSG-076, 30/12/2026).
+
+On 19/12 the bridge died for lack of memory and took two runs with it (#42693, #42694). Their
+outcome was unknown, so Aramis and Porthus stayed "busy" for nine days until someone looked.
+
+The bridge now proves the end: it restarted after the run began and no process of that run is left
+(host-bridge/run_liveness.py). What the run *did* stays unknown, so this never repeats nor
+continues it: the slot is freed, the evidence is recorded and the case is unfinished work, which
+the batch resolver (MSG-080) or Marcelo decides after checking what already happened. Without the
+proof, MSG-004 stands and the operator reconciles.
+"""
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+
+from app.core.config import settings
+from app.core.demand_workflow import record_transition
+from app.db.models.demand import AgentDemand
+from app.db.models.moodle_approval import MoodleApproval
+from app.db.models.task import TaskExecution
+
+# Free of "uncertain" and of "ended as 'stale'": the end is known, what it produced isn't.
+INTERRUPTED_ERROR = "The run was interrupted (the host bridge restarted) and is proven ended; check what it did before retrying."
+INTERRUPTED_NOTE = ("Execução interrompida: a ponte reiniciou e não há mais nenhum processo desta execução. "
+                    "O que ela chegou a fazer não foi registrado.")
+
+
+def ended_proof(run: dict, run_id: str | None) -> dict | None:
+    """The bridge's proof, only when it names this very run."""
+    proof = run.get("ended_proof") if settings.MESSAGE_PROVEN_END_ENABLED and run.get("status") == "stale" else None
+    if not isinstance(proof, dict) or not run_id or proof.get("run_id") != run_id:
+        return None
+    started, restarted = proof.get("run_started_at"), proof.get("bridge_started_at")
+    if not (isinstance(started, str) and isinstance(restarted, str) and started < restarted):
+        return None
+    return {key: str(proof.get(key))[:200] for key in
+            ("run_id", "method", "pid", "run_started_at", "bridge_started_at", "observed_at")}
+
+
+async def record_proven_end(db, demand: AgentDemand, proof: dict) -> None:
+    """State of the message, before the caller marks the failure. Caller holds the lock and commits."""
+    record_transition(db, demand, "run_end_proven", extra={
+        "evidence_ref": f"bridge:agent-runs/{proof['run_id']}", "proof": proof})
+    demand.scheduled_at = None
+    demand.task_execution_at = datetime.now(timezone.utc)
+    demand.dispatch_result = INTERRUPTED_NOTE
+    if demand.status == "archived" or demand.consolidated_into_id is not None:
+        return
+    demand.dispatch_outcome = "partial"  # unfinished work, with no continuation: done_by_id stays empty
+    demand.outcome_note = None
+    demand.done_by_id = None
+    if demand.task_execution_id is not None:
+        # The project's own flow decides from here, as after any failed execution.
+        execution = await db.get(TaskExecution, demand.task_execution_id)
+        if execution is not None and execution.status in ("pending", "running"):
+            execution.status, execution.outcome_summary = "failed", INTERRUPTED_NOTE
+            execution.finished_at = demand.task_execution_at
+        return
+    # An authorization was for that one run, which may have used it. The Moodle keeps its own state
+    # (a claimed proposal never runs twice).
+    if demand.requires_approval and demand.approval_status == "approved" and await db.scalar(
+            select(MoodleApproval.id).where(MoodleApproval.message_id == demand.id)) is None:
+        demand.approval_status = "pending"
+        demand.approved_content_hash = None
+
+
+def was_interrupted(demand) -> bool:
+    return INTERRUPTED_NOTE in (getattr(demand, "dispatch_result", None) or "")
