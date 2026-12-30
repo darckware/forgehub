@@ -1,0 +1,4 @@
+338c5c0fe49a91cd4e370bf0eb4bf0cb627f627c0b4f29f22d65fc2852622f4d  installers/windows/install-windows.ps1
+a1876e04a07d4a06b47c2d66f00f2ae691c5ef4cd2324ee63c7e2aad1a4ba402  installers/linux/install-linux.sh
+9042e62aca7cf4b66be103a0e895335ece5a23da7a211da0e970120a41ce494a  rollback/rollback-windows.ps1
+583915555577748da8d02971f94ff93bc35c4c391885098f9b6a74c254b5e538  rollback/rollback-linux.sh

@@ -15,7 +15,7 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 
 set -euo pipefail
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+export PATH="${PATH:-}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 INSTALLER_VERSION="1.0.0"
 TARGET_USER="darckware"
@@ -42,9 +42,11 @@ TMP_FILES=()
 
 cleanup() {
     local f
-    for f in "${TMP_FILES[@]:-}"; do
-        [ -n "$f" ] && rm -rf "$f" 2>/dev/null || true
-    done
+    if [ "${#TMP_FILES[@]}" -gt 0 ]; then
+        for f in "${TMP_FILES[@]}"; do
+            [ -n "$f" ] && rm -rf "$f" 2>/dev/null || true
+        done
+    fi
     AUTH_KEY=""
     USER_PASSWORD=""
     TAILSCALE_AUTHKEY=""
@@ -137,12 +139,14 @@ detect_os() {
     ADMIN_GROUP=""
 
     if [ -r "$RS_OS_RELEASE_FILE" ]; then
-        OS_ID="$(grep -E '^ID=' "$RS_OS_RELEASE_FILE" | head -n1 | cut -d= -f2- | tr -d '"'\''')"
-        OS_PRETTY="$(grep -E '^PRETTY_NAME=' "$RS_OS_RELEASE_FILE" | head -n1 | cut -d= -f2- | tr -d '"'\''')"
-        OS_ID_LIKE="$(grep -E '^ID_LIKE=' "$RS_OS_RELEASE_FILE" | head -n1 | cut -d= -f2- | tr -d '"'\''')"
+        OS_ID="$({ grep -E '^ID=' "$RS_OS_RELEASE_FILE" || true; } | head -n1 | cut -d= -f2- | tr -d '"'\''')"
+        OS_PRETTY="$({ grep -E '^PRETTY_NAME=' "$RS_OS_RELEASE_FILE" || true; } | head -n1 | cut -d= -f2- | tr -d '"'\''')"
+        OS_ID_LIKE="$({ grep -E '^ID_LIKE=' "$RS_OS_RELEASE_FILE" || true; } | head -n1 | cut -d= -f2- | tr -d '"'\''')"
     else
         OS_ID_LIKE=""
     fi
+    [ -n "$OS_ID" ] || OS_ID="unknown"
+    [ -n "$OS_PRETTY" ] || OS_PRETTY="Linux"
 
     case "$OS_ID" in
         ubuntu|debian)
