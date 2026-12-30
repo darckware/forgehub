@@ -73,15 +73,28 @@ def now_utc() -> datetime:
 
 def critical_reason(demand: AgentDemand) -> str | None:
     """Why approving this needs Marcelo (MSG-073), by code. What is ASKED counts: the subject and
-    the authorization asked (``outcome_note``), plus the hard subset of the body (deploy, push,
-    secrets, restart...); the whole body only when nothing was asked in words. Scanning every
-    body sent all 25 items of 28/12 to Marcelo for a word in a quoted log."""
-    from app.core.authorization_review import owner_reason
+    the authorization asked (``outcome_note``), plus the hard subset of the body (rm -r, drop
+    table, truncate...). Scanning every body sent all 25 items of 28/12 to Marcelo for a word in a
+    quoted log.
+
+    With nothing asked in words, the whole body is the ask only while the item waits for an
+    authorization. A failed Task retried runs the text it already ran with, and an incubation
+    received becomes an ordinary Task: neither grants anything new, and reading their prose word by
+    word kept 4 of the 5 items of 29/12 with him ("reset" in a list of findings, "não autoriza
+    exploração destrutiva"). Their body still counts for a destructive command, or a destructive
+    verb aimed at data."""
+    from app.core.authorization_review import _BODY_DESTRUCTIVE, _first_unnegated, _plain, owner_reason
     # Only a destructive action is critical (Marcelo, 29/12/2026: "somente me levar a tomada de decisão
     # para tarefas destrutivas"). Missions, ForgeHub's own actions and WhatsApp group items pass the
     # same destructive check; an agent_action's body (its SQL, its command) is always read.
     asked = bool((demand.outcome_note or "").strip())
-    return owner_reason(demand, routine=asked, hard_body=asked)
+    body_is_ask = not asked and demand.approval_status == "pending"
+    reason = owner_reason(demand, routine=not body_is_ask, hard_body=not body_is_ask)
+    if reason is None and not asked and not body_is_ask:
+        match = _first_unnegated(_BODY_DESTRUCTIVE, _plain(demand.body))
+        if match:
+            return f"a tarefa original tem ação reservada a você (\"{match[0][:60]}\")"
+    return reason
 
 
 def fingerprint(demand: AgentDemand) -> str:

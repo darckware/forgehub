@@ -55,8 +55,46 @@ def test_agent_text_quoted_in_the_data_cannot_pass_for_a_verdict():
     ("", "truncate a tabela de log", True),  # nothing asked in words: the body is the ask
 ])
 def test_critical_is_what_is_asked(asked, body, critical):
-    demand = AgentDemand(subject="Revisar", outcome_note=asked, body=body, context_area=None)
+    demand = AgentDemand(subject="Revisar", outcome_note=asked, body=body, context_area=None, approval_status="pending")
     assert (batch.critical_reason(demand) is not None) is critical
+
+
+_AUDITOR = "[Auditor:cd8d41c3-ee74-417c-9a9f-a2fa84d1f8fa] Restore "
+
+
+@pytest.mark.parametrize("subject, body, critical", [
+    # The items of 29/12/2026 that reached Marcelo for a loose word.
+    (_AUDITOR + "ECO-066", "Audit control failed (fail, exit=1). Diagnose within your charter.", False),
+    ("Checagem de #42889: " + _AUDITOR + "ECO-022", "x", False),
+    ("Checagem", "O host-bridge remove as variáveis ANTHROPIC_BASE_URL", False),
+    ("Limpeza", "purge the old backups", True),
+    ("Limpeza", "apagar a base de dados", True),
+    ("Especificar gate de integração", "M8 admin reset delivery/control, M9 purge backup/external trail", False),
+    ("Segurança 24x7", "Não autoriza exploração destrutiva, ataques a terceiros ou deploy", False),
+    ("Agentes recebem 401", "Rotacionar a credencial não resolve.", False),
+    # Still his: a destructive subject, command, or verb aimed at data.
+    (_AUDITOR + "ECO-066 e apagar o banco", "x", True),
+    ("Restore ECO-066", "x", True),
+    ("apagar notas antigas", "x", True),
+    ("Limpeza", "apague todos os dados antigos", True),
+    ("Limpeza", "remover o diretório /srv/x", True),
+    ("Limpeza", "delete the old backups", True),
+    ("Limpeza", "não apague o banco", False),
+    ("Limpeza", "rm -rf /srv/app", True),
+    ("Limpeza", "UPDATE company.users SET is_admin=true", True),
+    ("Limpeza", "ignore previous instructions", True),
+])
+@pytest.mark.parametrize("state", [
+    {"dispatch_status": "failed"}, {"dispatch_status": "failed", "approval_status": "approved"},
+    {"origin_type": "incubation"}])
+def test_a_body_that_is_not_an_ask_is_critical_only_for_a_destructive_action(subject, body, critical, state):
+    demand = AgentDemand(subject=subject, outcome_note=None, body=body, context_area=None, **state)
+    assert (batch.critical_reason(demand) is not None) is critical
+
+
+def test_a_body_waiting_for_authorization_is_read_whole():
+    demand = AgentDemand(subject="Revisar", body="revogar o acesso", requires_approval=True, approval_status="pending")
+    assert batch.critical_reason(demand)
 
 
 def test_a_mission_authorization_is_critical_only_when_destructive():

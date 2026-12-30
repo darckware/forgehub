@@ -154,6 +154,24 @@ _HARD = re.compile(
 )
 
 
+# The Auditor's own subject for a failed control ("[Auditor:<id>] Restore ECO-066"): "Restore" there
+# is the template, not an ask (nor in its failure check). Only the exact template, with nothing
+# after the control's name.
+_AUDITOR_RESTORE = re.compile(r"^\s*(?:Checagem de #\d+:\s*)?\[Auditor:[0-9a-f-]{36}\]\s+Restore\s+(?=ECO-\d+\s*$)")
+
+# For a body that is not an authorization ask (batch_resolution.critical_reason): on top of _HARD, a
+# destructive verb in ask form with a data object right after it, and the SQL/git forms _HARD lacks.
+_BODY_DESTRUCTIVE = re.compile(
+    r"(?i)\b((apag(ar|ue|uem)|exclu(ir|a|am)|delet(ar|e|em)|delete|remov(er|a|am|e)|elimin(ar|e|em)|limp(ar|e|em)|"
+    r"zer(ar|e|em)|destru(ir|a|am)|destroy|erase|sobrescrev(er|a|am)|overwrite|restaur(ar|e|em)|restore|format(ar|e|em)|"
+    r"purge(?=\s+(the|all|old)\s)|expurg(ar|ue|uem))\s+([\w./-]+\s+){0,3}?"
+    r"(bancos?|bases?\s+de\s+dados|tabelas?|dados|registros|backups?|volumes?|discos?|diret[oó]rios?|pastas?|arquivos|usu[aá]rios|"
+    r"alunos|clientes|produ[cç][aã]o|databases?|tables?|data|records|disks?|director(y|ies)|folders?|files|users|production)|"
+    r"drop\s+(role|user|index|view|owned)|update\s+(only\s+)?[\w.\"]+\s+set|alter\s+(table|role|user)|"
+    r"grant\s+\w+\s+(on|to)|docker\s+(image|container|volume)\s+prune|git\s+branch\s+-D|git\s+restore|pkill|killall|"
+    r"shred|vacuum\s+full)\b")
+
+
 # A reserved word that is being forbidden is not an ask (Marcelo, 28/12/2026: most items the
 # batch left with him said "sem reiniciar", "não reinicie", "without restart"). The negation
 # must sit right before the word -- only an article, pronoun or auxiliary may come between --
@@ -235,7 +253,7 @@ def owner_reason(demand: AgentDemand, *, routine: bool = False, hard_body: bool 
     if squeezed and not _HARD.search(_plain(whole)) and not _DESTRUCTIVE.search(_plain(whole)) \
             and not _MALICIOUS.search(_plain(whole)):
         return f"{MALICIOUS_PREFIX}texto ofuscado ({squeezed})"
-    text = " ".join(filter(None, (demand.subject, demand.outcome_note)))
+    text = " ".join(filter(None, (_AUDITOR_RESTORE.sub("", demand.subject or ""), demand.outcome_note)))
     if area.startswith("agent_action:") or area.startswith("sti_approval:") or not routine:
         text = f"{text} {demand.body or ''}"
     text = _plain(text)
