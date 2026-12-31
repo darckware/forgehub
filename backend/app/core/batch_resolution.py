@@ -100,6 +100,17 @@ def critical_reason(demand: AgentDemand) -> str | None:
     return reason
 
 
+async def owner_only_reason(db: AsyncSession, demand: AgentDemand) -> str | None:
+    """``critical_reason``, except that a check that only investigates isn't judged by the words it
+    quotes from the original (MSG-088): #43104 was held for "rotacionar a credencial não resolve".
+    Malicious text in it still goes to Marcelo: it could steer the agent that reads it."""
+    from app.core.authorization_review import malicious_reason
+    from app.core.demand_failure_check import is_investigation_only
+    if await is_investigation_only(db, demand):
+        return malicious_reason(demand)
+    return critical_reason(demand)
+
+
 def fingerprint(demand: AgentDemand) -> str:
     """What a decision depends on: if any of it changed, the batch's verdict is stale."""
     parts = [demand.status, demand.origin_type, demand.dispatch_status, demand.approval_status,
@@ -224,7 +235,7 @@ async def _item_block(db: AsyncSession, kind: str, demand: AgentDemand, names: d
     escalated = await db.scalar(select(AuditEvent.payload["why"].astext).where(
         AuditEvent.entity_type == "agent_demand", AuditEvent.entity_id == demand.id,
         AuditEvent.event_type == "demand_auth_review_escalated").order_by(AuditEvent.created_at.desc()).limit(1))
-    critical = critical_reason(demand)
+    critical = await owner_only_reason(db, demand)
     lines = [f"### #{demand.number} ({kind})",
              f"Executor: {names.get(demand.target_agent_id, '?')} · Remetente: {names.get(demand.from_agent_id, demand.from_agent or '?')}"
              f" · Criada: {demand.created_at:%d/%m/%Y %H:%M} · Situação: {demand.dispatch_status or 'sem execução'}"
@@ -423,7 +434,7 @@ async def _held_for_owner(db: AsyncSession, demand: AgentDemand) -> str | None:
     from app.core.demand_workflow import source_authorization_missing
     if demand.approval_status == "rejected":
         return "já foi recusada"
-    critical = critical_reason(demand)
+    critical = await owner_only_reason(db, demand)
     if critical:
         return f"crítica ({critical})"
     from app.core.proven_end import authorization_used_by_owner

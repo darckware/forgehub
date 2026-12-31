@@ -293,12 +293,8 @@ _STI_DESTRUCTIVE = re.compile(
 )
 
 
-def owner_reason(demand: AgentDemand, *, routine: bool = False, hard_body: bool = False) -> str | None:
-    """Why only Marcelo may decide this item, decided by code; None otherwise.
-
-    The body is scanned too, except for a routine run: its body is the routine's standing
-    instructions, full of these words, and scanning it would send every routine to Marcelo."""
-    area = demand.context_area or ""
+def malicious_reason(demand: AgentDemand) -> str | None:
+    """What in this item reads as malicious or obfuscated, anywhere in it, quoted text included."""
     malicious = _first_unnegated(_MALICIOUS, _plain(" ".join(filter(None, (
         demand.subject, demand.outcome_note, demand.body, demand.dispatch_result)))))
     if malicious:
@@ -311,6 +307,18 @@ def owner_reason(demand: AgentDemand, *, routine: bool = False, hard_body: bool 
     if squeezed and not _HARD.search(_plain(whole)) and not _DESTRUCTIVE.search(_plain(whole)) \
             and not _MALICIOUS.search(_plain(whole)):
         return f"{MALICIOUS_PREFIX}texto ofuscado ({squeezed})"
+    return None
+
+
+def owner_reason(demand: AgentDemand, *, routine: bool = False, hard_body: bool = False) -> str | None:
+    """Why only Marcelo may decide this item, decided by code; None otherwise.
+
+    The body is scanned too, except for a routine run: its body is the routine's standing
+    instructions, full of these words, and scanning it would send every routine to Marcelo."""
+    area = demand.context_area or ""
+    malicious = malicious_reason(demand)
+    if malicious:
+        return malicious
     text = " ".join(filter(None, (_AUDITOR_RESTORE.sub("", demand.subject or ""), demand.outcome_note)))
     if area.startswith("agent_action:") or area.startswith("sti_approval:") or not routine:
         text = f"{text} {demand.body or ''}"
