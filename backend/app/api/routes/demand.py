@@ -935,6 +935,7 @@ async def receive_incubation(
     # _fill_incubation_defaults).
     if demand.scheduled_at is None and demand.dispatch_status is None:
         demand.scheduled_at = datetime.now(timezone.utc)
+    _hold_release_for_owner(demand)
     await db.commit()
     await db.refresh(demand)
     return demand

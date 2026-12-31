@@ -97,6 +97,18 @@ async def approver_of(db, demand) -> str:
     return "o ForgeHub" if actor.startswith("system") else "o Marcelo"
 
 
+async def _approved_by_owner(db, demand) -> bool:
+    """The configured owner himself: another admin, an agent or no record at all is not him."""
+    import uuid
+    from app.core.config import settings
+    from app.db.models.user import User
+    try:
+        owner = await db.get(User, uuid.UUID(settings.MOODLE_APPROVAL_OWNER_ID))
+    except ValueError:
+        return False
+    return owner is not None and await _last_approver(db, demand) == owner.username
+
+
 async def release_line(db, demand) -> str:
     """What this run may do about merge, push and deploy, said in every dispatch: only Marcelo
     releases them (MSG-090). From the record of who approved or asked, never from the text."""
@@ -104,9 +116,7 @@ async def release_line(db, demand) -> str:
     by_owner = (demand.requested_by or "").startswith("owner:")
     if demand.requires_approval and demand.approval_status == "approved" \
             and demand.approved_content_hash == approval_fingerprint(demand):
-        actor = await _last_approver(db, demand)
-        # No record of who approved is not his approval.
-        by_owner = by_owner or bool(actor and not actor.startswith(("agent:", "system")))
+        by_owner = by_owner or await _approved_by_owner(db, demand)
     if by_owner:
         return ("\n\nMerge, push e deploy (regra MSG-090): esta tarefa foi pedida ou autorizada pelo Marcelo. Faça-os só "
                 "se o pedido os inclui claramente, e só no que ele descreve; senão, peça a autorização dele.")

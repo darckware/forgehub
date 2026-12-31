@@ -207,6 +207,10 @@ async def _decide_approval(
 async def create_audit_event(
     payload: AuditEventCreate, db: AsyncSession = Depends(get_db)
 ) -> AuditEvent:
+    # Who authorized a task is read from its events (MSG-076, MSG-088, MSG-090): only ForgeHub writes
+    # them, or any caller could sign one as Marcelo (review 30/12/2026).
+    if payload.entity_type.strip().lower() == "agent_demand" or payload.event_type.strip().lower().startswith("demand_"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="A message's history is written only by ForgeHub")
     event = AuditEvent(**payload.model_dump())
     db.add(event)
     await db.commit()

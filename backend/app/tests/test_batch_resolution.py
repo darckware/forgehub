@@ -781,6 +781,9 @@ async def test_the_batch_never_releases_a_merge_or_deploy(world, only_these, nee
     ("Correção", "Corrija e faça merge e deploy.", True), ("[Deploy] ForgeHub SemVer", "x", True),
     ("x", "- git push origin main", True), ("x", "Publicar o commit abc em produção", True),
     ("x", "rode ./scripts/deploy.sh", True), ("x", "Faça commit, push e o deploy", True),
+    ("x", "Rode o deploy", True), ("x", "Aplique em produção", True), ("x", "Publique a versão", True), ("x", "Implante o sistema", True),
+    ("x", "docker compose up -d --build", True), ("x", "Deploy para produção", True),
+    ("x", "o deploy foi feito em produção ontem", False), ("x", "O merge já está na main", False), ("x", "Deploy já feito em produção", False),
     ("x", "Não faça merge nem deploy.", False), ("x", "- Merge, push, deploy e reinício: nenhum.", False),
     ("x", "Eu reviso antes do merge.", False), ("x", "- Merge pendente: depende da aprovação", False),
     ("x", "git merge-base main HEAD", False), ("x", "conferir a deploy key", False), ("x", "publicar o guia", False),
@@ -806,9 +809,14 @@ async def test_a_task_that_orders_a_deploy_waits_for_marcelo(world):
 
 @pytest.mark.parametrize("actor, requested_by, released", [
     ("marcelo", "agent:asker", True), ("agent:porthus", "agent:asker", False), ("system:message_batch_resolution", "agent:asker", False),
-    (None, "agent:asker", False), (None, "owner:marcelo", True),
+    (None, "agent:asker", False), (None, "owner:marcelo", True), ("outro.admin", "agent:asker", False),
 ])
-async def test_every_run_is_told_who_released_merge_and_deploy(world, actor, requested_by, released):
+async def test_every_run_is_told_who_released_merge_and_deploy(world, monkeypatch, actor, requested_by, released):
+    from app.db.models.user import User
+    async with AsyncSessionLocal() as db:
+        owner = await db.scalar(select(User).where(User.is_admin.is_(True)).limit(1))
+    monkeypatch.setattr(settings, "MOODLE_APPROVAL_OWNER_ID", str(owner.id))
+    actor = owner.username if actor == "marcelo" else actor
     from app.core.demand_workflow import approval_fingerprint, record_transition
     from app.core.proven_end import release_line
     demand = await _waiting(world, "fazer o deploy")
@@ -819,3 +827,30 @@ async def test_every_run_is_told_who_released_merge_and_deploy(world, actor, req
             record_transition(db, row, "approve", actor=actor)
         await db.commit()
         assert ("autorizada pelo Marcelo" in await release_line(db, row)) is released
+
+
+async def test_receiving_an_incubation_that_orders_a_deploy_waits_for_marcelo(world):
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
+    async with AsyncSessionLocal() as db:
+        row = AgentDemand(from_agent="asker", from_agent_id=world["asker"], target_agent_id=world["asker"], subject="Ideia",
+                          body="Faça o deploy da correção.", origin_type="incubation", working_path="/srv/forgehub-test/a")
+        db.add(row)
+        await db.commit()
+        slug = (await db.get(Agent, world["asker"])).profile_slug
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test",
+                           headers={"X-Bridge-Token": settings.CHAT_BRIDGE_TOKEN}) as client:
+        answer = await client.post(f"/api/v1/demands/{row.id}/incubation:receive", params={"agent": slug})
+    assert answer.status_code == 200, answer.text
+    task = await _get(AgentDemand, row.id)
+    assert (task.origin_type, task.requires_approval, task.approval_status) == ("task", True, "pending")
+
+
+@pytest.mark.parametrize("entity, event", [("agent_demand", "x"), ("Agent_Demand ", "x"), ("task", "demand_approve")])
+async def test_nobody_signs_a_message_history_by_hand(admin_headers, entity, event):
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=admin_headers) as client:
+        answer = await client.post("/api/v1/governance/audit-events", json={
+            "entity_type": entity, "entity_id": str(uuid.uuid4()), "event_type": event, "actor": "marcelo"})
+    assert answer.status_code == 403
