@@ -1134,7 +1134,9 @@ async def dispatch_queue(limit: int = Query(100, ge=1, le=300), db: AsyncSession
     queued_filter = (
         AgentDemand.scheduled_at.isnot(None), AgentDemand.dispatch_status.is_(None),
         AgentDemand.agent_run_id.is_(None), AgentDemand.target_agent_id.isnot(None),
-        AgentDemand.origin_type == "task", AgentDemand.status != "archived")
+        AgentDemand.origin_type == "task", AgentDemand.status != "archived",
+        # What waits for an authorization is in Aprovações, not in line to run (MSG-089).
+        or_(AgentDemand.requires_approval.is_(False), AgentDemand.approval_status == "approved"))
     # Plan every due item (the pass reorders by priority, so cutting before
     # planning could hide a review that runs first); cut only what is shown.
     due = list((await db.scalars(select(AgentDemand).where(*queued_filter, AgentDemand.scheduled_at <= now)

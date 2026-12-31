@@ -35,14 +35,14 @@ it("keeps a failed attempt in execution, exposes its reason and recovery, then m
   state.rows = [item];
   const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={["/demands?message=42"]}>{children}</MemoryRouter></QueryClientProvider>;
   const view = render(<DemandsPage />, { wrapper });
-  fireEvent.click(screen.getByRole("button", { name: /^Execução/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Em aberto/ }));
   expect(screen.queryByRole("button", { name: /^Falhas/ })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Dartan.*Aguardando correção/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Dartan.*Aguardando correção/ }));
   expect(screen.getByText(item.dispatch_error!)).toBeInTheDocument();
   expect(screen.getByText("Trabalho parcial")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Clean up Execução" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Reprocess all in Execução" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Clean up Em aberto" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Reprocess all in Em aberto" })).toBeInTheDocument();
   state.rows = [{ ...item, dispatch_status: "completed", dispatch_error: null }];
   view.rerender(<DemandsPage />);
   expect(screen.queryByRole("button", { name: /Dartan.*Aguardando correção/ })).not.toBeInTheDocument();
@@ -76,8 +76,8 @@ function openLabels() {
 it("keeps executor waits only in the existing Execution folder with tags in row and reading pane", () => {
   state.rows = [labelItem({ message_labels: ["awaiting_executor", "quota_unavailable"], execution_wait_reason: "quota", classification_summary: "A autorização está preservada; aguardando cota." })];
   openLabels();
-  const execution = screen.getByRole("button", { name: /^Execução/ });
-  expect(execution).toHaveTextContent("1");
+  const execution = screen.getByRole("button", { name: /^Em aberto/ });
+  expect(execution).toHaveTextContent("1 · 0 rodando");
   expect(screen.getByRole("button", { name: /^Entrada/ })).not.toHaveTextContent("1");
   expect(screen.getByRole("button", { name: /^Saída/ })).not.toHaveTextContent("1");
   fireEvent.click(execution);
@@ -114,7 +114,7 @@ it("links a correction decision from Execução to the same demand in Decisões"
   });
   state.rows = [failed];
   openLabels();
-  fireEvent.click(screen.getByRole("button", { name: /^Execução/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Em aberto/ }));
   fireEvent.click(screen.getByRole("button", { name: /Athos.*Restore ECO-054/ }));
   const links = screen.getAllByRole("link", { name: "Mensagens · Decisões das tarefas · Decisões" });
   expect(links).toHaveLength(2);

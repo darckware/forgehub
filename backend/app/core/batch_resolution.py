@@ -286,6 +286,10 @@ RULES = """Regras do Marcelo que já valem (não pergunte de novo):
 - Pedido repetido (mesma rotina, mesmo assunto ainda aberto em outro item) se arquiva apontando o item
   que fica. Trabalho já feito em outro item se arquiva citando onde foi feito.
 - Checagem de falha só investiga: pode seguir.
+- "reply_overdue": a execução terminou há mais de 24 h esperando uma resposta. Veja se ela chegou ou se ainda
+  faz sentido. Já respondida, resolvida em outro item ou impossível: ARQUIVAR dizendo por quê. Se só o Marcelo
+  pode responder: MARCELO com a pergunta dele, mesmo não sendo destrutivo. APROVAR não vale aqui. Se ainda vale
+  esperar, deixe sem linha.
 - "Execução interrompida": o que ela fez não foi registrado. Verifique os efeitos (arquivos, commits,
   registros, envios) antes de decidir: já feito se arquiva; APROVAR só se faltar algo.
 - Incubação é decidida por você neste lote (Marcelo, 29/12/2026): RECEBER se ainda vale e não está

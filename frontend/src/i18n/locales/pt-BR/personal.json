@@ -541,13 +541,14 @@
       "incubation": "Incubações",
       "tasks": "Decisões das tarefas"
     },
+    "waitingCheck": "Espera a checagem #{{number}}",
     "progress": {
       "running": "Executando",
       "queued": "Na fila",
       "unscheduled": "Sem data para rodar"
     },
     "tabDescriptions": {
-      "tasks": "O que está executando, na fila ou aguardando com data para seguir sozinho. Tarefas encerradas ficam em Mensagens.",
+      "tasks": "O que está executando ou na fila para rodar, e o que aguarda algo para seguir. Tarefas encerradas ficam em Mensagens.",
       "decisions": "Só o que está travado e depende de você, com o motivo. Use Analisar para ver o contexto e o que cada ação faz. Aprovações e perguntas têm os próprios cartões.",
       "incubation": "Decida quais ideias devem virar tarefas, aguardar uma nova data ou ser descartadas.",
       "approvals": "Só o que espera a sua autorização: tarefas que pedem aprovação, aprovações Moodle, decisões de missão e conclusões de tarefas de projeto. Falhas de execução ficam em Travadas.",
@@ -694,6 +695,7 @@
       "retry_limit": "Limite de tentativas",
       "quota_reset_unknown": "Cota sem reset conhecido",
       "quota_not_resumed": "Cota não retomou",
+      "reply_overdue": "Resposta que não chegou",
       "queue_stuck": "Fila travada",
       "incubation_overdue": "Incubação vencida",
       "approval_pending": "Aguardando aprovação",
@@ -741,6 +743,7 @@
         "retry_limit": "A execução falhou e o limite de tentativas foi atingido. Só uma nova autorização permite tentar de novo.",
         "quota_reset_unknown": "O agente bateu no limite de cota e o provedor não informou quando volta. Nada retoma sozinho.",
         "quota_not_resumed": "O horário de reset da cota passou e a tarefa não foi retomada (tarefa protegida, contexto alterado ou sem evidência da execução).",
+        "reply_overdue": "A execução terminou há mais de 24 horas esperando uma resposta. O ForgeHub não liga a resposta a esta tarefa sozinho: alguém precisa ver se ela já chegou ou se ainda faz sentido.",
         "queue_stuck": "A tarefa está na fila há mais de 30 minutos e não começou.",
         "incubation_overdue": "O dono foi chamado a decidir esta incubação há mais de 3 dias e não decidiu.",
         "approval_pending": "Nada roda até você aprovar ou recusar.",

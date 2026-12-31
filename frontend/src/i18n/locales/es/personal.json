@@ -541,13 +541,14 @@
       "incubation": "Incubaciones",
       "tasks": "Decisiones de las tareas"
     },
+    "waitingCheck": "Espera la verificación #{{number}}",
     "progress": {
       "running": "Ejecutando",
       "queued": "En cola",
       "unscheduled": "Sin fecha para ejecutarse"
     },
     "tabDescriptions": {
-      "tasks": "Lo que se está ejecutando, en cola o esperando con fecha para seguir solo. Las tareas cerradas quedan en Mensajes.",
+      "tasks": "Lo que se está ejecutando o en cola para ejecutarse, y lo que espera algo para seguir. Las tareas terminadas quedan en Mensajes.",
       "decisions": "Solo lo que está trabado y depende de usted, con el motivo. Use Analizar para ver el contexto y qué hace cada acción. Aprobaciones y preguntas tienen sus propias tarjetas.",
       "incubation": "Decide qué ideas deben convertirse en tareas, esperar una nueva fecha o descartarse.",
       "approvals": "Solo lo que espera tu autorización: tareas que piden aprobación, aprobaciones Moodle, decisiones de misión y conclusiones de tareas de proyecto. Los fallos de ejecución están en Trabadas.",
@@ -694,6 +695,7 @@
       "retry_limit": "Límite de intentos",
       "quota_reset_unknown": "Cuota sin reinicio conocido",
       "quota_not_resumed": "La cuota no se retomó",
+      "reply_overdue": "Respuesta que no llegó",
       "queue_stuck": "Cola trabada",
       "incubation_overdue": "Incubación vencida",
       "approval_pending": "Esperando aprobación",
@@ -741,6 +743,7 @@
         "retry_limit": "La ejecución falló y se alcanzó el límite de intentos. Solo una nueva autorización permite reintentar.",
         "quota_reset_unknown": "El agente llegó al límite de cuota y el proveedor no informó cuándo vuelve. Nada se retoma solo.",
         "quota_not_resumed": "Pasó la hora de reinicio de la cuota y la tarea no se retomó (tarea protegida, contexto cambiado o sin evidencia de la ejecución).",
+        "reply_overdue": "La ejecución terminó hace más de 24 horas esperando una respuesta. ForgeHub no vincula la respuesta a esta tarea por sí solo: alguien debe ver si ya llegó o si aún tiene sentido.",
         "queue_stuck": "La tarea lleva más de 30 minutos en cola y no empezó.",
         "incubation_overdue": "Se pidió al dueño decidir esta incubación hace más de 3 días y no decidió.",
         "approval_pending": "Nada se ejecuta hasta que usted apruebe o rechace.",

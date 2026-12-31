@@ -39,7 +39,7 @@ const TAB_FILTER_PREFIX: Partial<Record<WorkTab, string>> = { tasks: "work", dec
 type MoodleApprovalsSummary = { items: MoodleApproval[] };
 type BriefRef = { id: string; number: number; subject: string; status: string; dispatch_status: string | null };
 export type StuckReason = "uncertain_run" | "failure_unresolved" | "retry_limit" | "quota_reset_unknown" | "quota_not_resumed"
-  | "queue_stuck" | "incubation_overdue" | "approval_pending" | "blocking_question";
+  | "queue_stuck" | "incubation_overdue" | "approval_pending" | "blocking_question" | "reply_overdue";
 /** GET /demands/{id}/brief: rule-based "Analisar" (2026-11-19). */
 export interface TaskBrief {
   id: string; number: number;

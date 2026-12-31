@@ -86,6 +86,7 @@ export function SimpleDemandGroup<T>({
   icon: Icon,
   label,
   count,
+  countLabel,
   active,
   expanded,
   onToggleExpanded,
@@ -100,6 +101,8 @@ export function SimpleDemandGroup<T>({
   icon: ComponentType<{ className?: string }>;
   label: string;
   count: number;
+  /** What the number means when it isn't obvious, shown instead of it ("2 · 0 rodando"). */
+  countLabel?: string;
   active: boolean;
   /** Controlled -- lifted to DemandsPage so the toolbar's expand/collapse-
    * all toggle can drive every top-level group at once (2026-07-25). */
@@ -143,7 +146,7 @@ export function SimpleDemandGroup<T>({
           {expanded ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
           <Icon className="h-3.5 w-3.5 shrink-0" />
           <span className="flex-1 truncate font-medium">{label}</span>
-          {count > 0 && <span className="text-[10px] text-muted-foreground">{count}</span>}
+          {count > 0 && <span className="shrink-0 text-[10px] text-muted-foreground">{countLabel ?? count}</span>}
         </button>
         <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100">
           {onReprocess && (

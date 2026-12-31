@@ -35,6 +35,7 @@ RECOMMENDATION = {
     "quota_not_resumed": ("authorize_retry", "archive"),
     "incubation_overdue": ("approve", "postpone", "drop"),
     "approval_pending": ("approve", "reject"),
+    "reply_overdue": ("archive", "continue"),
     "queue_stuck": (),
     "blocking_question": (),
 }

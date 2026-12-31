@@ -854,3 +854,25 @@ async def test_nobody_signs_a_message_history_by_hand(admin_headers, entity, eve
         answer = await client.post("/api/v1/governance/audit-events", json={
             "entity_type": entity, "entity_id": str(uuid.uuid4()), "event_type": event, "actor": "marcelo"})
     assert answer.status_code == 403
+
+
+async def test_the_batch_closes_a_reply_that_never_came_but_never_reruns_it(world, only_these):
+    """MSG-089: a run that ended waiting for an answer over a day ago."""
+    from datetime import timedelta
+    async with AsyncSessionLocal() as db:
+        rows = [AgentDemand(from_agent="asker", from_agent_id=world["asker"], target_agent_id=world["asker"], subject="Esperar resposta",
+                            body="b", origin_type="task", working_path="/srv/forgehub-test/a", dispatch_status="completed",
+                            dispatch_outcome="waiting_reply", outcome_note="a resposta do Hephaestus", dispatch_attempts=1,
+                            task_execution_at=datetime.now(timezone.utc) - timedelta(hours=30)) for _ in range(2)]
+        db.add_all(rows)
+        await db.commit()
+    only_these["items"] = [r.id for r in rows]
+    async with AsyncSessionLocal() as db:
+        task = await batch.start_batch(db, actor="user:marcelo")
+        assert "reply_overdue" in task.body.split("<<<dados>>>", 2)[-1]
+    await _finish(task.id, f"#{rows[0].number}: ARQUIVAR -- respondida em outro item\n#{rows[1].number}: APROVAR -- segue")
+    async with AsyncSessionLocal() as db:
+        await batch.run_batch_resolution(db)
+    assert (await _get(AgentDemand, rows[0].id)).status == "archived"
+    kept = await _get(AgentDemand, rows[1].id)
+    assert (kept.status, kept.dispatch_status, kept.scheduled_at) == ("new", "completed", None)

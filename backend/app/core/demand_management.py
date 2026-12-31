@@ -18,6 +18,7 @@ from app.core.partial_continuation import waiting_continuation_sql
 QUEUE_STUCK_AFTER = timedelta(minutes=30)
 QUOTA_STUCK_AFTER = timedelta(minutes=30)
 INCUBATION_STUCK_AFTER = timedelta(days=3)
+REPLY_STUCK_AFTER = timedelta(hours=24)
 
 WORK_VIEWS = ("stuck", "decision", "approvals_queue", "processing", "waiting", "resolved", "attention", "approval", "incubation", "failed", "queued", "running", "completed", "archived")
 # "decisions": tasks and incubations together, Moodle messages left to their own flow.
@@ -105,7 +106,9 @@ def stuck_wait_sql(demand=AgentDemand):
       waiting (protected work, context changed or no run evidence);
     - queue: a due Task not started QUEUE_STUCK_AFTER after its time (busy
       agent, dependency, capacity, unavailable executor);
-    - incubation: its owner was asked to decide INCUBATION_STUCK_AFTER ago.
+    - incubation: its owner was asked to decide INCUBATION_STUCK_AFTER ago;
+    - reply: the run ended waiting for an answer REPLY_STUCK_AFTER ago. Nothing links the answer to
+      it, so it stayed "waiting" for good (#42832 for 8 days, MSG-089).
     Moodle messages keep their own flow and are left out.
     """
     now = func.now()
@@ -117,8 +120,17 @@ def stuck_wait_sql(demand=AgentDemand):
         ~agent_running_sql(demand))
     incubation = and_(demand.origin_type == "incubation", demand.incubation_state == "decision_pending",
         demand.matures_at <= now - INCUBATION_STUCK_AFTER)
+    from app.core.demand_continuity import PRIVATE_AREA_PREFIXES, PRIVATE_CHANNELS
+    # A private flow, a mission or a project task ("factory") closes its own waits, and a private text
+    # goes to no other agent. A restored item waits for an authorization to run again, not for the reply.
+    reply = and_(demand.origin_type == "task", demand.dispatch_status == "completed", demand.dispatch_outcome == "waiting_reply",
+        func.coalesce(demand.task_execution_at, demand.updated_at) <= now - REPLY_STUCK_AFTER,
+        or_(demand.requires_approval.is_(False), demand.approval_status == "approved"),
+        func.coalesce(demand.channel, "").notin_([*sorted(PRIVATE_CHANNELS), "factory"]),
+        *(~func.coalesce(demand.context_area, "").startswith(p) for p in (*PRIVATE_AREA_PREFIXES, "mission:")),
+        ~blocking_question_sql(demand))
     return and_(demand.status != "archived", demand.consolidated_into_id.is_(None), _not_moodle(demand),
-                or_(quota, queue, incubation))
+                or_(quota, queue, incubation, reply))
 
 
 def blocking_question_sql(demand=AgentDemand):
@@ -148,6 +160,8 @@ def operator_state_sql():
         # attempt never takes it off the operator's desk. A proven resolution
         # archives the message, which the first branch already covers.
         (human_failure_sql(),"decision"),
+        # Its check is open: it waits, nothing runs (#43005 counted as in progress, MSG-089).
+        (and_(AgentDemand.dispatch_status=="failed",active_failure_check_sql()),"waiting"),
         (analyzed("resolved"),"resolved"),(analyzed("waiting"),"waiting"),
         (AgentDemand.dispatch_status=="completed","resolved"),
         (AgentDemand.origin_type=="incubation","waiting"),else_="processing")
@@ -203,7 +217,17 @@ def view_filter(view, state, *, operator=None, demand=AgentDemand, question=None
 
 
 STUCK_REASONS = ("uncertain_run", "failure_unresolved", "retry_limit", "quota_reset_unknown",
-                 "quota_not_resumed", "queue_stuck", "incubation_overdue", "approval_pending", "blocking_question")
+                 "quota_not_resumed", "queue_stuck", "incubation_overdue", "approval_pending", "blocking_question", "reply_overdue")
+
+
+def _reply_overdue(demand, now) -> bool:
+    from app.core.demand_continuity import PRIVATE_AREA_PREFIXES, PRIVATE_CHANNELS
+    ended = demand.task_execution_at or demand.updated_at
+    return bool(demand.origin_type == "task" and demand.dispatch_status == "completed"
+                and demand.dispatch_outcome == "waiting_reply" and ended and ended <= now - REPLY_STUCK_AFTER
+                and (not demand.requires_approval or demand.approval_status == "approved")
+                and (demand.channel or "") not in {*PRIVATE_CHANNELS, "factory"}
+                and not (demand.context_area or "").startswith((*PRIVATE_AREA_PREFIXES, "mission:")))
 
 
 async def stuck_reason(db, demand, *, blocked_question=False, direct_moodle=False, wait_summary=None, now=None):
@@ -251,6 +275,8 @@ async def stuck_reason(db, demand, *, blocked_question=False, direct_moodle=Fals
     if (demand.origin_type == "incubation" and demand.incubation_state == "decision_pending"
             and demand.matures_at and demand.matures_at <= now - INCUBATION_STUCK_AFTER):
         return out("incubation_overdue", demand.matures_at)
+    if _reply_overdue(demand, now):
+        return out("reply_overdue", demand.task_execution_at or demand.updated_at, detail=demand.outcome_note)
     return None
 
 
@@ -353,7 +379,11 @@ async def work_item(db, demand, state, wait_summary=None):
     operator=await db.scalar(select(operator_state_sql()).select_from(AgentDemand).where(AgentDemand.id==demand.id))
     stuck = await stuck_reason(db, demand, blocked_question=blocked_question, direct_moodle=direct_moodle,
                                wait_summary=wait_summary)
+    open_check = await db.scalar(select(AgentDemand.number).where(AgentDemand.failure_check_source_id == demand.id,
+        AgentDemand.status != "archived", or_(AgentDemand.dispatch_status.is_(None),
+            AgentDemand.dispatch_status.notin_(("completed", "failed")))).limit(1)) if demand.dispatch_status == "failed" else None
     return {**DemandOut.model_validate(demand).model_dump(mode="json"), "work_state": state, "stuck": stuck,
+        "waiting_check_number": open_check,
         "operator_state":operator,"display_context":display_context(demand),
         "analysis":{k:getattr(analysis,k) for k in ("category","summary","reason","recommendation",
             "proposed_action","related_message_id","evidence_refs","analyzed_at","applied_action")} if analysis else None,
