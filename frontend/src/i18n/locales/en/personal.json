@@ -555,6 +555,7 @@
       "queue": "The order tasks will run in: what is running now, then the queue in the dispatcher's own order and rules (authorization reviews first, one task per agent, concurrency cap)."
     },
     "approvalSections": {
+      "filterOn": "Filter on: some approvals may not be shown.",
       "filtered": "Showing {{shown}} of {{total}} approvals; the others are outside this filter.",
       "filteredNone": "None of the {{total}} pending approvals match this filter.",
       "queue": "Tasks awaiting your authorization ({{count}})",

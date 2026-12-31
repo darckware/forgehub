@@ -266,8 +266,8 @@ export function AgentTasksTab() {
       <label className="space-y-1 text-sm">{t("agentTasks.createdTo")}<Input type="date" className="dark:[color-scheme:dark]" value={vm.to} min={vm.from || undefined} onChange={e => vm.setTo(e.target.value)} /></label>
       </>}
     </div>
-    {vm.approvalsFiltered && vm.approvalsShown !== null && !approvalsEmpty && <div className="flex flex-wrap items-center gap-2 text-sm">
-      <p role="status">{t(vm.approvalsShown === 0 ? "agentTasks.approvalSections.filteredNone" : "agentTasks.approvalSections.filtered", { shown: vm.approvalsShown, total: vm.approvalsCount })}</p>
+    {vm.approvalsFiltered && !approvalsEmpty && <div className="flex flex-wrap items-center gap-2 text-sm">
+      <p role="status">{vm.approvalsShown === null ? t("agentTasks.approvalSections.filterOn") : t(vm.approvalsShown === 0 ? "agentTasks.approvalSections.filteredNone" : "agentTasks.approvalSections.filtered", { shown: vm.approvalsShown, total: vm.approvalsCount })}</p>
       <Button size="sm" variant="outline" onClick={vm.clearFilters}>{t("agentTasks.clearFilters")}</Button>
     </div>}
     {approvalsEmpty && <p className="text-sm text-muted-foreground">{t("agentTasks.approvalSections.empty")}</p>}

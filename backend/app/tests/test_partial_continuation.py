@@ -230,8 +230,10 @@ async def test_a_refused_continuation_closes_the_original(consolidation_db):
     await _finish(db, source, PARTIAL_REPLY)
     [child] = await _children(db, source)
     assert (child.requires_approval, child.approval_status, child.scheduled_at) == (True, "pending", None)
-    child.approval_status = "rejected"
-    await db.commit()
+    from app.api.schemas.demand import DemandDecisionIn
+    from app.core.demand_workflow import decide_demand
+    await decide_demand(db, child, DemandDecisionIn(action="reject", reason="Não precisa"), actor="test")
+    assert child.status == "archived"
     await pc.settle_partial_originals(db)
     await db.refresh(source)
     assert source.status == "archived" and "recusada" in source.decision_reason

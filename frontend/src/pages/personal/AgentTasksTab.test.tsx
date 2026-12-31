@@ -318,6 +318,13 @@ describe("operator deliberation", () => {
     expect(await screen.findByText("Aprovações Moodle (1)")).toBeInTheDocument();
     expect(screen.getByText(/Reativar Bruno/)).toBeInTheDocument();
   });
+  it("still says a filter is on when the approvals queue fails to load", () => {
+    mocks.demands.mockReturnValue({ data: undefined, isLoading: false, isError: true });
+    mocks.approvals.mockReturnValue({ data: [{ id: "req-1", target_type: "project_task", target_id: "task-1", requested_by_name: "Athos", created_at: "2026-11-13T00:00:00Z" }] });
+    open("/demands?tab=agent-work&workTab=approvals&approvalsSearch=nada");
+    expect(screen.getByText("Filtro ligado: algumas aprovações podem não aparecer.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Limpar filtros" })).toBeInTheDocument();
+  });
   it("separates tasks, decisions, incubations, approvals and answers, one card each", async () => {
     vi.spyOn(apiClient, "get").mockImplementation(async (url: string) => url === "/api/v1/personal/moodle-approvals" ? { items: [{}, {}], activity: [] } : []);
     mocks.demands.mockReturnValue({ data: { items: [item()], total: 3, page: 1, page_size: 25, counts: { stuck: 4, approvals_queue: 3 }, contexts: [] }, isLoading: false, isError: false });

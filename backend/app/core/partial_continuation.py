@@ -227,7 +227,9 @@ async def _settle(db, source, done) -> None:
         return
     # Nobody did the rest: the link must not read as "done by".
     source.done_by_id = None
-    how = {"archived": "encerrada sem concluir", "converted": "convertida em outro item"}.get(done.status, "recusada")
+    # Refused first: a refusal also archives (MSG-087).
+    how = "recusada" if done.approval_status == "rejected" else {
+        "archived": "encerrada sem concluir", "converted": "convertida em outro item"}.get(done.status, "recusada")
     reason = f"Continuação #{done.number} {how}" + (f": {done.decision_reason}" if done.decision_reason else "")
     if (source.channel and source.channel != "agent"
             and not (done.channel == source.channel and done.feedback_sent_at is not None)):

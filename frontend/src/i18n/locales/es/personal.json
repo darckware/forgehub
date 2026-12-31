@@ -555,6 +555,7 @@
       "queue": "El orden en que se ejecutarán las tareas: lo que se ejecuta ahora y luego la cola en el mismo orden y con las mismas reglas del despachador (verificaciones de autorización primero, una tarea por agente, límite de ejecuciones simultáneas)."
     },
     "approvalSections": {
+      "filterOn": "Filtro activo: algunas aprobaciones pueden no aparecer.",
       "filtered": "Mostrando {{shown}} de {{total}} aprobaciones; las demás están fuera de este filtro.",
       "filteredNone": "Ninguna de las {{total}} aprobaciones pendientes está en este filtro.",
       "queue": "Tareas que esperan tu autorización ({{count}})",

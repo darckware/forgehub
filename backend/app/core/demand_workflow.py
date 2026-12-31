@@ -365,7 +365,9 @@ async def decide_demand(db, demand, payload, *, actor):
         "content_hash": demand.approved_content_hash,
         "matures_at": str(payload.matures_at) if payload.matures_at else None})
     if (payload.action == "reject" and demand.origin_type == "task" and demand.dispatch_status is None
-            and demand.agent_run_id is None):
+            and demand.agent_run_id is None and demand.origin_id is None and demand.task_execution_id is None):
+        # The run of a project or mission task stays open: it is what stops the orchestrator from
+        # dispatching the same task again (mission_dispatch.task_run_in_flight).
         # A refusal is the end of the request (MSG-087). It used to stay open until its agent pulled
         # its inbox, which the external runtimes never do. The agent is still told once, by /pending.
         archive_with_reason(db, demand, actor=actor, reason=payload.reason or "Autorização recusada.",

@@ -246,6 +246,19 @@ async def test_dispatch_guards_order_and_retry(world, runner):
     assert audit.actor != "forgehub" and audit.payload["principal_id"] == str(orchestrator)
     assert audit.payload["idempotency_key"] == key and audit.payload["context_manifest"]
 
+    # Refused by a person while queued: the refusal still blocks a new dispatch of the task (MSG-087).
+    from app.api.schemas.demand import DemandDecisionIn
+    from app.core.demand_workflow import decide_demand
+    demand_id = uuid.UUID(first.json()["demand_id"])
+    await _update(AgentDemand, demand_id, dispatch_status=None, agent_run_id=None)
+    async with AsyncSessionLocal() as db:
+        demand = await decide_demand(db, await db.get(AgentDemand, demand_id),
+                                     DemandDecisionIn(action="reject", reason="Ainda não"), actor="test")
+        assert demand.approval_status == "rejected" and demand.status != "archived"
+    again = await _dispatch(world, task.id, agt, idempotency_key=_key(world))
+    assert again.status_code == 409 and _code(again) == "TASK_RUN_IN_FLIGHT", again.text
+    assert len(runner.runs) == 1
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("contract", [False, True])
