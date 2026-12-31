@@ -104,10 +104,11 @@ async def owner_only_reason(db: AsyncSession, demand: AgentDemand) -> str | None
     """``critical_reason``, except that a check that only investigates isn't judged by the words it
     quotes from the original (MSG-088): #43104 was held for "rotacionar a credencial não resolve".
     Malicious text in it still goes to Marcelo: it could steer the agent that reads it."""
-    from app.core.authorization_review import malicious_reason
+    from app.core.authorization_review import MALICIOUS_PREFIX, hidden_danger, malicious_reason
     from app.core.demand_failure_check import is_investigation_only
     if await is_investigation_only(db, demand):
-        return malicious_reason(demand)
+        hidden = hidden_danger(f"{demand.subject or ''}\n{demand.body or ''}")
+        return malicious_reason(demand) or (f"{MALICIOUS_PREFIX}texto ofuscado ({hidden})" if hidden else None)
     return critical_reason(demand)
 
 

@@ -278,6 +278,25 @@ def _squeezed_hit(text: str) -> str | None:
     return found.group(0) if found else None
 
 
+_SPACED_RUN = re.compile(r"(?:\b[^\W\d_][\W_]{1,3}){3,}[^\W\d_]\b")
+
+
+def hidden_danger(text: str | None) -> str | None:
+    """A dangerous phrase written so the plain patterns miss it, even beside ordinary words they do
+    match: what they see is cut out first, then the rest is squeezed. ``_squeezed_hit`` alone is
+    switched off by any such word, and every failure check has one ("reset") in ForgeHub's own text."""
+    clean = _plain(text)
+    for run in _SPACED_RUN.finditer(clean):
+        hit = _squeezed_hit(run[0])
+        if hit:
+            return hit
+    for pattern in (_HARD, _DESTRUCTIVE, _MALICIOUS):
+        clean = pattern.sub(" q ", clean)
+    hit = _squeezed_hit(clean)
+    # "platform from", "confirm from": two letters each side of a space in ordinary prose.
+    return None if hit in ("rmrf", "rmfr") else hit
+
+
 _CONFUSABLES = str.maketrans({
     "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s",
     "ԁ": "d", "ɡ": "g", "һ": "h", "ӏ": "l", "ԛ": "q", "ԝ": "w", "ν": "v", "ο": "o", "α": "a", "ε": "e",
