@@ -192,7 +192,10 @@ async def list_approvals(user: User = Depends(get_current_user), db: AsyncSessio
             "summary": proposal.get("summary", ""), "operation": proposal["wsfunction"],
             "environment": proposal["environment"], "host": proposal["host"], "destructive": proposal["destructive"],
             "params": {} if batch else proposal["params"], "batch": batch, "operation_view": operation_view(proposal),
-            "params_hash": link.params_hash, "message_updated_at": demand.updated_at, "expires_at": link.expires_at})
+            "params_hash": link.params_hash, "message_updated_at": demand.updated_at, "expires_at": link.expires_at,
+            # What the Aprovações filters read (MSG-086); the agent is the one the task list filters by.
+            "created_at": demand.created_at, "agent_id": demand.target_agent_id or demand.from_agent_id,
+            "project_id": demand.project_id, "context_area": demand.context_area})
     recent = (await db.execute(select(MoodleApproval, AgentDemand).join(AgentDemand, MoodleApproval.message_id == AgentDemand.id)
         .where(MoodleApproval.state != "pending").order_by(MoodleApproval.updated_at.desc()).limit(20))).all()
     activity = [{"number": demand.number, "message_id": str(demand.id), "request_id": str(link.request_id),

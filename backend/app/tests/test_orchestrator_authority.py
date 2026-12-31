@@ -264,6 +264,11 @@ async def test_pending_decisions_lists_plans_and_phases_until_decided(world):  #
             assert phase_row["kind"] == "phase_approval" and phase_row["summary"] == "Testei a navegação"
             assert phase_row["homologation_evidence"] == ["git:abc", "file:x.md"]
             assert phase_row["title"] == "Fase 1 · Estrutura"
+            # The agent filter of Aprovações (MSG-086): who asked, when an agent did.
+            async with AsyncSessionLocal() as db:
+                asked = await db.get(ApprovalRequest, uuid.UUID(request_id))
+            assert plan_row["agent_id"] == (str(asked.requested_by_id) if asked.requested_by_type == "agent" else None)
+            assert phase_row["agent_id"] is None
 
             # An expired request and a terminal mission have nothing left to decide.
             async with AsyncSessionLocal() as db:

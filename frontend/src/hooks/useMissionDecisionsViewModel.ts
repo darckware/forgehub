@@ -23,6 +23,7 @@ export const pendingMissionDecisionSchema = z.object({
   summary: z.string().nullable(),
   requested_at: z.string().nullable(),
   requested_by: z.string().nullable().optional(),
+  agent_id: z.string().nullable().optional(),
   approval_request_id: z.string().nullable().optional(),
   project_plan_id: z.string().nullable().optional(),
   task_count: z.number().nullable().optional(),

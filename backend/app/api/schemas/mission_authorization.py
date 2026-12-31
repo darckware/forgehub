@@ -33,6 +33,8 @@ class PendingMissionDecision(BaseModel):
     summary: str | None
     requested_at: datetime | None
     requested_by: str | None = None
+    # Who asked for the decision, for the agent filter (MSG-086): the plan's requester or the homologator.
+    agent_id: uuid.UUID | None = None
     # plan_approval: decided on POST /governed/approval-requests/{approval_request_id}:decide.
     approval_request_id: uuid.UUID | None = None
     project_plan_id: uuid.UUID | None = None

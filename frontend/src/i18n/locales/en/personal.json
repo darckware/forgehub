@@ -554,6 +554,8 @@
       "queue": "The order tasks will run in: what is running now, then the queue in the dispatcher's own order and rules (authorization reviews first, one task per agent, concurrency cap)."
     },
     "approvalSections": {
+      "filtered": "Showing {{shown}} of {{total}} approvals; the others are outside this filter.",
+      "filteredNone": "None of the {{total}} pending approvals match this filter.",
       "queue": "Tasks awaiting your authorization ({{count}})",
       "moodleCount": "Moodle approvals ({{count}})",
       "empty": "Nothing is awaiting your approval right now."
@@ -593,6 +595,7 @@
     "reviewsTitle": "Completions to review",
     "questionsTitle": "Questions to answer",
     "viewDetails": "View details",
+    "clearFilters": "Clear filters",
     "clearSearch": "Clear search",
     "nextCheck": "Next check",
     "recommendation": "Next step",

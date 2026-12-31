@@ -243,15 +243,13 @@ export function AgentTasksTab() {
     <div ref={listStart} className="scroll-mt-4" />
     <p className="text-sm text-muted-foreground">{t(`agentTasks.tabDescriptions.${vm.tab}`)}</p>
     {vm.tab === "answers" && questionSection}
-    {vm.tab === "approvals" && !approvalsEmpty && vm.queueCount > 0 && <h3 className="font-semibold">{t("agentTasks.approvalSections.queue", { count: vm.queueCount })}</h3>}
-    {approvalsEmpty && <p className="text-sm text-muted-foreground">{t("agentTasks.approvalSections.empty")}</p>}
     <div className="flex flex-wrap gap-2">
       <Select aria-label={t("agentTasks.view")} value={vm.situation ?? vm.view} onChange={e => vm.openSituation(e.target.value as Situation)} className="w-full sm:w-56">
         {SITUATIONS.map(key => <option key={key} value={key}>{t(`agentTasks.summary.${key}`)} ({vm.summary[key]})</option>)}
         {/* An old link can open a view no card has: name it instead of showing a wrong one. */}
         {!vm.situation && <option value={vm.view}>{t(`agentTasks.views.${vm.view}`)}</option>}
       </Select>
-      {listTab && <>
+      {(listTab || vm.tab === "approvals") && <>
       {vm.tab === "incubation" && <Select aria-label={t("agentTasks.incubationStage")} value={vm.view} onChange={e => vm.setView(e.target.value)} className="w-full sm:w-56">
         {vm.views.map(view => <option key={view} value={view}>{t(view === "incubation" ? "agentTasks.incubationOpen" : `agentTasks.views.${view}`)}{vm.counts[view] !== undefined ? ` (${vm.counts[view]})` : ""}</option>)}
       </Select>}
@@ -268,6 +266,12 @@ export function AgentTasksTab() {
       <label className="space-y-1 text-sm">{t("agentTasks.createdTo")}<Input type="date" className="dark:[color-scheme:dark]" value={vm.to} min={vm.from || undefined} onChange={e => vm.setTo(e.target.value)} /></label>
       </>}
     </div>
+    {vm.approvalsFiltered && vm.approvalsShown !== null && !approvalsEmpty && <div className="flex flex-wrap items-center gap-2 text-sm">
+      <p role="status">{t(vm.approvalsShown === 0 ? "agentTasks.approvalSections.filteredNone" : "agentTasks.approvalSections.filtered", { shown: vm.approvalsShown, total: vm.approvalsCount })}</p>
+      <Button size="sm" variant="outline" onClick={vm.clearFilters}>{t("agentTasks.clearFilters")}</Button>
+    </div>}
+    {approvalsEmpty && <p className="text-sm text-muted-foreground">{t("agentTasks.approvalSections.empty")}</p>}
+    {vm.tab === "approvals" && vm.total > 0 && <h3 className="font-semibold">{t("agentTasks.approvalSections.queue", { count: vm.total })}</h3>}
     {vm.selectedIds.length > 0 && <div className="flex flex-wrap items-center gap-2" role="region" aria-label={t("agentTasks.bulkSelection")}>
       <span className="text-sm">{t("agentTasks.selectedCount", { count: vm.selectedIds.length })}</span>
       {/* The same buttons as each task (29/12/2026, Marcelo: "tem que interagir de acordo com os botões
@@ -327,15 +331,15 @@ export function AgentTasksTab() {
             <Button variant="outline" size="sm" disabled={vm.page * 25 >= vm.total} onClick={() => vm.setPage(vm.page + 1)}>{t("agentTasks.next")}</Button></div>
         </div>
       </>)}
-    {vm.tab === "approvals" && (vm.moodlePending ?? 0) > 0 && <div className="space-y-2">
-      <h3 className="font-semibold">{t("agentTasks.approvalSections.moodleCount", { count: vm.moodlePending ?? 0 })}</h3>
-      <MoodleApprovalPanel />
+    {vm.tab === "approvals" && vm.moodleVisible > 0 && <div className="space-y-2">
+      <h3 className="font-semibold">{t("agentTasks.approvalSections.moodleCount", { count: vm.moodleVisible })}</h3>
+      <MoodleApprovalPanel matches={vm.moodleMatches} />
     </div>}
-    {vm.tab === "approvals" && <MissionDecisionsCard />}
-    {vm.tab === "approvals" && (vm.taskApprovals.length > 0 || vm.approvals.isError) && <section aria-label={t("agentTasks.reviewsTitle")} className="space-y-2">
-      <h3 className="font-semibold">{vm.approvals.isError ? t("agentTasks.reviewsTitle") : t("agentTasks.reviewsHeading", { count: vm.taskApprovals.length })}</h3>
+    {vm.tab === "approvals" && <MissionDecisionsCard matches={vm.missionMatches} />}
+    {vm.tab === "approvals" && (vm.visibleTaskApprovals.length > 0 || vm.approvals.isError) && <section aria-label={t("agentTasks.reviewsTitle")} className="space-y-2">
+      <h3 className="font-semibold">{vm.approvals.isError ? t("agentTasks.reviewsTitle") : t("agentTasks.reviewsHeading", { count: vm.visibleTaskApprovals.length })}</h3>
       {vm.approvals.isError && <p role="alert">{t("agentTasks.governedError")}</p>}
-      {vm.taskApprovals.map(request => <section key={request.id} className="space-y-2 rounded-md border p-4">
+      {vm.visibleTaskApprovals.map(request => <section key={request.id} className="space-y-2 rounded-md border p-4">
         <h3 className="font-medium">{t("agentTasks.governedTitle")}: {vm.taskName(request.target_id)}</h3>
         <p className="text-sm text-muted-foreground">{request.requested_by_name} · {date(request.created_at)}</p>
         <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => { setGoverned({ id: request.id, decision: "approved" }); setComments(""); vm.decideApproval.reset(); }}>{t("agentTasks.approveCompletion")}</Button>

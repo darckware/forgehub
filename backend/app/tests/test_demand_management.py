@@ -486,10 +486,10 @@ async def test_approvals_queue_lists_only_work_waiting_for_authorization(client,
     label = f"approvals-{uuid.uuid4().hex}"
     uncertain.subject = label + " uncertain"
     asked = AgentDemand(from_agent="test-suite", from_agent_id=test_suite_agent, target_agent_id=test_suite_agent,
-        subject=label + " asked", body="needs an answer", origin_type="task", working_path="/tmp")
+        subject=label + " asked", body="needs an answer", origin_type="task", working_path="/tmp", context_area=label + " other")
     pending = AgentDemand(from_agent="test-suite", from_agent_id=test_suite_agent, target_agent_id=test_suite_agent,
         subject=label + " pending", body="needs approval", origin_type="task", working_path="/tmp",
-        requires_approval=True, approval_status="pending")
+        requires_approval=True, approval_status="pending", context_area=label)
     db.add_all([asked, pending])
     await db.flush()
     question = AgentQuestion(agent_id=test_suite_agent, origin_demand_id=asked.id, question="Which format?",
@@ -500,6 +500,9 @@ async def test_approvals_queue_lists_only_work_waiting_for_authorization(client,
         result = await _work(client, label, view="approvals_queue")
         assert {row["id"] for row in result["items"]} == {str(pending.id)}
         assert result["counts"]["approvals_queue"] == 1
+        # MSG-086: only the contexts of what waits for authorization, not of every task.
+        assert result["contexts"] == [{"project_id": None, "area": label}]
+        assert {row["area"] for row in (await _work(client, label, view="decision"))["contexts"]} >= {label, label + " other"}
         # Decisions contain actionable task work, separate from approvals and questions.
         assert result["counts"]["decision"] == 1
         decisions = await _work(client, label, view="decision")

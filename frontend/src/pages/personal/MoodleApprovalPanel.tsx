@@ -15,11 +15,12 @@ type BatchCandidate = { id: number; username: string };
 type BatchRow = { row: number; action: "create" | "existing"; full_name: string | null; firstname: string | null; lastname: string | null; username: string | null; email: string | null; userid: number | null; course: string | null; group: string | null; account_only: boolean; corrected_fields: string[]; possible_duplicate_of: BatchCandidate[] };
 type StudentBatch = { total: number; new_accounts: number; existing: number; account_only: number; units: string[]; courses: string[]; groups: string[]; rows: BatchRow[]; held_rows: { row: number; full_name: string; candidates: BatchCandidate[] }[]; rejected_rows: { row: number; label: string; code: string; reason: string }[] };
 type OperationView = { kind: "suspend_user" | "reactivate_user"; user_id: number } | { kind: "confirm_accounts"; user_ids: number[] };
-type Approval = { request_id: string; message_id: string; number: number; summary: string; operation: string; environment: string; host: string; params: unknown; batch?: StudentBatch | null; operation_view?: OperationView | null; destructive: boolean; params_hash: string; message_updated_at: string; expires_at: string };
+export type MoodleApproval = { request_id: string; message_id: string; number: number; summary: string; operation: string; environment: string; host: string; params: unknown; batch?: StudentBatch | null; operation_view?: OperationView | null; destructive: boolean; params_hash: string; message_updated_at: string; expires_at: string;
+  created_at?: string | null; agent_id?: string | null; project_id?: string | null; context_area?: string | null };
 const endpoint = "/api/v1/personal/moodle-approvals";
 const key = ["personal", "moodle-approvals"];
 
-type Decision = { action: "approve" | "reject"; items: Approval[] };
+type Decision = { action: "approve" | "reject"; items: MoodleApproval[] };
 type Activity = { number: number; message_id: string; state: string; outcome: string | null; dispatch_status: string | null };
 
 function BatchDetails({ batch }: { batch: StudentBatch }) {
@@ -58,20 +59,21 @@ function OperationLine({ view }: { view: OperationView }) {
   </span>;
 }
 
-function SummaryLine({ item }: { item: Approval }) {
+function SummaryLine({ item }: { item: MoodleApproval }) {
   const { t } = useTranslation("personal");
   if (!item.operation_view) return <>{item.summary}</>;
   return <span className="block break-words font-normal">{t("moodleApproval.agentSummary")}: {item.summary}</span>;
 }
 
-export function MoodleApprovalPanel() {
+/** `matches`: the filter of the Aprovações tab. What it hides can't be approved in a batch either. */
+export function MoodleApprovalPanel({ matches }: { matches?: (item: MoodleApproval) => boolean } = {}) {
   const { t } = useTranslation("personal");
   const agents = useAgents();
   const athos = agents.data?.find(a => a.profile_slug?.toLowerCase() === "athos" || a.name.trim().toLowerCase() === "athos");
   const improvePrompt = useStreamTelegramImprovePrompt(athos?.id ?? "");
   const [improveOpen, setImproveOpen] = useState(false);
   const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: key, queryFn: () => apiClient.get<{ items: Approval[]; unavailable_count?: number; activity?: Activity[] }>(endpoint), refetchInterval: 30_000 });
+  const query = useQuery({ queryKey: key, queryFn: () => apiClient.get<{ items: MoodleApproval[]; unavailable_count?: number; activity?: Activity[] }>(endpoint), refetchInterval: 30_000 });
   const [selected, setSelected] = useState<string[]>([]);
   const [executor, setExecutor] = useState<string | null>(null);
   const [instruction, setInstruction] = useState("");
@@ -81,9 +83,10 @@ export function MoodleApprovalPanel() {
   const busyRef = useRef(false);
   const [outcome, setOutcome] = useState<"approved" | "rejected" | "error" | null>(null);
   const agentId = executor ?? agents.data?.find(a => a.profile_slug?.toLowerCase() === "maia" || a.name.toLowerCase() === "maia")?.id ?? "";
-  const items = Array.isArray(query.data?.items) ? query.data.items : [];
+  const received = Array.isArray(query.data?.items) ? query.data.items : [];
+  const items = matches ? received.filter(matches) : received;
   const chosen = items.filter(item => selected.includes(item.request_id));
-  const ask = (action: Decision["action"], targets: Approval[]) => { setOutcome(null); setReason(""); setDecision({ action, items: targets }); };
+  const ask = (action: Decision["action"], targets: MoodleApproval[]) => { setOutcome(null); setReason(""); setDecision({ action, items: targets }); };
   async function decide() {
     if (busyRef.current || !decision) return;
     busyRef.current = true; setBusy(true); setOutcome(null);

@@ -554,6 +554,8 @@
       "queue": "El orden en que se ejecutarán las tareas: lo que se ejecuta ahora y luego la cola en el mismo orden y con las mismas reglas del despachador (verificaciones de autorización primero, una tarea por agente, límite de ejecuciones simultáneas)."
     },
     "approvalSections": {
+      "filtered": "Mostrando {{shown}} de {{total}} aprobaciones; las demás están fuera de este filtro.",
+      "filteredNone": "Ninguna de las {{total}} aprobaciones pendientes está en este filtro.",
       "queue": "Tareas que esperan tu autorización ({{count}})",
       "moodleCount": "Aprobaciones Moodle ({{count}})",
       "empty": "Nada espera tu aprobación ahora."
@@ -593,6 +595,7 @@
     "reviewsTitle": "Conclusiones para revisar",
     "questionsTitle": "Preguntas para responder",
     "viewDetails": "Ver detalles",
+    "clearFilters": "Limpiar filtros",
     "clearSearch": "Limpiar búsqueda",
     "nextCheck": "Próxima comprobación",
     "recommendation": "Próximo paso",

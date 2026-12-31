@@ -4,30 +4,32 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { decisionKey, useMissionDecisionsViewModel } from "@/hooks/useMissionDecisionsViewModel";
+import { decisionKey, useMissionDecisionsViewModel, type PendingMissionDecision } from "@/hooks/useMissionDecisionsViewModel";
 import { useAuthStore } from "@/store/authStore";
 
 /** "Decisões de missão": plan approvals and phases awaiting Marcelo, on top of
  * Pessoal → Tarefas dos agentes. Hidden while nothing is pending. */
-export function MissionDecisionsCard() {
+export function MissionDecisionsCard({ matches }: { matches?: (item: PendingMissionDecision) => boolean } = {}) {
   const { t, i18n } = useTranslation("personal");
   const isAdmin = useAuthStore((s) => s.user?.is_admin ?? false);
   const vm = useMissionDecisionsViewModel(isAdmin);
-  if (!isAdmin || !vm.visible) return null;
+  const items = matches ? vm.items.filter(matches) : vm.items;
+  // All of them outside the filter: the tab says how many were left out.
+  if (!isAdmin || !vm.visible || (!items.length && vm.items.length > 0 && !vm.loadFailed && !vm.pending)) return null;
   const date = (value: string | null) => value
     ? new Intl.DateTimeFormat(i18n.language, { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—";
   const pending = vm.pending;
   const rejectLabel = (kind: string) => t(kind === "plan_approval" ? "missionDecisions.reject" : "missionDecisions.return");
 
   return <section aria-label={t("missionDecisions.title")} className="space-y-3 rounded-md border border-amber-500/40 p-4">
-    <h3 className="font-semibold">{vm.loadFailed && !vm.items.length ? t("missionDecisions.title") : t("missionDecisions.heading", { count: vm.items.length })}</h3>
+    <h3 className="font-semibold">{vm.loadFailed && !vm.items.length ? t("missionDecisions.title") : t("missionDecisions.heading", { count: items.length })}</h3>
     <p className="text-sm text-muted-foreground">{t("missionDecisions.description")}</p>
     {vm.loadFailed && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
       <span>{t("missionDecisions.loadError")}</span>
       <Button size="sm" variant="outline" onClick={vm.retry}>{t("missionDecisions.retry")}</Button>
     </div>}
     <ul className="space-y-3">
-      {vm.items.map((item) => <li key={decisionKey(item)} className="space-y-2 rounded-md border p-3">
+      {items.map((item) => <li key={decisionKey(item)} className="space-y-2 rounded-md border p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="warning">{t(`missionDecisions.kinds.${item.kind}`)}</Badge>
           <span className="break-words font-medium">{item.title}</span>

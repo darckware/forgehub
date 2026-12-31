@@ -89,6 +89,7 @@ async def pending_decisions(
             kind="plan_approval", mission_project_id=mission.id, mission_name=mission.name,
             title=f"Plano: {plan.name}", summary=f"{plan.name} · {count} tarefa(s)",
             requested_at=request.created_at, requested_by=request.requested_by_name,
+            agent_id=request.requested_by_id if request.requested_by_type == "agent" else None,
             approval_request_id=request.id, project_plan_id=plan.id, task_count=count,
             link=f"/missions/{mission.id}",
         ))
@@ -103,7 +104,7 @@ async def pending_decisions(
         out.append(PendingMissionDecision(
             kind="phase_approval", mission_project_id=mission.id, mission_name=mission.name,
             title=f"Fase {phase.position} · {phase.name}", summary=phase.homologation_summary,
-            requested_at=phase.homologated_at or phase.updated_at,
+            requested_at=phase.homologated_at or phase.updated_at, agent_id=phase.homologator_agent_id,
             phase_id=phase.id, phase_position=phase.position, phase_name=phase.name,
             homologation_evidence=[e for e in (phase.homologation_evidence or "").split("\n") if e.strip()],
             link=f"/missions/{mission.id}",

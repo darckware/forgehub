@@ -35,6 +35,7 @@ async def test_the_owner_list_carries_the_generated_operation_view(client, reque
 
     from app.core.security import create_access_token
     from app.db.base import AsyncSessionLocal
+    from app.db.models.demand import AgentDemand
     from app.db.models.moodle_approval import MoodleApproval
     from app.db.models.user import User
 
@@ -53,3 +54,9 @@ async def test_the_owner_list_carries_the_generated_operation_view(client, reque
     assert item["operation_view"] == expected
     assert item["summary"] == "Liberar o acesso do aluno" and item["batch"] is None
     assert uuid.UUID(item["message_id"]) == request_row["message_id"]
+    # What the Aprovações filters read (MSG-086).
+    async with AsyncSessionLocal() as db:
+        demand = await db.get(AgentDemand, request_row["message_id"])
+        agent_id = demand.target_agent_id or demand.from_agent_id
+    assert item["agent_id"] == (str(agent_id) if agent_id else None)
+    assert item["created_at"] and item["context_area"] == demand.context_area and item["project_id"] is None

@@ -278,9 +278,49 @@ describe("operator deliberation", () => {
     expect(screen.queryByText("Linhas por página")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Próxima" })).toBeEnabled();
   });
+  it("filters every source of Aprovações and says how many were left out (MSG-086)", async () => {
+    const proposal = (number: number, summary: string, extra: object) => ({ request_id: `r-${number}`, message_id: `m-${number}`, number, summary,
+      operation: "core_user_update_users", environment: "prod", host: "moodle.test", params: {}, destructive: false, params_hash: "h",
+      message_updated_at: "2026-12-01T00:00:00Z", expires_at: "2026-12-31T00:00:00Z", created_at: "2026-12-10T12:00:00Z", ...extra });
+    vi.spyOn(apiClient, "get").mockImplementation(async (url: string) => url === "/api/v1/personal/moodle-approvals"
+      ? { items: [proposal(71, "Trocar turma da Ana", { context_area: "Moodle" }), proposal(72, "Reativar Bruno", { context_area: "Escola" })], activity: [] } : []);
+    mocks.approvals.mockReturnValue({ data: [{ id: "req-1", target_type: "project_task", target_id: "task-1", requested_by_type: "agent",
+      requested_by_id: "agent-9", requested_by_name: "Athos", created_at: "2026-11-13T00:00:00Z" }] });
+    mocks.demands.mockImplementation((filters: { search?: string; context?: string }) => {
+      const filtered = Boolean(filters.search) || (filters.context ?? "all") !== "all";
+      return { data: { items: filtered ? [] : [item()], total: filtered ? 0 : 1, page: 1, page_size: 25, counts: { approvals_queue: filtered ? 0 : 1 },
+        contexts: filtered ? [] : [{ project_id: null, area: "Backup" }] }, isLoading: false, isError: false };
+    });
+    open("/demands?tab=agent-work&workTab=approvals");
+    await screen.findByText("Aprovações Moodle (2)");
+    expect(screen.queryByRole("button", { name: "Limpar filtros" })).not.toBeInTheDocument();
+    const context = screen.getByRole("combobox", { name: "Projeto ou área" });
+    expect(within(context).getAllByRole("option").map(option => option.textContent)).toEqual(
+      ["Todos os projetos e áreas", "Backup", "Moodle", "Escola", "Sem projeto ou área"]);
+    fireEvent.click(screen.getByRole("checkbox", { name: /71/ })); fireEvent.click(screen.getByRole("checkbox", { name: /72/ }));
+    expect(screen.getByRole("button", { name: "Aprovar selecionadas (2)" })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Buscar número, assunto ou conteúdo" }), { target: { value: "ana" } });
+    expect(await screen.findByText("Mostrando 1 de 4 aprovações; as outras estão fora deste filtro.")).toBeInTheDocument();
+    expect(mocks.demands).toHaveBeenLastCalledWith(expect.objectContaining({ view: "approvals_queue", search: "ana" }), true);
+    expect(screen.getByText("Aprovações Moodle (1)")).toBeInTheDocument();
+    expect(screen.queryByText(/Reativar Bruno/)).not.toBeInTheDocument();
+    // A ticked proposal the filter hides can't go in a batch.
+    expect(screen.queryByRole("button", { name: /Aprovar selecionadas/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aprovação da conclusão da tarefa: /)).not.toBeInTheDocument();
+    expect(card("Aprovações")).toHaveTextContent("Aprovações4");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Buscar número, assunto ou conteúdo" }), { target: { value: "nada" } });
+    expect(await screen.findByText("Nenhuma das 4 aprovações pendentes está neste filtro.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    expect(await screen.findByText("Aprovações Moodle (2)")).toBeInTheDocument();
+    fireEvent.change(context, { target: { value: "area:Escola" } });
+    expect(await screen.findByText("Aprovações Moodle (1)")).toBeInTheDocument();
+    expect(screen.getByText(/Reativar Bruno/)).toBeInTheDocument();
+  });
   it("separates tasks, decisions, incubations, approvals and answers, one card each", async () => {
     vi.spyOn(apiClient, "get").mockImplementation(async (url: string) => url === "/api/v1/personal/moodle-approvals" ? { items: [{}, {}], activity: [] } : []);
-    mocks.demands.mockReturnValue({ data: { items: [item()], total: 1, page: 1, page_size: 25, counts: { stuck: 4, approvals_queue: 3 }, contexts: [] }, isLoading: false, isError: false });
+    mocks.demands.mockReturnValue({ data: { items: [item()], total: 3, page: 1, page_size: 25, counts: { stuck: 4, approvals_queue: 3 }, contexts: [] }, isLoading: false, isError: false });
     mocks.approvals.mockReturnValue({ data: [{ id: "req-1", target_type: "project_task", target_id: "task-1", requested_by_name: "Athos", created_at: "2026-11-13T00:00:00Z" },
       { id: "req-2", target_type: "project_plan", target_id: "plan-1", requested_by_name: "Athos", created_at: "2026-11-13T00:00:00Z" }] });
     mocks.questions.mockReturnValue({ data: [questionRow("question-1", "Which format?")], isLoading: false, isError: false });
@@ -306,7 +346,7 @@ describe("operator deliberation", () => {
     expect(mocks.demands).toHaveBeenLastCalledWith(expect.objectContaining({ group: "decisions", view: "stuck" }), true);
 
     fireEvent.click(card("Aprovações"));
-    expect(mocks.demands).toHaveBeenLastCalledWith({ group: "tasks", view: "approvals_queue", page: 1, page_size: 25 }, true);
+    expect(mocks.demands).toHaveBeenLastCalledWith(expect.objectContaining({ group: "tasks", view: "approvals_queue", search: "", context: "all", page: 1, page_size: 25 }), true);
     expect(screen.getByText("Tarefas aguardando sua autorização (3)")).toBeInTheDocument();
     expect(screen.getByRole("table")).toBeInTheDocument();
     expect(screen.getByText("Aprovações Moodle (2)")).toBeInTheDocument();

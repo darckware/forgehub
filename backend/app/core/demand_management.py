@@ -421,7 +421,12 @@ async def list_agent_work(db, *, view="attention", search="", agent_id=None, con
     rows = (await db.execute(select(AgentDemand, columns.work_state)
         .join(classified, AgentDemand.id == columns.id).where(classified_filter(view))
         .order_by(AgentDemand.created_at.desc(), AgentDemand.id).offset((page - 1) * page_size).limit(page_size))).all()
-    contexts = (await db.execute(select(AgentDemand.project_id, AgentDemand.context_area).where(*filters).distinct())).all()
+    contexts_query = select(AgentDemand.project_id, AgentDemand.context_area).distinct()
+    # Aprovações (MSG-086) offers only the contexts something in its queue has; the other
+    # lists keep every context of their group.
+    contexts_query = (contexts_query.join(classified, AgentDemand.id == columns.id).where(classified_filter(view))
+                      if view == "approvals_queue" else contexts_query.where(*filters))
+    contexts = (await db.execute(contexts_query)).all()
     from app.core.message_classification import classify_messages
     labels = await classify_messages(db, [demand for demand, _ in rows]) if rows else {}
     return {"items": [await work_item(db, demand, work_state, (labels.get(demand.id) or {}).get("classification_summary"))

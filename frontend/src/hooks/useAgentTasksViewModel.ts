@@ -13,6 +13,9 @@ import { QUESTION_BULK_MAX, useBulkCancelQuestions, useOperationsViewModel, useP
 import { missionDecisionsKey } from "./useMissions";
 import { useAuthStore } from "@/store/authStore";
 import { MOODLE_APPROVALS_KEY } from "./useDecisionsTotal";
+import { contextKey, hasApprovalFilters, matchesApproval, type ApprovalFilters } from "@/lib/approvalFilters";
+import type { MoodleApproval } from "@/pages/personal/MoodleApprovalPanel";
+import type { PendingMissionDecision } from "./useMissionDecisionsViewModel";
 
 export const WORK_VIEWS = ["stuck", "decision", "approvals_queue", "processing", "waiting", "resolved", "attention", "approval", "incubation", "failed", "queued", "running", "completed", "archived"] as const;
 export type WorkView = typeof WORK_VIEWS[number];
@@ -33,7 +36,7 @@ const SITUATION_TARGET: Record<Situation, { tab: WorkTab; view?: WorkView }> = {
 };
 const TAB_FILTER_KEYS = ["View", "Search", "Context", "Agent", "From", "To", "Page"];
 const TAB_FILTER_PREFIX: Partial<Record<WorkTab, string>> = { tasks: "work", decisions: "decision", incubation: "incubation", approvals: "approvals" };
-type MoodleApprovalsSummary = { items: unknown[] };
+type MoodleApprovalsSummary = { items: MoodleApproval[] };
 type BriefRef = { id: string; number: number; subject: string; status: string; dispatch_status: string | null };
 export type StuckReason = "uncertain_run" | "failure_unresolved" | "retry_limit" | "quota_reset_unknown" | "quota_not_resumed"
   | "queue_stuck" | "incubation_overdue" | "approval_pending" | "blocking_question";
@@ -145,7 +148,7 @@ export function useAgentTasksViewModel() {
     if (row?.state) return { kind: "queued", state: row.state, until: row.until ?? null };
     return workState(item) === "queued" && !item.scheduled_at ? { kind: "unscheduled" } : null;
   };
-  const query = useAgentWork(tab === "approvals" ? { group, view, page: requestedPage, page_size: 25 } : { group, view, search: debouncedSearch, context, agent_id: agent === "all" ? undefined : agent,
+  const query = useAgentWork({ group, view, search: debouncedSearch, context, agent_id: agent === "all" ? undefined : agent,
     created_from: day(from, false), created_to: day(to, true), page: requestedPage, page_size: 25 }, listed);
   // One action for the whole screen (2026-11-14, Marcelo: "esse botão serve para todas as tarefas dos
   // agentes"): the message triage (tasks and incubations, unchanged) plus the questions' analysis.
@@ -158,7 +161,7 @@ export function useAgentTasksViewModel() {
   const moodle = useQuery({ queryKey: MOODLE_APPROVALS_KEY, queryFn: () => apiClient.get<MoodleApprovalsSummary>("/api/v1/personal/moodle-approvals"),
     enabled: group === "tasks", refetchInterval: 30_000, retry: false });
   const isAdmin = useAuthStore(state => state.user?.is_admin ?? false);
-  const missions = useQuery({ queryKey: missionDecisionsKey, queryFn: () => apiClient.get<unknown[]>("/api/v1/missions/pending-decisions"),
+  const missions = useQuery({ queryKey: missionDecisionsKey, queryFn: () => apiClient.get<PendingMissionDecision[]>("/api/v1/missions/pending-decisions"),
     enabled: isAdmin, refetchInterval: 60_000, retry: false });
   const missionPending = isAdmin && Array.isArray(missions.data) ? missions.data.length : 0;
   const moodlePending = Array.isArray(moodle.data?.items) ? moodle.data.items.length : null;
@@ -258,6 +261,41 @@ export function useAgentTasksViewModel() {
   // Disjoint sources: the queue excludes Moodle messages, incubations and
   // question-blocked items; missions and governed task approvals aren't messages.
   const approvalsCount = queueCount + (moodlePending ?? 0) + missionPending + taskApprovals.length;
+  // Aprovações filters (MSG-086): one set of filters over its four sources, each counted, so what a
+  // filter leaves out is always said and never just disappears.
+  const approvalFilters: ApprovalFilters = { search: debouncedSearch, context, agent, from: day(from, false), to: day(to, true) };
+  const moodleFacts = (item: MoodleApproval) => ({ number: item.number, text: [item.summary, item.operation, item.environment, item.host, item.params, item.batch],
+    context: contextKey(item.project_id, item.context_area), agentId: item.agent_id, createdAt: item.created_at });
+  const missionFacts = (item: PendingMissionDecision) => ({ text: [item.title, item.mission_name, item.summary, item.requested_by],
+    context: contextKey(item.mission_project_id), agentId: item.agent_id, createdAt: item.requested_at });
+  const governedFacts = (request: typeof taskApprovals[number]) => { const task = tasks.data?.find(row => row.id === request.target_id);
+    return { number: task?.number ?? undefined, text: [task?.title, request.requested_by_name], context: contextKey(task?.project_id),
+      agentId: request.requested_by_type === "agent" ? request.requested_by_id : null, createdAt: request.created_at }; };
+  const moodleItems = Array.isArray(moodle.data?.items) ? moodle.data.items : [];
+  const missionItems = isAdmin && Array.isArray(missions.data) ? missions.data : [];
+  const moodleMatches = (item: MoodleApproval) => matchesApproval(approvalFilters, moodleFacts(item));
+  const missionMatches = (item: PendingMissionDecision) => matchesApproval(approvalFilters, missionFacts(item));
+  const visibleTaskApprovals = taskApprovals.filter(request => matchesApproval(approvalFilters, governedFacts(request)));
+  const moodleVisible = moodleItems.filter(moodleMatches).length;
+  const approvalsShown = tab !== "approvals" || !query.data ? null
+    : query.data.total + moodleVisible + missionItems.filter(missionMatches).length + visibleTaskApprovals.length;
+  const contextRows = tab === "approvals"
+    ? [...(approvalsQueue.data?.contexts ?? []), ...moodleItems.map(item => ({ project_id: item.project_id ?? null, area: item.context_area ?? null })),
+      ...missionItems.map(item => ({ project_id: item.mission_project_id, area: null, label: item.mission_name })),
+      ...taskApprovals.map(request => ({ project_id: governedFacts(request).context.replace(/^project:|^unclassified$/, "") || null, area: null }))]
+    : query.data?.contexts ?? [];
+  const contextOptions = new Map<string, string | null | undefined>();
+  for (const row of contextRows as { project_id: string | null; area: string | null; label?: string | null }[]) {
+    const key = contextKey(row.project_id, row.area);
+    if (!contextOptions.get(key)) contextOptions.set(key, readableContext(row.label ?? projects.data?.find(project => project.id === row.project_id)?.name ?? row.area));
+  }
+  // The chosen context stays in the list even when nothing has it any more.
+  if (tab === "approvals" && context !== "all" && !contextOptions.has(context)) contextOptions.set(context,
+    context.startsWith("project:") ? projects.data?.find(project => project.id === context.slice(8))?.name ?? context.slice(8)
+      : context.startsWith("area:") ? readableContext(context.slice(5)) : null);
+  const clearFilters = () => setParams(prev => { const next = new URLSearchParams(prev); const prefix = TAB_FILTER_PREFIX[tab];
+    if (prefix) for (const name of TAB_FILTER_KEYS) if (name !== "View") next.delete(prefix + name);
+    return next; }, { replace: true });
   const cancelQuestion = operations.cancelQuestion;
   const recommendations = new Map<string, QuestionAnalysisItem>((questionAnalysis.data?.items ?? []).map(item => [item.question_id, item]));
   const recommendationFor = (id: string) => recommendations.get(id) ?? null;
@@ -285,6 +323,9 @@ export function useAgentTasksViewModel() {
     confirmArchiveQuestion: () => { if (archiving && archiveReason.trim().length >= 3) cancelQuestion.mutate({ id: archiving.id, reason: archiveReason.trim() }, { onSuccess: () => { setArchiving(null); void invalidate(); } }); },
     archivingQuestion: cancelQuestion.isPending, archiveQuestionError: failureText(cancelQuestion.error),
     moodlePending,
+    /** Aprovações under its filters: null counts mean the queue is still loading. */
+    approvalsFiltered: tab === "approvals" && hasApprovalFilters({ ...approvalFilters, search }), approvalsShown,
+    moodleVisible, moodleMatches, missionMatches, visibleTaskApprovals, clearFilters,
 
     // "Analisar e encaminhar": message triage + questions, whatever tab is open.
     // With the task analysis off (MESSAGE_TRIAGE_ENABLED=false) the button still analyses the
@@ -334,7 +375,7 @@ export function useAgentTasksViewModel() {
     questions, questionsError: pendingQuestions.isError, questionsLoading: pendingQuestions.isLoading, answerQuestion: operations.answerQuestion,
     setView: (value: string) => setFilter("workView", value), setSearch: (value: string) => setFilter("workSearch", value), setContext: (value: string) => setFilter("workContext", value),
     setAgent: (value: string) => setFilter("workAgent", value), setFrom: (value: string) => setFilter("workFrom", value), setTo: (value: string) => setFilter("workTo", value), setPage: (value: number) => setFilter("workPage", String(value)),
-    contexts: (query.data?.contexts ?? []).map(row => ({ key: row.project_id ? `project:${row.project_id}` : row.area ? `area:${row.area}` : "unclassified", label: readableContext(row.label ?? projects.data?.find(project => project.id === row.project_id)?.name ?? row.area) })),
+    contexts: [...contextOptions].map(([key, label]) => ({ key, label })),
     history, sources: sources.data ?? [], sourcesError: sources.isError,
     dependencies: (dependencies.data ?? []).map(dep => tasks.data?.find(task => task.id === dep.depends_on_task_id)).filter(Boolean),
     dependenciesError: dependencies.isError || tasks.isError || (dependencies.data ?? []).some(dep => !tasks.data?.some(task => task.id === dep.depends_on_task_id)),
