@@ -511,6 +511,7 @@
       "demand_quota_continuation_authorized": "Quota resumption reviewed",
       "demand_approve": "Approve and release",
       "demand_reject": "Reject",
+      "demand_refusal_delivered": "Refusal delivered to the agent",
       "demand_postpone": "Postpone decision",
       "demand_archive": "Archive",
       "demand_delete": "Delete",

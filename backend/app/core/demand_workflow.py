@@ -364,6 +364,12 @@ async def decide_demand(db, demand, payload, *, actor):
         **({"source": "operator_decision"} if payload.action in ("archive", "drop") else {}), "evidence_ref": payload.evidence_ref,
         "content_hash": demand.approved_content_hash,
         "matures_at": str(payload.matures_at) if payload.matures_at else None})
+    if (payload.action == "reject" and demand.origin_type == "task" and demand.dispatch_status is None
+            and demand.agent_run_id is None):
+        # A refusal is the end of the request (MSG-087). It used to stay open until its agent pulled
+        # its inbox, which the external runtimes never do. The agent is still told once, by /pending.
+        archive_with_reason(db, demand, actor=actor, reason=payload.reason or "Autorização recusada.",
+                            source="authorization_refused")
     await db.commit()
     await db.refresh(demand)
     if payload.action == "approve":

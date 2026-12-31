@@ -19,7 +19,7 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import aliased
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -607,7 +607,9 @@ async def list_pending_for_agent(
         .where(
             or_(AgentDemand.target_agent_id == resolved.id, AgentDemand.incubation_owner_id == resolved.id),
             AgentDemand.agent_processed_at.is_(None),
-            or_(AgentDemand.status != "archived", AgentDemand.is_notice.is_(True)),
+            or_(AgentDemand.status != "archived", AgentDemand.is_notice.is_(True),
+                # A refused request is closed at the decision (MSG-087) and still told once.
+                and_(AgentDemand.requires_approval.is_(True), AgentDemand.approval_status == "rejected")),
             ~select(MoodleApproval.id).where(MoodleApproval.message_id == AgentDemand.id).exists(),
             # A participant's text never reaches an agent's own inbox, which has every tool.
             AgentDemand.channel.is_distinct_from(GROUP_CHANNEL),
@@ -665,6 +667,8 @@ async def list_pending_for_agent(
             demand.decision_reason = "Completed return acknowledged; no execution remains pending."
             record_transition(db, demand, "archive", actor=agent,
                 extra={"reason": demand.decision_reason})
+        elif demand.requires_approval and demand.approval_status == "rejected" and demand.status == "archived":
+            record_transition(db, demand, "refusal_delivered", actor=agent, extra={"via": "inbox"})
         elif demand.requires_approval and demand.approval_status == "rejected":
             demand.status = "archived"
             demand.scheduled_at = None

@@ -268,6 +268,10 @@
         "label": "Aguardando análise",
         "description": "O sistema ainda precisa analisar o contexto e definir o encaminhamento."
       },
+      "authorization_refused": {
+        "label": "Autorização recusada",
+        "description": "O pedido de autorização foi recusado. Nada foi executado por ele; o motivo está na decisão."
+      },
       "authorization_pending": {
         "label": "Aguardando sua autorização",
         "description": "Existe uma autorização humana pendente. Abra o destino indicado para revisar o conteúdo e decidir."

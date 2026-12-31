@@ -23,7 +23,7 @@ MESSAGE_LABELS = (
     'awaiting_information', 'awaiting_dependency', 'awaiting_service', 'scheduled', 'ready',
     'running', 'awaiting_verification', 'uncertain_execution', 'needs_correction',
     'delivery_verified', 'completed', 'possible_duplicate', 'possible_obsolete', 'obsolete',
-    'informational_feedback', 'missing_context', 'archived',
+    'informational_feedback', 'missing_context', 'archived', 'authorization_refused',
 )
 
 
@@ -151,6 +151,10 @@ async def classify_messages(db, demands):
             info = _metadata(['uncertain_execution'], 'Confirme o resultado da tentativa antes de qualquer repetição.')
         elif proof:
             info = _metadata(['delivery_verified'], 'Entrega verificada para o conteúdo atual; não executar novamente.')
+        elif (row.status == 'archived' and not row.consolidated_into_id and not row.is_notice
+              and row.requires_approval and row.approval_status == 'rejected'):
+            info = _metadata(['authorization_refused', 'archived'], 'Autorização recusada; o pedido foi encerrado e nada foi executado.'
+                             if row.dispatch_status is None else 'Autorização recusada; registro preservado no histórico.')
         elif row.status == 'archived' or row.consolidated_into_id:
             info = _metadata(['obsolete'] if row.consolidated_into_id else ['archived'],
                 'Registro preservado no histórico.' if not row.consolidated_into_id else 'Acompanhe a mensagem consolidada.')
@@ -182,7 +186,7 @@ async def classify_messages(db, demands):
               and (row.command_text or '').startswith('failure-feedback:')):
             info = _metadata(['informational_feedback'], 'Retorno informativo vinculado à mensagem original.')
         elif row.requires_approval and row.approval_status == 'rejected':
-            info = _metadata(['needs_correction'], 'Autorização recusada; preserve a decisão até nova revisão.')
+            info = _metadata(['authorization_refused'], 'Autorização recusada; preserve a decisão até nova revisão.')
         elif execution and execution.status == 'reported':
             info = _metadata(['awaiting_verification'], 'O relato da execução aguarda verificação e revisão.')
         elif row.dispatch_status == 'completed':

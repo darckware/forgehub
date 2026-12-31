@@ -71,6 +71,11 @@ async def test_pending_authorization_precedes_quota_rejected_not_a_new_decision(
     assert 'authorization_pending' in result[pending.id]['message_labels']
     assert result[rejected.id]['operator_decision'] is None
     assert result[rejected.id]['execution_wait_reason'] is None
+    # MSG-087: a refusal is not a failed run to correct.
+    assert result[rejected.id]['message_labels'] == ['authorization_refused']
+    rejected.status = 'archived'
+    await db.commit()
+    assert (await classify(db, rejected))[rejected.id]['message_labels'] == ['authorization_refused', 'archived']
 
 
 async def test_completed_run_is_not_labeled_as_awaiting_authorization(classification_db):

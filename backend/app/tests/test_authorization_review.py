@@ -192,6 +192,13 @@ async def test_a_reviewer_refuses_and_hands_it_back(world):
     await _pass()
     demand = await _get(demand_id)
     assert demand.approval_status == "rejected" and "siga sem mudar a matriz" in demand.decision_reason
+    # MSG-087: closed at the decision, whether or not the agent ever pulls its inbox; still owed to it once.
+    assert demand.status == "archived" and demand.agent_processed_at is None
+    assert (await _events(demand_id)).count("demand_archive") == 1
+    async with AsyncSessionLocal() as db:
+        from app.core.message_classification import annotated_demands
+        [row] = await annotated_demands(db, [await db.get(AgentDemand, demand_id)])
+        assert row.message_labels == ["authorization_refused", "archived"]
     assert world["sent"] == []
 
 

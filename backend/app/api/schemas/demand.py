@@ -307,7 +307,7 @@ class DemandOut(BaseModel):
         "awaiting_information", "awaiting_dependency", "awaiting_service", "scheduled", "ready",
         "running", "awaiting_verification", "uncertain_execution", "needs_correction",
         "delivery_verified", "completed", "archived", "possible_duplicate", "possible_obsolete", "obsolete",
-        "informational_feedback", "missing_context",
+        "informational_feedback", "missing_context", "authorization_refused",
     ]] = Field(default_factory=list, max_length=3)
     execution_wait_reason: Literal["quota", "busy", "unavailable", "unassigned"] | None = None
     execution_wait_until: datetime | None = None

@@ -268,6 +268,10 @@
         "label": "Pendiente de análisis",
         "description": "El sistema aún debe analizar el contexto y determinar el siguiente paso."
       },
+      "authorization_refused": {
+        "label": "Autorización rechazada",
+        "description": "La solicitud de autorización fue rechazada. No se ejecutó nada por ella; el motivo está en la decisión."
+      },
       "authorization_pending": {
         "label": "Pendiente de tu autorización",
         "description": "Hay una autorización humana pendiente. Abre el destino indicado para revisar el contenido y decidir."

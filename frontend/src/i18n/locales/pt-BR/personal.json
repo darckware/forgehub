@@ -511,6 +511,7 @@
       "demand_quota_continuation_authorized": "Retomada após cota revisada",
       "demand_approve": "Aprovar e liberar",
       "demand_reject": "Reprovar",
+      "demand_refusal_delivered": "Recusa informada ao agente",
       "demand_postpone": "Adiar deliberação",
       "demand_archive": "Arquivar",
       "demand_delete": "Excluir",

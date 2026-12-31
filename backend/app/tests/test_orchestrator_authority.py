@@ -220,8 +220,15 @@ async def test_authorization_request_needs_working_directory_and_rejection_never
         async with AsyncSessionLocal() as db:
             demand = await db.get(AgentDemand, uuid.UUID(demand_id))
             assert demand.approval_status == "rejected" and demand.scheduled_at is None
+            assert demand.status == "archived" and demand.decision_reason == "Fora do orçamento"
             with pytest.raises(WorkflowBlocked):
                 assert_execution_allowed(demand)
+            owner = await db.get(Agent, demand.target_agent_id)
+            slug = owner.profile_slug = owner.profile_slug or f"mt-rej-{uuid.uuid4().hex[:8]}"
+            await db.commit()
+        # Closed at the decision (MSG-087) and still told once.
+        assert demand_id in await _pull(world, slug)
+        assert demand_id not in await _pull(world, slug)
     finally:
         await _drop_mission_demands(pid)
         if "pid2" in locals():

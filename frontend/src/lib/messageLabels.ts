@@ -5,6 +5,7 @@ export const MESSAGE_LABELS = [
   "awaiting_information", "awaiting_dependency", "awaiting_service", "scheduled", "ready",
   "running", "awaiting_verification", "uncertain_execution", "needs_correction", "delivery_verified",
   "completed", "archived", "possible_duplicate", "possible_obsolete", "obsolete", "informational_feedback", "missing_context",
+  "authorization_refused",
 ] as const;
 export type MessageLabel = typeof MESSAGE_LABELS[number];
 const known = new Set<string>(MESSAGE_LABELS);
@@ -17,7 +18,7 @@ export const MESSAGE_LABEL_GROUPS = {
   incubations: ["analysis_pending", "decision_pending", "awaiting_information", "awaiting_dependency", "possible_obsolete"],
   execution: ["awaiting_executor", "quota_unavailable", "executor_busy", "executor_unavailable", "executor_unassigned", "awaiting_information", "awaiting_dependency", "awaiting_service", "scheduled", "ready", "running", "awaiting_verification", "uncertain_execution", "needs_correction"],
   completed: ["delivery_verified", "completed", "informational_feedback"],
-  archived: ["archived", "obsolete", "possible_duplicate", "possible_obsolete", "informational_feedback"],
+  archived: ["archived", "authorization_refused", "obsolete", "possible_duplicate", "possible_obsolete", "informational_feedback"],
 } satisfies Record<string, MessageLabel[]>;
 
 type OperatorDestinationLabel = "answers" | "decisions" | "agent_tasks" | "incubations" | "moodle_approvals";

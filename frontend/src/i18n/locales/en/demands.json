@@ -268,6 +268,10 @@
         "label": "Awaiting analysis",
         "description": "The system still needs to analyze the context and determine the next step."
       },
+      "authorization_refused": {
+        "label": "Authorization refused",
+        "description": "The authorization request was refused. Nothing ran because of it; the reason is in the decision."
+      },
       "authorization_pending": {
         "label": "Awaiting your authorization",
         "description": "A human authorization is pending. Open the linked workflow to review the content and decide."
