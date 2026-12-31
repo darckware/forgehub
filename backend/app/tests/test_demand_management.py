@@ -846,7 +846,8 @@ async def test_a_failure_waits_for_its_open_check(client, consolidation_db, test
 
 @pytest.mark.parametrize("hours, extra, expected", [
     (23, {}, "waiting"), (25, {}, "stuck"), (25, {"channel": "whatsapp_group"}, "waiting"),
-    (25, {"context_area": "mission:x"}, "waiting"),
+    (25, {"context_area": "mission:x"}, "waiting"), (25, {"channel": "factory"}, "waiting"),
+    (25, {"requires_approval": True, "approval_status": "pending"}, "waiting"),
 ])
 async def test_a_reply_that_never_came_stops_waiting(client, consolidation_db, test_suite_agent, hours, extra, expected):
     """MSG-089: four tasks waited up to 8 days for answers that had come or never would."""

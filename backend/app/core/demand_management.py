@@ -121,10 +121,12 @@ def stuck_wait_sql(demand=AgentDemand):
     incubation = and_(demand.origin_type == "incubation", demand.incubation_state == "decision_pending",
         demand.matures_at <= now - INCUBATION_STUCK_AFTER)
     from app.core.demand_continuity import PRIVATE_AREA_PREFIXES, PRIVATE_CHANNELS
-    # A private flow or a mission closes its own waits, and its text goes to no other agent.
+    # A private flow, a mission or a project task ("factory") closes its own waits, and a private text
+    # goes to no other agent. A restored item waits for an authorization to run again, not for the reply.
     reply = and_(demand.origin_type == "task", demand.dispatch_status == "completed", demand.dispatch_outcome == "waiting_reply",
         func.coalesce(demand.task_execution_at, demand.updated_at) <= now - REPLY_STUCK_AFTER,
-        func.coalesce(demand.channel, "").notin_(sorted(PRIVATE_CHANNELS)),
+        or_(demand.requires_approval.is_(False), demand.approval_status == "approved"),
+        func.coalesce(demand.channel, "").notin_([*sorted(PRIVATE_CHANNELS), "factory"]),
         *(~func.coalesce(demand.context_area, "").startswith(p) for p in (*PRIVATE_AREA_PREFIXES, "mission:")),
         ~blocking_question_sql(demand))
     return and_(demand.status != "archived", demand.consolidated_into_id.is_(None), _not_moodle(demand),
@@ -223,7 +225,8 @@ def _reply_overdue(demand, now) -> bool:
     ended = demand.task_execution_at or demand.updated_at
     return bool(demand.origin_type == "task" and demand.dispatch_status == "completed"
                 and demand.dispatch_outcome == "waiting_reply" and ended and ended <= now - REPLY_STUCK_AFTER
-                and (demand.channel or "") not in PRIVATE_CHANNELS
+                and (not demand.requires_approval or demand.approval_status == "approved")
+                and (demand.channel or "") not in {*PRIVATE_CHANNELS, "factory"}
                 and not (demand.context_area or "").startswith((*PRIVATE_AREA_PREFIXES, "mission:")))
 
 
