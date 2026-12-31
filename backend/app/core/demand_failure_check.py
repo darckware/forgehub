@@ -202,8 +202,9 @@ async def ensure_failure_check(db: AsyncSession, source_id: UUID) -> AgentDemand
         ), 8000)
     )
     if not resume_note:
+        from app.core.authorization_review import unfence
         # Read by an agent with every tool: what others wrote stays marked as data, and can't close the fence.
-        quoted = "<<<dados>>>\n" + re.sub(r"<<<\s*(dados|fim)\s*>>>", r"<<\1>>", quoted, flags=re.I) + "\n<<<fim>>>"
+        quoted = "<<<dados>>>\n" + unfence(quoted) + "\n<<<fim>>>"
     body += quoted
     check = AgentDemand(
         failure_check_source_id=source.id,

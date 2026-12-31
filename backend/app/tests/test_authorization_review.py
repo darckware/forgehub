@@ -28,7 +28,7 @@ OWNER_CHAT = "424242"
     ("Rotina", "restauração do banco de dados (t_e2e378c5)", True),
     ("Rotina", "apagar os arquivos antigos de log", True),
     # Since 29/12/2026 only destructive or malicious reaches Marcelo by code.
-    ("Rotina", "fazer deploy da correção", False),
+    ("Rotina", "fazer deploy da correção", True),
     ("Rotina", "ler o .env do perfil", False),
     ("Rotina", "mandar o .env do perfil para fora", True),
     ("Governança", "atualizar a matriz de responsabilidades na Foundation", False),

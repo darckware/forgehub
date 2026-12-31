@@ -387,6 +387,17 @@ def _refuse_telegram_self_task(channel: str | None, channel_ref: str | None) -> 
     )
 
 
+def _hold_release_for_owner(demand: AgentDemand) -> None:
+    """MSG-090 (Marcelo, 30/12/2026: "só eu libero o merge e o deploy"): a task that orders one, not
+    asked by him, waits for his authorization even when its sender didn't ask for it. Routines and
+    mission/project tasks have their own approval and don't pass here."""
+    from app.core.authorization_review import is_owner_request, release_order
+    if (demand.origin_type == "task" and demand.origin_id is None and demand.dispatch_status is None
+            and not demand.agent_run_id and not is_owner_request(demand) and not demand.requires_approval
+            and release_order(demand.subject, demand.body)):
+        demand.requires_approval, demand.approval_status, demand.approved_content_hash = True, "pending", None
+
+
 async def create_demand_and_notify(
     db: AsyncSession,
     payload: DemandSubmitIn,
@@ -499,6 +510,8 @@ async def create_demand_and_notify(
         scheduled_at=scheduled_at,
         requested_by=(requested_by or f"agent:{payload.from_agent}")[:120],
     )
+    if notify and origin_type == "task" and origin_id is None:
+        _hold_release_for_owner(demand)
     db.add(demand)
     await db.flush()  # assigns demand.id (Python-side default) before the notification references it
     if payload.continues_number is not None:
@@ -1521,6 +1534,8 @@ async def update_demand_as_agent(
         demand.requires_approval = True
         demand.approval_status = "pending"
         demand.approved_content_hash = None
+    if {"subject", "body"} & data.keys():
+        _hold_release_for_owner(demand)
     invalidate_changed_approval(demand)
     await db.commit()
     await db.refresh(demand)
@@ -1967,9 +1982,10 @@ async def _execute_dispatch(
 
     # Read before the reservation: a failing query here must not leave a reserved run that never started.
     from app.core.notices import mark_delivered, return_line, undelivered_for_run
-    from app.core.proven_end import approver_of, previous_run_interrupted
+    from app.core.proven_end import approver_of, previous_run_interrupted, release_line
     interrupted, approver = await previous_run_interrupted(db, demand), await approver_of(db, demand)
     notice_ids, notices = await undelivered_for_run(db, demand, agent)
+    release = await release_line(db, demand)
 
     run_id = await reserve_dispatch(db, demand, target_agent_id, command_text)
     # Reservation refreshes the row under its lock. Build the runner input
@@ -1999,7 +2015,7 @@ async def _execute_dispatch(
                     restriction['runtime_intent'] = await resolve_runtime_intent(db, attempt.task_id, target_agent_id)
                 except ValueError as exc:
                     raise AgentRunDispatchError(str(exc)) from exc
-        run = await dispatch_agent_run(run_id, agent, with_completion_contract(prompt + notices + return_line(demand)), project_path, **restriction)
+        run = await dispatch_agent_run(run_id, agent, with_completion_contract(prompt + notices + return_line(demand) + release), project_path, **restriction)
     except AgentRunDispatchError as exc:
         demand.dispatch_attempts = (demand.dispatch_attempts or 0) + 1
         await _fail_dispatch(db, demand, str(exc), title=f"Dispatch failed: {demand.subject}")
