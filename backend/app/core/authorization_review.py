@@ -206,14 +206,15 @@ _RELEASE_WORD = re.compile(
 _RELEASE_ORDER = re.compile(
     r"(?im)\b(?:git\s(?:push|merge(?!-base))\b|mergear\b|mergeie\b|deployar\b|(?:\./)?(?:scripts/)?deploy\.sh\b|"
     r"(?:faz(?:er)?|fa[cç]am?|execut(?:ar|e|em)|realiz(?:ar|e|em)|proced(?:er|a)|conclu(?:ir|a)|autoriz(?:ar|e)|liber(?:ar|e)|run|"
-    r"rod(?:ar|e|em)|inici(?:ar|e)|perform|dar|dê)\s(?:(?:o|a|os|um|the|ao|com\so)\s)?"
+    r"rod(?:ar|e|em)|inici(?:ar|e)|finaliz(?:ar|e|em)|termin(?:ar|e|em)|complet(?:ar|e|em)|dispar(?:ar|e|em)|"
+    r"perform|dar|dê)\s(?:j[aá]\s|agora\s)?(?:(?:o|a|os|um|the|ao|com\so)\s)?"
     r"(?:(?:commit|merge|push|PR|build|rebuild)(?:,\s|\s(?:e|and|/|\+)\s|/)(?:o\s)?){0,4}" + _RELEASE_NOUN + r"\b|"
     r"(?:docker[\s-]compose|compose)\sup\b[^\n]{0,80}?--build\b|"
     r"(?:publi(?:car|que|quem)|publish)\s(?:(?:o|a|os|as|the)\s)?(?:nova\s|new\s)?(?:vers[aã]o|version|commit|branch|corre[cç][aã]o|release|backend|frontend|sistema|c[oó]digo)\b|"
     r"implant(?:ar|e|em)\s(?:o|a|os|as)\s|"
     r"(?:publi(?:car|que|quem)|implant(?:ar|e|em)|apli(?:car|que|quem)|sub(?:ir|a)|promov(?:er|a)|envi(?:ar|e)|publish|ship|"
     # As a noun ("o deploy foi feito em produção", "o merge já está na main") it reports, not orders.
-    r"(?<!\bo\s)(?<!\bdo\s)(?<!\bno\s)(?<!\bao\s)(?<!\bum\s)(?<!\bde\s)(?<!\bthe\s)(?:deploy|release|merge|push)(?!\s(?:j[aá]|foi|est[aá]|era|feito|conclu\w+|was|is|done)\b))"
+    r"(?<!\bo\s)(?<!\bdo\s)(?<!\bno\s)(?<!\bao\s)(?<!\bum\s)(?<!\bde\s)(?<!\bthe\s)(?:deploy|release|merge|push)(?!\s(?:j[aá]\s(?!para\b|na\b|em\b)|foi|est[aá]|era|feito|conclu\w+|was|is|done)\b))"
     r"\s(?:[\w./-]+\s){0,5}?(?:para|na|no|em|a|to|into|on|in)\s(?:(?:a|o|the)\s)?"
     r"(?:main|master|develop|origin|produ[cç][aã]o|production|prod|github)\b)"
     r"|^[\s>*•\d.)#-]{0,10}(?:(?:merge|push|commit)(?:,\s|\s(?:e|and|/|\+)\s|/)(?:o\s)?){0,3}(?:merge|deploy)\s(?:d[aeo]s?|of|the|this)\s"

@@ -783,6 +783,8 @@ async def test_the_batch_never_releases_a_merge_or_deploy(world, only_these, nee
     ("x", "rode ./scripts/deploy.sh", True), ("x", "Faça commit, push e o deploy", True),
     ("x", "Rode o deploy", True), ("x", "Aplique em produção", True), ("x", "Publique a versão", True), ("x", "Implante o sistema", True),
     ("x", "docker compose up -d --build", True), ("x", "Deploy para produção", True),
+    ("x", "Finalize o merge na main", True), ("x", "Termine o deploy em produção", True), ("x", "Complete o merge na develop", True),
+    ("x", "Dispare o deploy para produção", True), ("x", "Faça já o push para main", True), ("x", "deploy já para produção", True),
     ("x", "o deploy foi feito em produção ontem", False), ("x", "O merge já está na main", False), ("x", "Deploy já feito em produção", False),
     ("x", "Não faça merge nem deploy.", False), ("x", "- Merge, push, deploy e reinício: nenhum.", False),
     ("x", "Eu reviso antes do merge.", False), ("x", "- Merge pendente: depende da aprovação", False),
