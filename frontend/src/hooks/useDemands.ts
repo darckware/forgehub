@@ -205,6 +205,8 @@ export interface AgentWorkItem extends Demand {
   allowed_actions: string[];
   blocked_actions: Record<string, string>;
   /** Why it is stuck and since when; null when it moves by itself (2026-11-19). */
+  /** The open check of this failed task: what it waits for (MSG-089). */
+  waiting_check_number?: number | null;
   stuck?: { reason: string; since: string | null; held?: number; detail?: string | null; error?: string | null; blocker?: string | null } | null;
 }
 

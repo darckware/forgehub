@@ -541,13 +541,14 @@
       "incubation": "Incubations",
       "tasks": "Task decisions"
     },
+    "waitingCheck": "Waiting for check #{{number}}",
     "progress": {
       "running": "Running",
       "queued": "Queued",
       "unscheduled": "No date to run"
     },
     "tabDescriptions": {
-      "tasks": "What is running, queued or waiting with a date to move on by itself. Closed work stays in Messages.",
+      "tasks": "What is running or queued to run, and what waits for something to go on. Finished tasks stay in Messages.",
       "decisions": "Only what is stuck and depends on you, with the reason. Use Analyze to see the context and what each action does. Approvals and questions have their own cards.",
       "incubation": "Decide which ideas should become tasks, wait for a new date or be discarded.",
       "approvals": "Only what awaits your authorization: tasks that ask for approval, Moodle approvals, mission decisions and project task completions. Failed runs stay in Stuck.",
@@ -694,6 +695,7 @@
       "retry_limit": "Retry limit",
       "quota_reset_unknown": "Quota with no known reset",
       "quota_not_resumed": "Quota did not resume",
+      "reply_overdue": "Reply that never came",
       "queue_stuck": "Queue stuck",
       "incubation_overdue": "Incubation overdue",
       "approval_pending": "Awaiting approval",
@@ -741,6 +743,7 @@
         "retry_limit": "The run failed and the retry limit was reached. Only a new authorization allows another try.",
         "quota_reset_unknown": "The agent hit its quota and the provider did not say when it resets. Nothing resumes by itself.",
         "quota_not_resumed": "The quota reset time passed and the task was not resumed (protected task, changed context or no run evidence).",
+        "reply_overdue": "The run ended over 24 hours ago waiting for a reply. ForgeHub doesn't link the reply to this task by itself: someone has to see whether it arrived or still matters.",
         "queue_stuck": "The task has been queued for over 30 minutes and did not start.",
         "incubation_overdue": "The owner was asked to decide this incubation over 3 days ago and did not.",
         "approval_pending": "Nothing runs until you approve or reject it.",

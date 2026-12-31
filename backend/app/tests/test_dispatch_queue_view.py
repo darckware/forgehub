@@ -97,3 +97,17 @@ async def test_a_short_view_still_shows_what_runs_first(client, world):
     assert body["truncated"] is True and len(body["queue"]) == 1
     first = body["queue"][0]
     assert first["position"] == 1 and first["state"] == "next"
+
+
+async def test_work_waiting_for_an_authorization_is_not_in_the_queue(client, world):
+    """MSG-089: #43104 counted as queued while it waited in Aprovações."""
+    async with AsyncSessionLocal() as db:
+        row = await db.get(AgentDemand, uuid.UUID(world["old"]))
+        row.requires_approval, row.approval_status = True, "pending"
+        await db.commit()
+    ids = {r["id"] for r in (await client.get("/api/v1/demands/dispatch-queue")).json()["queue"]}
+    assert world["old"] not in ids and world["review"] in ids
+    async with AsyncSessionLocal() as db:
+        (await db.get(AgentDemand, uuid.UUID(world["old"]))).approval_status = "approved"
+        await db.commit()
+    assert world["old"] in {r["id"] for r in (await client.get("/api/v1/demands/dispatch-queue")).json()["queue"]}

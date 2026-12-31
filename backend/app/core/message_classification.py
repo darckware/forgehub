@@ -199,6 +199,9 @@ async def classify_messages(db, demands):
             info = _metadata(['awaiting_dependency'], 'Uma tarefa precedente ainda não foi concluída.')
         elif not row.from_agent_id or not PurePosixPath(row.working_path or '').is_absolute():
             info = _metadata(['missing_context'], 'Defina o responsável e o diretório de execução.')
+        elif row.dispatch_status == 'failed' and row.id in checking and row.dispatch_outcome != 'partial':
+            # Its check is open: nothing for a person to correct yet (MSG-089).
+            info = _metadata(['awaiting_verification'], 'A tentativa falhou e a checagem dela ainda está aberta.')
         elif row.dispatch_status == 'failed':
             info = _metadata(['needs_correction'], 'A tentativa terminou com falha; analise a causa antes de repetir.')
         else:

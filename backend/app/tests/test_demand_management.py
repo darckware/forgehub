@@ -10,7 +10,7 @@ from app.main import app
 from app.api.schemas.demand import DemandUpdateIn
 from app.api.routes.demand import update_demand
 from app.db.models.governance import AuditEvent
-from app.db.models.demand import DemandGroup
+from app.db.models.demand import AgentDemand, DemandGroup
 from sqlalchemy import delete
 pytest_plugins = ["app.tests.test_demand_consolidation"]
 
@@ -802,3 +802,66 @@ async def test_brief_mentions_match_the_whole_number(client, consolidation_db, t
     await db.commit()
     brief = (await client.get(f"/api/v1/demands/{failed.id}/brief")).json()
     assert [m["number"] for m in brief["history"]["mentioned_by"]] == [exact.number]
+
+
+async def _state(client, demand_id):
+    """The view that lists this item, and the item itself."""
+    found = {}
+    for view in ("stuck", "approvals_queue", "processing", "waiting"):
+        page = (await client.get("/api/v1/demands/agent-work", params={"view": view, "page_size": 100, "search": "MSG089"})).json()
+        for item in page["items"]:
+            if item["id"] == str(demand_id):
+                found[view] = item
+    return found
+
+
+async def test_a_failure_waits_for_its_open_check(client, consolidation_db, test_suite_agent):
+    """MSG-089: #43005 counted as "Em andamento" with nothing running."""
+    from app.core.message_classification import classify_messages
+    db = consolidation_db[0]
+    failed = AgentDemand(subject="MSG089 falha", body="b", from_agent="test-suite", from_agent_id=test_suite_agent,
+                         target_agent_id=test_suite_agent, origin_type="task", working_path="/srv/forgehub-test/a",
+                         dispatch_status="failed", dispatch_error="The agent run ended as 'timed_out'.",
+                         agent_run_id=str(uuid.uuid4()), dispatch_attempts=1)
+    db.add(failed)
+    await db.flush()
+    check = AgentDemand(subject="Checagem", body="b", from_agent="test-suite", from_agent_id=test_suite_agent,
+                        target_agent_id=test_suite_agent, origin_type="task", failure_check_source_id=failed.id)
+    db.add(check)
+    await db.commit()
+    try:
+        found = await _state(client, failed.id)
+        assert list(found) == ["waiting"] and found["waiting"]["waiting_check_number"] == check.number
+        labels = await classify_messages(db, [failed])
+        assert labels[failed.id]["message_labels"] == ["awaiting_verification"]
+        check.dispatch_status = "completed"
+        await db.commit()
+        assert list(await _state(client, failed.id)) == ["stuck"]
+    finally:
+        await db.delete(check)
+        await db.flush()
+        await db.delete(failed)
+        await db.commit()
+
+
+@pytest.mark.parametrize("hours, extra, expected", [
+    (23, {}, "waiting"), (25, {}, "stuck"), (25, {"channel": "whatsapp_group"}, "waiting"),
+    (25, {"context_area": "mission:x"}, "waiting"),
+])
+async def test_a_reply_that_never_came_stops_waiting(client, consolidation_db, test_suite_agent, hours, extra, expected):
+    """MSG-089: four tasks waited up to 8 days for answers that had come or never would."""
+    from datetime import datetime, timedelta, timezone
+    db = consolidation_db[0]
+    row = AgentDemand(subject="MSG089 espera", body="b", from_agent="test-suite", from_agent_id=test_suite_agent,
+                      target_agent_id=test_suite_agent, origin_type="task", working_path="/srv/forgehub-test/a",
+                      dispatch_status="completed", dispatch_outcome="waiting_reply", outcome_note="a resposta do Hephaestus",
+                      task_execution_at=datetime.now(timezone.utc) - timedelta(hours=hours), **extra)
+    db.add(row)
+    await db.commit()
+    try:
+        found = await _state(client, row.id)
+        assert list(found) == [expected]
+        assert (found[expected]["stuck"] or {}).get("reason") == ("reply_overdue" if expected == "stuck" else None)
+    finally:
+        await db.delete(row)
+        await db.commit()

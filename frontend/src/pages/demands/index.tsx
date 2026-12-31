@@ -907,7 +907,9 @@ export default function DemandsPage() {
     [visible]
   );
   const incubationCount = useMemo(() => visible.filter(isIncubationItem).length, [visible]);
+  // "Em aberto" holds failed and waiting work too, so its number says how much of it really runs (MSG-089).
   const runningCount = useMemo(() => visible.filter(isExecutionOpen).length, [visible]);
+  const runningNow = useMemo(() => visible.filter(d => d.status !== "archived" && ["dispatched", "running"].includes(d.dispatch_status ?? "")).length, [visible]);
 
   const completedCount = useMemo(() => visible.filter(isCompletedItem).length, [visible]);
   const agentCompletedCounts = useMemo(() => {
@@ -1403,6 +1405,7 @@ export default function DemandsPage() {
               icon={Loader2}
               label={t("runningFolder")}
               count={runningCount}
+              countLabel={t("openCount", { total: runningCount, running: runningNow })}
               active={folder.kind === "running"}
               expanded={Boolean(expandedGroups.running)}
               onToggleExpanded={() => toggleGroup("running")}
