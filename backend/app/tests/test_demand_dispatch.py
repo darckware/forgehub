@@ -362,7 +362,9 @@ async def test_runner_prompt_carries_completion_contract_but_notice_does_not(
             json={"target_agent_id": str(dispatchable_agent)},
         )
         assert response.status_code == 200, response.text
-        assert prompts == [f"Please do the thing.\n\n{COMPLETION_CONTRACT}"]
+        # MSG-090: every run is told whether Marcelo released merge and deploy; this one he didn't.
+        assert len(prompts) == 1 and prompts[0].startswith("Please do the thing.\n\nMerge, push e deploy (regra MSG-090): só o Marcelo")
+        assert prompts[0].endswith(f"\n\n{COMPLETION_CONTRACT}")
         assert notices and all(COMPLETION_CONTRACT not in text for text in notices)
     finally:
         await _delete_demand(demand["id"])
